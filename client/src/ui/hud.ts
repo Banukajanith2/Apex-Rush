@@ -37,9 +37,8 @@ export class Hud {
   private readonly fps: HTMLElement;
   private readonly mapScale: { minX: number; minZ: number; k: number };
   private lastPos = 0;
-  /** The minimap stays rolled up through the countdown and unrolls at GO. */
-  private mapBox!: HTMLElement;
-  private mapRolled = true;
+  /** The HUD panels stay hidden through the countdown and unroll at GO (see `.hud.rolled` / `.hud.unroll`). */
+  private rolled = true;
   private fpsAcc = 0;
   private fpsN = 0;
   showFps = false;
@@ -117,9 +116,10 @@ export class Hud {
     );
     this.root = h(
       'div',
-      { class: 'hud' },
-      opts.showPosition ? h('div', { class: 'hud-pos panel' }, h('span', { class: 'label' }, 'POS'), this.pos, this.posOf) : null,
-      h('div', { class: 'hud-topc' }, h('div', { class: 'hud-topc-row' }, this.lap, this.time), this.best, bar),
+      { class: 'hud rolled' },
+      // Panels with cut corners keep their own clip-path: a wrapper carries the position and the intro animation.
+      opts.showPosition ? h('div', { class: 'hud-in-pos' }, h('div', { class: 'hud-pos panel' }, h('span', { class: 'label' }, 'POS'), this.pos, this.posOf)) : null,
+      h('div', { class: 'hud-in-topc' }, h('div', { class: 'hud-topc' }, h('div', { class: 'hud-topc-row' }, this.lap, this.time), this.best, bar)),
       h('div', { class: 'hud-tr' },
         h('div', { class: 'hud-event panel' }, h('div', { class: 'hud-level' }, opts.title), h('div', { class: 'hud-sub' }, opts.subtitle)),
         opts.showCoins ? h('div', { class: 'hud-coins panel' }, svgEl(ICONS.coin, 'coin'), this.coins) : null,
@@ -129,11 +129,11 @@ export class Hud {
       this.finishers,
       this.toasts,
       this.prompt,
-      (this.mapBox = h('div', { class: 'hud-map-box rolled' },
+      h('div', { class: 'hud-map-box' },
         h('div', { class: 'map-bar' }, h('span', null, track.name)),
         h('div', { class: 'hud-map-wrap' }, map),
         h('div', { class: 'map-bar foot' }, h('span', { class: 'label' }, 'Lap'), this.lapNow),
-      )),
+      ),
       this.gauge,
       this.fps,
     );
@@ -161,10 +161,11 @@ export class Hud {
 
   update(dt: number, local: Racer | null, focusCar: Racer, bestLap: number, ghostDelta: number | null): void {
     const s = this.session;
-    if (this.mapRolled && s.phase !== 'countdown') {
-      // GO: the two bars arrive as one line, then part like a scroll opening and the map unrolls between them.
-      this.mapRolled = false;
-      this.mapBox.classList.replace('rolled', 'unroll');
+    if (this.rolled && s.phase !== 'countdown') {
+      // GO: every panel opens like a scroll (a thin line first, then it unrolls up and down); the minimap's two bars
+      // arrive as one line and part with the map unrolling between them.
+      this.rolled = false;
+      this.root.classList.replace('rolled', 'unroll');
     }
     const L = s.track.length;
     const total = s.config.laps * L;

@@ -26,7 +26,8 @@ test('title screen, menu, quick race, results', async ({ page }) => {
   await quick.click();
   await page.getByRole('button', { name: 'Race' }).click();
   await page.waitForFunction(() => (window as unknown as { __apex: { race: unknown } }).__apex.race !== null);
-  await expect(page.locator('.hud-pos-n')).toBeVisible();
+  // The HUD panels stay hidden through the countdown (they unroll at GO), so only check that the HUD is built.
+  await expect(page.locator('.hud-pos-n')).toBeAttached();
 
   const coinsBefore = await page.evaluate(() => (window as unknown as { __apex: { save: { coins: number } } }).__apex.save.coins);
   await page.evaluate(() => (window as unknown as { __apex: { race: { rc: { session: { forceFinish(): void } } } } }).__apex.race.rc.session.forceFinish());
