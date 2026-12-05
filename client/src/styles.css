@@ -94,7 +94,7 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .hud-coins { padding: 4px 16px 4px 20px; font: 800 italic 22px var(--font-display); display: flex; align-items: center; gap: 8px; }
 
 /* Minimap (bottom left) with header and footer bars. */
-.hud-map-box { position: absolute; left: 0; bottom: 18px; width: 260px; display: flex; flex-direction: column; gap: 3px; }
+.hud-map-box { position: absolute; left: 22px; bottom: 18px; width: 260px; display: flex; flex-direction: column; gap: 3px; }
 .map-bar { height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 14px; font: 700 15px var(--font-display); letter-spacing: 0.08em; text-transform: uppercase;
   background: linear-gradient(90deg, rgba(30, 44, 53, 0.92), rgba(20, 30, 37, 0.86)); clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 100%, 0 100%); }
 .map-bar.foot { clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); color: var(--ink-dim); font-size: 13px; }
