@@ -4,9 +4,34 @@
  */
 export class MenuNav {
   enabled = true;
-  /** Returns the element to search within (top-most overlay or screen). */
+  private current: HTMLElement | null = null;
+  /** True while focus changes come from a click (mouse press, click handlers) or an automatic focus: those are silent. */
+  private quiet = false;
+
+  /**
+   * `scope` returns the element to search within (top-most overlay or screen). `onMove` fires whenever the highlight moves to
+   * a different item by mouse hover or arrow keys, never for automatic focus on a new screen or focus that a click causes.
+   */
   constructor(private readonly scope: () => HTMLElement | null, private readonly onMove: () => void) {
     window.addEventListener('keydown', (e) => this.onKey(e));
+    window.addEventListener('focusin', (e) => this.onFocus(e.target as HTMLElement));
+    const hush = (): void => {
+      this.quiet = true;
+    };
+    const release = (): void => {
+      setTimeout(() => (this.quiet = false), 0);
+    };
+    window.addEventListener('pointerdown', hush, true);
+    window.addEventListener('click', hush, true);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('click', release);
+  }
+
+  private onFocus(el: HTMLElement): void {
+    if (!el.hasAttribute?.('data-nav')) return;
+    const moved = this.current !== null && this.current !== el && this.current.isConnected;
+    this.current = el;
+    if (moved && !this.quiet && this.enabled) this.onMove();
   }
 
   private items(): HTMLElement[] {
@@ -18,7 +43,10 @@ export class MenuNav {
   focusFirst(): void {
     const root = this.scope();
     const pref = root?.querySelector<HTMLElement>('[data-autofocus]');
-    (pref ?? this.items()[0])?.focus({ preventScroll: false });
+    const el = pref ?? this.items()[0];
+    // Set first so the focus event sees no move.
+    this.current = el ?? null;
+    el?.focus({ preventScroll: false });
   }
 
   private onKey(e: KeyboardEvent): void {
@@ -34,7 +62,6 @@ export class MenuNav {
     const cur = document.activeElement as HTMLElement | null;
     if (!cur || !items.includes(cur)) {
       items[0]!.focus();
-      this.onMove();
       return;
     }
     const a = cur.getBoundingClientRect();
@@ -59,7 +86,6 @@ export class MenuNav {
     if (best) {
       best.focus();
       best.scrollIntoView({ block: 'nearest' });
-      this.onMove();
     }
   }
 }
