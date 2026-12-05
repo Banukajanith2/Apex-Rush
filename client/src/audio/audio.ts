@@ -76,6 +76,16 @@ export class AudioEngine {
   private lastUi = 0;
   /** Car count of a race started before the first user gesture; its voices are created on unlock. */
   private pendingRace = 0;
+  /** Menu theme element created at page load so it is already buffered when the first gesture arrives. */
+  private menuEl: HTMLAudioElement | null = null;
+
+  constructor() {
+    // Browsers allow downloading and decoding before any gesture, only playback has to wait.
+    if (typeof window === 'undefined') return;
+    void this.loadSamples();
+    this.menuEl = new Audio(`${AUDIO_BASE}${MENU_TRACK}`);
+    this.menuEl.preload = 'auto';
+  }
   private brakeVoice: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
   /** Must be called from a user gesture at least once. */
@@ -100,7 +110,6 @@ export class AudioEngine {
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.applyVolume();
-      void this.loadSamples();
       // Music asked for before the first gesture starts now.
       const mode = this.musicMode;
       this.musicMode = 'off';
@@ -112,7 +121,10 @@ export class AudioEngine {
   }
 
   private async loadSamples(): Promise<void> {
-    const ctx = this.ctx!;
+    // An OfflineAudioContext decodes without a gesture (and without the autoplay warning); AudioBuffers work in any context.
+    const OAC = window.OfflineAudioContext || (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+    if (!OAC) return;
+    const ctx = new OAC(2, 1, 48000);
     await Promise.all(
       SAMPLES.map(async (name) => {
         try {
@@ -151,7 +163,7 @@ export class AudioEngine {
     if (!this.ctx) return;
     this.fadeOutAll(1.5);
     const d = this.deck(MENU_TRACK, true);
-    if (d) this.fadeIn(d, 2.5, 0.4);
+    if (d) this.fadeIn(d, 1.5);
   }
 
   /** Entering a race: the menu theme fades out and the track stays quiet through the countdown. */
@@ -221,7 +233,13 @@ export class AudioEngine {
   private deck(file: string, loop: boolean): Deck | null {
     const ctx = this.ctx;
     if (!ctx) return null;
-    const el = new Audio(`${AUDIO_BASE}${file}`);
+    let el: HTMLAudioElement;
+    if (file === MENU_TRACK && this.menuEl) {
+      el = this.menuEl;
+      this.menuEl = null;
+    } else {
+      el = new Audio(`${AUDIO_BASE}${file}`);
+    }
     el.loop = loop;
     el.preload = 'auto';
     const src = ctx.createMediaElementSource(el);
