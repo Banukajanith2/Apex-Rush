@@ -37,6 +37,9 @@ export class Hud {
   private readonly fps: HTMLElement;
   private readonly mapScale: { minX: number; minZ: number; k: number };
   private lastPos = 0;
+  /** The minimap stays rolled up through the countdown and unrolls at GO. */
+  private mapBox!: HTMLElement;
+  private mapRolled = true;
   private fpsAcc = 0;
   private fpsN = 0;
   showFps = false;
@@ -126,11 +129,11 @@ export class Hud {
       this.finishers,
       this.toasts,
       this.prompt,
-      h('div', { class: 'hud-map-box' },
-        h('div', { class: 'map-bar' }, track.name),
+      (this.mapBox = h('div', { class: 'hud-map-box rolled' },
+        h('div', { class: 'map-bar' }, h('span', null, track.name)),
         h('div', { class: 'hud-map-wrap' }, map),
         h('div', { class: 'map-bar foot' }, h('span', { class: 'label' }, 'Lap'), this.lapNow),
-      ),
+      )),
       this.gauge,
       this.fps,
     );
@@ -158,6 +161,11 @@ export class Hud {
 
   update(dt: number, local: Racer | null, focusCar: Racer, bestLap: number, ghostDelta: number | null): void {
     const s = this.session;
+    if (this.mapRolled && s.phase !== 'countdown') {
+      // GO: the two bars arrive as one line, then part like a scroll opening and the map unrolls between them.
+      this.mapRolled = false;
+      this.mapBox.classList.replace('rolled', 'unroll');
+    }
     const L = s.track.length;
     const total = s.config.laps * L;
     const viewR = local ?? focusCar;
