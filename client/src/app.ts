@@ -248,6 +248,8 @@ export class App implements M.MenuCtx {
       resume: () => this.resume(),
       restart: () => this.lastSetup && this.restart(),
       quit: () => {
+        // End the race first: show() only tears a race down while mode is still 'race'.
+        this.endRace();
         this.mode = 'menu';
         this.mainMenu();
       },

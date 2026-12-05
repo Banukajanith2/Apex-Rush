@@ -20,8 +20,10 @@ const AUDIO_BASE = `${import.meta.env.BASE_URL}audio/`;
 const FILE_GAIN = GAINS as Record<string, number>;
 const RACE_TRACKS = Array.from({ length: 15 }, (_, i) => `music/race-${String(i + 1).padStart(2, '0')}.mp3`);
 const MENU_TRACK = 'music/menu-theme.mp3';
-/** Music sits under the engines: bus level at music volume 1. */
+/** Music bus level at music volume 1. */
 const MUSIC_LEVEL = 0.55;
+/** Race music has to sit over four engines, wind and tyres: it plays this much louder than the menu theme (+8 dB). */
+const RACE_MUSIC_BOOST = 2.5;
 /** Seconds of overlap when one race track hands over to the next. */
 const CROSSFADE = 6;
 /** Race music fades in over this many seconds after the start. */
@@ -41,15 +43,23 @@ interface Deck {
 
 type MusicMode = 'off' | 'menu' | 'race';
 
+interface NoiseLoop {
+  src: AudioBufferSourceNode;
+  gain: GainNode;
+  filter: BiquadFilterNode;
+}
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private sfx!: GainNode;
+  /** Engines, screech, whoosh and wind: silenced as a group while the race is paused. */
+  private raceBus!: GainNode;
   private noise!: AudioBuffer;
   private engines: EngineVoice[] = [];
-  private screech: { gain: GainNode; filter: BiquadFilterNode } | null = null;
-  private whoosh: { gain: GainNode; filter: BiquadFilterNode } | null = null;
-  private wind: { gain: GainNode; filter: BiquadFilterNode } | null = null;
+  private screech: NoiseLoop | null = null;
+  private whoosh: NoiseLoop | null = null;
+  private wind: NoiseLoop | null = null;
   private volume = 0.8;
   private musicVolume = 0.7;
   private sfxVolume = 1;
@@ -64,6 +74,8 @@ export class AudioEngine {
   private lastRaceTrack = '';
   private ducked = false;
   private lastUi = 0;
+  /** Car count of a race started before the first user gesture; its voices are created on unlock. */
+  private pendingRace = 0;
   private brakeVoice: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
   /** Must be called from a user gesture at least once. */
@@ -79,6 +91,8 @@ export class AudioEngine {
       this.master.connect(comp).connect(this.ctx.destination);
       this.sfx = this.ctx.createGain();
       this.sfx.connect(this.master);
+      this.raceBus = this.ctx.createGain();
+      this.raceBus.connect(this.sfx);
       this.music = this.ctx.createGain();
       this.music.connect(this.master);
       const len = this.ctx.sampleRate * 2;
@@ -92,6 +106,7 @@ export class AudioEngine {
       this.musicMode = 'off';
       if (mode === 'menu') this.playMenuMusic();
       else if (mode === 'race') this.prepareRaceMusic();
+      if (this.pendingRace) this.startRace(this.pendingRace);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
@@ -213,7 +228,7 @@ export class AudioEngine {
     const fade = ctx.createGain();
     fade.gain.value = 0;
     const trim = ctx.createGain();
-    trim.gain.value = FILE_GAIN[file] ?? 1;
+    trim.gain.value = (FILE_GAIN[file] ?? 1) * (file === MENU_TRACK ? 1 : RACE_MUSIC_BOOST);
     src.connect(trim).connect(fade).connect(this.music);
     const d: Deck = { file, el, src, fade, handedOver: false };
     this.decks.push(d);
@@ -276,7 +291,7 @@ export class AudioEngine {
     this.sfx.gain.setTargetAtTime(this.sfxVolume, t, 0.05);
   }
 
-  private noiseLoop(filterType: BiquadFilterType, freq: number, q: number): { gain: GainNode; filter: BiquadFilterNode } {
+  private noiseLoop(filterType: BiquadFilterType, freq: number, q: number): NoiseLoop {
     const ctx = this.ctx!;
     const src = ctx.createBufferSource();
     src.buffer = this.noise;
@@ -287,16 +302,19 @@ export class AudioEngine {
     filter.Q.value = q;
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    src.connect(filter).connect(gain).connect(this.sfx);
+    src.connect(filter).connect(gain).connect(this.raceBus);
     src.start();
-    return { gain, filter };
+    return { src, gain, filter };
   }
 
   /** Create continuous voices for a race with `cars` cars. Index `local` is the player. */
   startRace(cars: number): void {
+    this.pendingRace = cars;
     if (!this.ctx) return;
     this.stopRace();
     const ctx = this.ctx;
+    this.raceBus.gain.cancelScheduledValues(0);
+    this.raceBus.gain.setValueAtTime(1, ctx.currentTime);
     for (let i = 0; i < cars; i++) {
       const osc1 = ctx.createOscillator();
       osc1.type = 'sawtooth';
@@ -312,7 +330,7 @@ export class AudioEngine {
       g2.gain.value = 0.5;
       osc1.connect(filter);
       osc2.connect(g2).connect(filter);
-      filter.connect(gain).connect(pan).connect(this.sfx);
+      filter.connect(gain).connect(pan).connect(this.raceBus);
       osc1.start();
       osc2.start();
       this.engines.push({ osc1, osc2, filter, gain, pan, rpm: 0 });
@@ -322,7 +340,15 @@ export class AudioEngine {
     this.wind = this.noiseLoop('lowpass', 400, 0.7);
   }
 
+  /** Pause menu: engines and loops fade out, then come back on resume. */
+  pauseRace(paused: boolean): void {
+    if (!this.ctx) return;
+    this.raceBus.gain.setTargetAtTime(paused ? 0 : 1, this.ctx.currentTime, 0.06);
+    if (paused) this.brake(false);
+  }
+
   stopRace(): void {
+    this.pendingRace = 0;
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     for (const e of this.engines) {
@@ -331,7 +357,10 @@ export class AudioEngine {
       e.osc2.stop(t + 0.3);
     }
     this.engines = [];
-    for (const v of [this.screech, this.whoosh, this.wind]) v?.gain.gain.setTargetAtTime(0, t, 0.05);
+    for (const v of [this.screech, this.whoosh, this.wind]) {
+      v?.gain.gain.setTargetAtTime(0, t, 0.05);
+      v?.src.stop(t + 0.3);
+    }
     this.screech = this.whoosh = this.wind = null;
   }
 

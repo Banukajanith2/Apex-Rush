@@ -363,6 +363,7 @@ export class RaceScreen {
 
   setPaused(p: boolean): void {
     this.rc.paused = p;
+    this.deps.audio.pauseRace(p);
   }
 
   dispose(): void {
