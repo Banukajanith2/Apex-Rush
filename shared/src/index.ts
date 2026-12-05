@@ -18,3 +18,4 @@ export * from './net/room.js';
 export * from './net/snapshot.js';
 export * from './net/lobby.js';
 export * from './net/raceNet.js';
+export * from './net/stats.js';

@@ -32,6 +32,29 @@ function pickStrategy(): SignalingStrategy {
   return raw === 'nostr' ? 'nostr' : 'firebase';
 }
 
+/**
+ * Firebase web API key for player stats (Anonymous Auth). Public by design, like the database URL: it only names the
+ * project; the database rules decide what a signed-in player may write. Empty: stats are kept on this device only.
+ */
+const DEFAULT_FIREBASE_API_KEY = '';
+
+export interface StatsConfig {
+  apiKey: string;
+  projectId: string;
+  databaseURL: string;
+}
+
+/** Where player records live, or null when no API key is configured (records then stay on this device). */
+export function statsConfig(): StatsConfig | null {
+  const apiKey = String(import.meta.env.VITE_FIREBASE_API_KEY || DEFAULT_FIREBASE_API_KEY).trim();
+  const databaseURL = String(import.meta.env.VITE_FIREBASE_URL || DEFAULT_FIREBASE_URL).replace(/\/+$/, '');
+  if (!apiKey) return null;
+  // https://<project>-default-rtdb.<region>.firebasedatabase.app or https://<project>.firebaseio.com
+  const host = new URL(databaseURL).hostname.split('.')[0]!;
+  const projectId = String(import.meta.env.VITE_FIREBASE_PROJECT_ID || host.replace(/-default-rtdb$/, ''));
+  return { apiKey, projectId, databaseURL };
+}
+
 export function netConfig(): NetConfig {
   const strategy = pickStrategy();
   const firebaseUrl = String(import.meta.env.VITE_FIREBASE_URL ?? DEFAULT_FIREBASE_URL).replace(/\/+$/, '');

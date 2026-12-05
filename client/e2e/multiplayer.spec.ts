@@ -91,11 +91,23 @@ test('three players race and every screen shows the same results', async ({ brow
   expect(r1).toBe(rh);
   expect(r2).toBe(rh);
 
-  // Everyone was paid, and the room survives the race.
+  // A ranked race (three humans): everyone's record counts it, 1st and 2nd are paid, 3rd gets no coins.
+  // Then the room survives the race.
+  type Rec = { coins: number; mp: { stats: { races: number; first: number; second: number; third: number; points: number } } };
   for (const p of [H, g1.page, g2.page]) {
-    expect(await p.evaluate(() => (window as unknown as { __apex: { save: { coins: number } } }).__apex.save.coins)).toBeGreaterThan(0);
+    const s = await p.evaluate(() => {
+      const save = (window as unknown as { __apex: { save: Rec } }).__apex.save;
+      return { coins: save.coins, ...save.mp.stats };
+    });
+    expect(s.races).toBe(1);
+    expect(s.first + s.second + s.third).toBe(1);
+    expect(s.points).toBe(s.first);
+    if (s.third) expect(s.coins).toBe(0);
+    else expect(s.coins).toBeGreaterThan(0);
     await p.getByRole('button', { name: 'Back to lobby' }).click();
   }
+  // Lobby seats now show every player's rank.
+  await expect(H.locator('.seat-rank:not(.unknown)')).toHaveCount(3, { timeout: 10_000 });
   await expect(H.locator('.mp-player:not(.empty)')).toHaveCount(3);
 
   expect([...host.errors, ...g1.errors, ...g2.errors]).toEqual([]);

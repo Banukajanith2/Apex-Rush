@@ -102,6 +102,26 @@ Everyone in a room must use the same strategy, or they never meet. Invite links 
 
 The database URL is not a secret: every player's browser needs it, and the rules above are what protect the database.
 
+### Player records (wins, places, ranks)
+
+Online races with at least two players are ranked: 1st place gets +1 point and coins, 2nd gets coins and −1 point, 3rd
+gets −1 point and no coins (points never drop below 0). Ranks: Bronze 0, Silver 10, Gold 20, Platinum 50, Apex 100. The
+Multiplayer screen shows the record, recent form, a points chart, recent matches, per-car and per-track stats, and
+head-to-head records; lobby seats show each player's rank and win streak.
+
+The counts (races, 1st/2nd/3rd, points, streaks) are stored in the same Firebase project under `players/<uid>`. Every
+player gets a lasting id through Firebase **Anonymous Auth** (no account, no sign-up). The match history and the per-car,
+per-track and rival totals stay in the browser. Without an API key, records are kept in the browser only.
+
+1. **Build › Authentication › Get started › Sign-in method**: turn on **Anonymous**.
+2. **Project settings › General › Your apps**: add a **Web** app and copy its `apiKey` into `client/.env.local` as
+   `VITE_FIREBASE_API_KEY` (or into `DEFAULT_FIREBASE_API_KEY` in `client/src/net/config.ts`). Like the database URL, it is
+   not a secret: it only names the project.
+3. **Realtime Database › Rules**: publish [`firebase/database.rules.json`](firebase/database.rules.json). Besides the
+   signaling rooms, it lets a signed-in player write only their own record, and only one valid race step at a time
+   (one counter +1, points +1 for a win or −1 otherwise, streaks consistent) at most once every 45 seconds, so nobody can
+   type in a rank.
+
 ### TURN (optional)
 
 Most players connect directly. Some networks (strict corporate or mobile carrier NATs) block peer-to-peer connections; those

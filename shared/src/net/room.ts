@@ -1,8 +1,11 @@
+import { cleanStats, type MpStats } from './stats.js';
 import type { PeerId, Transport } from './transport.js';
 
-/** Bumped whenever messages change shape: peers on different versions refuse each other. */
-/** Bumped when messages change: 2 added the balanced-cars and catch-up-items settings. */
-export const PROTOCOL_VERSION = 3;
+/**
+ * Bumped whenever messages change shape: peers on different versions refuse each other.
+ * 2 added the balanced-cars and catch-up-items settings, 3 the Downtown track, 4 the player card (id and record).
+ */
+export const PROTOCOL_VERSION = 4;
 export const MAX_PLAYERS = 3;
 /** A guest that has not heard from a host by then reports the room as not found. */
 export const JOIN_TIMEOUT_MS = 26_000;
@@ -29,7 +32,13 @@ export function roomName(code: string): string {
   return `apexrush-${code}`;
 }
 
-export interface RoomPlayer {
+/** Who a player is beyond this room: their lasting player id and multiplayer record, if known. */
+export interface PlayerCard {
+  uid: string | null;
+  stats: MpStats | null;
+}
+
+export interface RoomPlayer extends PlayerCard {
   id: PeerId;
   name: string;
   host: boolean;
@@ -51,6 +60,8 @@ interface Hello {
   v: number;
   name: string;
   host: boolean;
+  uid?: string | null;
+  st?: MpStats | null;
 }
 
 interface Wave {
@@ -82,10 +93,11 @@ export class RoomSession {
     public name: string,
     readonly isHost: boolean,
     now: number,
+    card: PlayerCard = { uid: null, stats: null },
   ) {
     this.startedAt = now;
     const self = transport.selfId;
-    this.players.set(self, { id: self, name, host: isHost, self: true });
+    this.players.set(self, { id: self, name, host: isHost, self: true, uid: card.uid, stats: card.stats });
     this.hostId = isHost ? self : null;
     const t = transport;
     this.offs.push(
@@ -129,6 +141,16 @@ export class RoomSession {
     this.changed();
   }
 
+  /** This player's id or record changed (after a race, or once signed in): everyone gets a fresh hello. */
+  setCard(card: PlayerCard): void {
+    const me = this.self;
+    if (me.uid === card.uid && JSON.stringify(me.stats) === JSON.stringify(card.stats)) return;
+    me.uid = card.uid;
+    me.stats = card.stats;
+    this.transport.send('hello', this.hello());
+    this.changed();
+  }
+
   /** Test message for M1: shows up in everyone's log. */
   wave(text: string): void {
     if (this.error) return;
@@ -143,7 +165,8 @@ export class RoomSession {
   }
 
   private hello(): Hello {
-    return { v: PROTOCOL_VERSION, name: this.name, host: this.isHost };
+    const me = this.self;
+    return { v: PROTOCOL_VERSION, name: this.name, host: this.isHost, uid: me.uid, st: me.stats };
   }
 
   private onHello(h: Hello, from: PeerId): void {
@@ -159,7 +182,8 @@ export class RoomSession {
       return;
     }
     const name = String(h.name ?? 'Player').slice(0, 16) || 'Player';
-    this.players.set(from, { id: from, name, host: !!h.host, self: false });
+    const uid = typeof h.uid === 'string' && /^[\w-]{1,128}$/.test(h.uid) ? h.uid : null;
+    this.players.set(from, { id: from, name, host: !!h.host, self: false, uid, stats: cleanStats(h.st) });
     if (h.host && !this.isHost) this.hostId = from;
     this.changed();
   }

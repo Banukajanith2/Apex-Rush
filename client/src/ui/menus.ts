@@ -12,8 +12,10 @@ import {
   TRACK_UNLOCK_LEVEL,
   TRACKS,
   getCarDef,
+  tierOf,
   type CarId,
   type LocalRaceSession,
+  type PlayerCard,
   type Difficulty,
   type Payout,
   type TimeOfDay,
@@ -24,6 +26,8 @@ import type { NetInfo, RaceResult } from '../game/raceScreen';
 import type { GarageScene } from '../render/garage';
 import { fmtTime, h, hexColor, ordinal, svgEl } from './dom';
 import { ICONS } from './icons';
+import { rankUpdate } from './rank';
+import type { StatsChange } from '../net/playerStats';
 
 export interface QuickOptions {
   trackId: string;
@@ -41,6 +45,8 @@ export interface OnlineRace {
   leaveRoom(): void;
   /** The race screen went away (any reason). */
   ended(): void;
+  /** Every player's id and record when the race started, by peer id (for the match log). */
+  cards: ReadonlyMap<string, PlayerCard>;
 }
 
 export interface MenuCtx {
@@ -68,7 +74,7 @@ export interface MenuCtx {
   resetProgress(): void;
 }
 
-const TRACK_COLORS: Record<string, string> = { skyline: '#36a7ff', neon: '#ff2bd6', sunset: '#ff8a3d', downtown: '#e8c15a' };
+export const TRACK_COLORS: Record<string, string> = { skyline: '#36a7ff', neon: '#ff2bd6', sunset: '#ff8a3d', downtown: '#e8c15a' };
 const TIME_LABEL: Record<TimeOfDay, string> = { day: 'Day', dusk: 'Dusk', night: 'Night' };
 
 export function levelUnlocked(save: SaveData, level: number): boolean {
@@ -114,7 +120,11 @@ function starPill(save: SaveData): HTMLElement {
 
 export function header(ctx: MenuCtx, title: string, back: () => void, extra: Node[] = []): HTMLElement {
   return h('header', { class: 'screen-head' },
-    btn(ctx, 'Back', back, { icon: ICONS.back, cls: 'ghost' }),
+    btn(ctx, 'Back', () => {
+      // The next screen slides in from the left (App.swapScreen).
+      document.body.dataset.navDir = 'back';
+      back();
+    }, { icon: ICONS.back, cls: 'ghost back-btn' }),
     h('h1', null, title),
     h('div', { class: 'head-right' }, ...extra, coinPill(ctx.save)),
   );
@@ -549,7 +559,10 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
   };
   scene.show(viewing, PAINTS[paintOf(viewing)]!.hex);
   renderAll();
-  const head = h('header', { class: 'screen-head' }, btn(ctx, 'Back', leave, { icon: ICONS.back, cls: 'ghost' }), h('h1', null, 'Garage'), h('div', { class: 'head-right' }, coins));
+  const head = h('header', { class: 'screen-head' }, btn(ctx, 'Back', () => {
+    document.body.dataset.navDir = 'back';
+    leave();
+  }, { icon: ICONS.back, cls: 'ghost back-btn' }), h('h1', null, 'Garage'), h('div', { class: 'head-right' }, coins));
   ctx.show(h('div', { class: 'screen garage' }, head, h('div', { class: 'garage-body' }, list, h('div', { class: 'garage-hint dim' }, 'Drag to rotate'), info)), leave);
 }
 
@@ -560,7 +573,7 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
 const outlineCache = new Map<string, string>();
 
 /** SVG outline of a track (top view), cached. */
-function trackOutline(id: string): string {
+export function trackOutline(id: string): string {
   let svg = outlineCache.get(id);
   if (svg) return svg;
   const track = buildTrack(getTrackDef(id), { reversed: false, hazardDensity: 0, seed: 1 });
@@ -759,6 +772,10 @@ export interface ResultsView {
   newBest: boolean;
   pbBonus: number;
   previousBest: number;
+  /** Multiplayer: the record before and after this race (null when the race didn't count). */
+  rank?: StatsChange | null;
+  /** Why this race paid nothing (ranked 3rd place). */
+  noCoins?: string;
 }
 
 export function resultsScreen(ctx: MenuCtx, v: ResultsView, actions: { next?: () => void; retry(): void; menu(): void; retryLabel?: string; menuLabel?: string }): void {
@@ -795,6 +812,7 @@ export function resultsScreen(ctx: MenuCtx, v: ResultsView, actions: { next?: ()
     p ? h('div', { class: 'pay-row' }, h('span', null, `Placement (${ordinal(r.position)})`), h('b', null, `+${p.placement}`)) : null,
     p && mode === 'campaign' ? h('div', { class: 'pay-row' }, h('span', null, 'New stars'), h('b', null, `+${p.stars}`)) : null,
     v.pbBonus ? h('div', { class: 'pay-row' }, h('span', null, 'Personal best bonus'), h('b', null, `+${v.pbBonus}`)) : null,
+    v.noCoins ? h('div', { class: 'pay-row no-coins' }, h('span', null, v.noCoins), h('b', null, '0')) : null,
     h('div', { class: 'pay-row total' }, h('span', null, 'Total'), h('b', null, svgEl(ICONS.coin, 'coin'), ` +${(p?.total ?? 0) + v.pbBonus}`)),
   );
 
@@ -810,6 +828,12 @@ export function resultsScreen(ctx: MenuCtx, v: ResultsView, actions: { next?: ()
       )
     : null;
 
+  if (v.rank) {
+    const { before, after } = v.rank;
+    if (tierOf(after.points).min > tierOf(before.points).min) setTimeout(() => ctx.audio.star(2), 1800);
+    else if (after.points > before.points) setTimeout(() => ctx.audio.star(0), 900);
+  }
+
   const buttons = h('div', { class: 'res-buttons' },
     actions.next ? btn(ctx, 'Next level', actions.next, { icon: ICONS.next, cls: 'primary', auto: true }) : null,
     btn(ctx, actions.retryLabel ?? (isTT ? 'Go again' : 'Retry'), actions.retry, { icon: ICONS.retry, cls: actions.next ? '' : 'primary', auto: !actions.next }),
@@ -820,7 +844,7 @@ export function resultsScreen(ctx: MenuCtx, v: ResultsView, actions: { next?: ()
     h('div', { class: 'overlay results' },
       h('div', { class: 'res-box panel' },
         h('div', { class: 'res-title' }, h('div', { class: 'big' }, title), sub ? h('div', { class: 'small' }, sub) : null),
-        h('div', { class: 'res-grid' }, table, h('div', null, starBox, pay)),
+        h('div', { class: 'res-grid' }, table, h('div', { class: 'res-side' }, starBox, v.rank ? rankUpdate(v.rank) : null, pay)),
         buttons,
       ),
     ),

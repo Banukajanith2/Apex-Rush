@@ -26,6 +26,24 @@ async function lobbyOfThree(): Promise<{ hub: MemoryHub; rooms: RoomSession[]; l
 }
 
 describe('lobby', () => {
+  it('shows every player record on their seat, and updates it after a race', async () => {
+    const { rooms, lobbies } = await lobbyOfThree();
+    const st = { races: 4, first: 3, second: 1, third: 0, points: 2, streak: 2, best: 2 };
+    rooms[1]!.setCard({ uid: 'uidGus', stats: st });
+    await flush();
+    await flush();
+    for (const l of lobbies) {
+      expect(l.state.seats.find((s) => s.name === 'Gus')!.stats).toEqual(st);
+      expect(l.state.seats.find((s) => s.name === 'Ivy')!.stats).toBeNull();
+    }
+    expect(rooms[2]!.players.get(rooms[1]!.transport.selfId)!.uid).toBe('uidGus');
+    // A forged record is dropped.
+    rooms[2]!.setCard({ uid: 'uidIvy', stats: { races: 1, first: 1, second: 0, third: 0, points: 50, streak: 1, best: 1 } });
+    await flush();
+    await flush();
+    expect(lobbies[0]!.state.seats.find((s) => s.name === 'Ivy')!.stats).toBeNull();
+  });
+
   it('shares picks, waits for ready, and gives everyone the same grid', async () => {
     const { lobbies } = await lobbyOfThree();
     const [host, g1, g2] = lobbies as [Lobby, Lobby, Lobby];

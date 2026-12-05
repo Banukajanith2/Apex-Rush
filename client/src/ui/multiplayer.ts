@@ -1,15 +1,28 @@
 import { CARS, MAX_PLAYERS, PAINTS, ROOM_ERROR_TEXT, TRACKS, getCarDef, getTrackDef, parseRoomCode, type LobbySettings, type PlayerPick, type RoomError, type TimeOfDay } from '@apex/shared';
 import { NetClient } from '../net/netClient';
+import { playerStats } from '../net/playerStats';
+import { profilePanel, rankLadder } from './profile';
+import { seatRank } from './rank';
 import { h, hexColor } from './dom';
 import { ICONS } from './icons';
 import { btn, garage, header, mainMenu, row, segmented, type MenuCtx } from './menus';
 
 /** The room this page is in, if any. Leaving the room screens closes it. */
 let current: NetClient | null = null;
+/** Stops the current screen's record listener. */
+let unwatchStats: (() => void) | null = null;
 
 function leaveCurrent(): void {
   void current?.close();
   current = null;
+}
+
+/** Re-run `fn` whenever the player's record changes, until another multiplayer screen replaces this one. */
+function watchStats(ctx: MenuCtx, fn: () => void): void {
+  unwatchStats?.();
+  const st = playerStats(ctx);
+  st.start();
+  unwatchStats = st.subscribe(fn);
 }
 
 function playerName(ctx: MenuCtx): string {
@@ -64,7 +77,7 @@ export function multiplayerMenu(ctx: MenuCtx, prefillCode = ''): void {
       codeInput.focus();
       return;
     }
-    roomScreen(ctx, NetClient.join(code, saveName(), () => pickOf(ctx)));
+    roomScreen(ctx, NetClient.join(code, saveName(), () => pickOf(ctx), () => playerStats(ctx).card()));
   };
   codeInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -73,15 +86,29 @@ export function multiplayerMenu(ctx: MenuCtx, prefillCode = ''): void {
     }
   });
 
+  const stats = playerStats(ctx);
+  const cardBox = h('div', { class: 'mp-card-box' });
+  const ladderBox = h('div');
+  const renderCard = (): void => {
+    if (!cardBox.isConnected && cardBox.childElementCount) return unwatchStats?.();
+    cardBox.replaceChildren(profilePanel(nameInput.value.trim() || playerName(ctx), stats.stats, stats.sync, ctx.save.mp.log));
+    ladderBox.replaceChildren(rankLadder(stats.stats));
+  };
+  // The name shows on the overview; redraw it once typing settles, not on every key (it would reset the tab's scroll).
+  nameInput.addEventListener('change', renderCard);
+  watchStats(ctx, renderCard);
+  renderCard();
+
   const el = h('div', { class: 'screen setup mp' },
     header(ctx, 'Multiplayer', () => mainMenu(ctx)),
-    h('div', { class: 'setup-body panel' },
-      row('Your name', nameInput),
-      h('div', { class: 'mp-cards' },
+    h('div', { class: 'setup-body panel mp-home' },
+      cardBox,
+      h('div', { class: 'mp-home-right' },
+        row('Your name', nameInput),
         h('div', { class: 'mp-card' },
           h('h3', null, 'Create a room'),
-          h('p', { class: 'dim' }, 'You host: pick the track and start the race. Share the room code or link with up to two friends. Empty places are filled with bots.'),
-          btn(ctx, 'Create room', () => roomScreen(ctx, NetClient.create(saveName(), () => pickOf(ctx))), { icon: ICONS.flag, cls: 'primary', auto: !prefillCode }),
+          h('p', { class: 'dim' }, 'Host a race: pick the track, share the code or link with up to two friends. Bots fill empty places.'),
+          btn(ctx, 'Create room', () => roomScreen(ctx, NetClient.create(saveName(), () => pickOf(ctx), () => stats.card())), { icon: ICONS.flag, cls: 'primary', auto: !prefillCode }),
         ),
         h('div', { class: 'mp-card' },
           h('h3', null, 'Join a room'),
@@ -89,8 +116,8 @@ export function multiplayerMenu(ctx: MenuCtx, prefillCode = ''): void {
           h('div', { class: 'mp-join' }, codeInput, btn(ctx, 'Join', join, { icon: ICONS.next, auto: !!prefillCode })),
           codeMsg,
         ),
+        ladderBox,
       ),
-      h('div', { class: 'setup-foot' }, h('div', { class: 'dim' }, 'Players connect directly to each other. No account needed.')),
     ),
   );
   ctx.show(el, () => mainMenu(ctx));
@@ -104,10 +131,15 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
   (window as unknown as { __apexNet: NetClient }).__apexNet = client;
   const back = (): void => multiplayerMenu(ctx);
   const save = ctx.save;
+  // A race counted or the online record loaded: everyone in the room sees the new rank.
+  watchStats(ctx, () => client.updateCard());
+  client.updateCard();
 
   client.onRaceStart = (start) => {
     const session = client.makeRace(start);
+    const cards = new Map([...(client.session?.players.values() ?? [])].map((p) => [p.id, { uid: p.uid, stats: p.stats }]));
     ctx.startOnlineRace({
+      cards,
       session,
       net: { isHost: client.isHost, hostId: client.session?.hostId ?? null, ping: (p) => client.pings.get(p) },
       backToLobby: () => roomScreen(ctx, client),
@@ -204,6 +236,7 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
     save.playerName = n;
     ctx.persist();
     client.session?.rename(n);
+    playerStats(ctx).rename();
   };
   nameInput.addEventListener('change', applyName);
   nameInput.addEventListener('input', () => storeName(ctx, nameInput.value));
@@ -287,6 +320,7 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
         return h('div', { class: `mp-player${me ? ' me' : ''}` },
           h('i', { class: 'swatch', style: `background:${hexColor(p.color)}` }),
           h('span', { class: 'mp-pname' }, h('b', null, p.name), h('small', { class: 'dim' }, getCarDef(p.carId).name)),
+          seatRank(p.stats),
           p.host ? h('span', { class: 'tag' }, 'Host') : null,
           me ? h('span', { class: 'tag dim-tag' }, 'You') : null,
           h('span', { class: 'mp-ping' }, me ? '' : ping == null ? '…' : `${Math.round(ping)} ms`),

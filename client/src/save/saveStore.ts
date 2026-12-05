@@ -1,5 +1,6 @@
-import { CAMPAIGN_LENGTH, type CarId, type GhostData } from '@apex/shared';
+import { CAMPAIGN_LENGTH, EMPTY_STATS, cleanStats, type CarId, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
 import type { Quality } from '../render/renderer';
+import { cleanLog, emptyLog, type MpLog } from '../net/matchLog';
 import type { CameraMode } from '../render/chaseCamera';
 
 export const SAVE_VERSION = 1;
@@ -35,6 +36,16 @@ export interface SaveData {
   ghosts: Record<string, GhostData>;
   settings: Settings;
   stats: { races: number; wins: number; coinsEarned: number };
+  /** Multiplayer record (see playerStats.ts): the latest known record with unsent results already applied. */
+  mp: {
+    stats: MpStats;
+    /** Results not yet accepted by the online database, oldest first. */
+    pending: MpOutcome[];
+    /** The Firebase player id these stats belong to, once signed in. */
+    uid: string | null;
+    /** Recent matches and per-car / track / rival totals (this browser only). */
+    log: MpLog;
+  };
 }
 
 export function defaultSave(): SaveData {
@@ -50,6 +61,7 @@ export function defaultSave(): SaveData {
     ghosts: {},
     settings: { volume: 0.8, musicVolume: 0.7, sfxVolume: 1, muted: false, quality: 'high', autoQuality: true, autoAccelerate: false, camera: 'chase', showFps: false },
     stats: { races: 0, wins: 0, coinsEarned: 0 },
+    mp: { stats: { ...EMPTY_STATS }, pending: [], uid: null, log: emptyLog() },
   };
 }
 
@@ -81,6 +93,13 @@ export function migrate(raw: Record<string, unknown>): SaveData {
   const out = { ...def, ...(d as Partial<SaveData>) } as SaveData;
   out.settings = { ...def.settings, ...(out.settings ?? {}) };
   out.stats = { ...def.stats, ...(out.stats ?? {}) };
+  const mp = (out.mp ?? {}) as Partial<SaveData['mp']>;
+  out.mp = {
+    stats: cleanStats(mp.stats) ?? { ...EMPTY_STATS },
+    pending: Array.isArray(mp.pending) ? mp.pending.filter((x): x is MpOutcome => x === 0 || x === 1 || x === 2 || x === 3) : [],
+    uid: typeof mp.uid === 'string' ? mp.uid : null,
+    log: cleanLog(mp.log),
+  };
   out.campaign = {
     stars: Array.from({ length: CAMPAIGN_LENGTH }, (_, i) => out.campaign?.stars?.[i] ?? 0),
     passed: Array.from({ length: CAMPAIGN_LENGTH }, (_, i) => out.campaign?.passed?.[i] ?? false),

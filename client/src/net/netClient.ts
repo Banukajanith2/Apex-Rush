@@ -9,6 +9,7 @@ import {
   roomName,
   type LocalRaceSession,
   type PeerId,
+  type PlayerCard,
   type PlayerPick,
   type RaceStart,
   type Transport,
@@ -56,16 +57,23 @@ export class NetClient {
   private rejoins = 0;
   private rejoining = false;
 
-  private constructor(readonly code: string, readonly isHost: boolean, readonly name: string, private readonly pick: () => PlayerPick) {}
+  private constructor(
+    readonly code: string,
+    readonly isHost: boolean,
+    readonly name: string,
+    private readonly pick: () => PlayerPick,
+    /** This player's id and record, announced in every hello. */
+    private readonly card: () => PlayerCard,
+  ) {}
 
-  static create(name: string, pick: () => PlayerPick): NetClient {
-    const c = new NetClient(makeRoomCode(), true, name, pick);
+  static create(name: string, pick: () => PlayerPick, card: () => PlayerCard): NetClient {
+    const c = new NetClient(makeRoomCode(), true, name, pick, card);
     void c.open();
     return c;
   }
 
-  static join(code: string, name: string, pick: () => PlayerPick): NetClient {
-    const c = new NetClient(code, false, name, pick);
+  static join(code: string, name: string, pick: () => PlayerPick, card: () => PlayerCard): NetClient {
+    const c = new NetClient(code, false, name, pick, card);
     void c.open();
     return c;
   }
@@ -75,7 +83,7 @@ export class NetClient {
     const onChange = this.onChange;
     const onRaceStart = this.onRaceStart;
     void this.close();
-    const c = new NetClient(this.code, this.isHost, this.name, this.pick);
+    const c = new NetClient(this.code, this.isHost, this.name, this.pick, this.card);
     c.onChange = onChange;
     c.onRaceStart = onRaceStart;
     void c.open();
@@ -99,6 +107,12 @@ export class NetClient {
     this.race = null;
     this.lobby?.raceEnded();
     this.changed();
+  }
+
+  /** The player's record changed (a race counted, or the online record loaded): tell the room. */
+  updateCard(): void {
+    if (this.closed) return;
+    this.session?.setCard(this.card());
   }
 
   inviteLink(): string {
@@ -127,7 +141,7 @@ export class NetClient {
     if (t === 'timeout') return this.fail();
     this.transport = t;
     this.attemptAt = performance.now();
-    const s = new RoomSession(t, this.code, this.name, this.isHost, this.openedAt);
+    const s = new RoomSession(t, this.code, this.name, this.isHost, this.openedAt, this.card());
     this.session = s;
     const lobby = new Lobby(s, this.pick());
     this.lobby = lobby;

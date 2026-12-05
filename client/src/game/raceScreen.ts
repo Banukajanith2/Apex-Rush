@@ -50,6 +50,10 @@ export interface NetInfo {
 }
 
 export interface StandingRow {
+  /** Racer id (peer id online). */
+  id: string;
+  /** A bot (the host's network bots included). */
+  bot: boolean;
   name: string;
   carId: CarId;
   color: number;
@@ -380,6 +384,8 @@ export class RaceScreen {
     const s = this.rc.session;
     const local = this.rc.local;
     const standings: StandingRow[] = s.standings().map((r) => ({
+      id: r.config.id,
+      bot: r.config.kind === 'bot' || !!r.config.netBot,
       name: r.config.name,
       carId: r.config.carId,
       color: r.config.color,

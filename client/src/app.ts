@@ -31,7 +31,9 @@ import { h } from './ui/dom';
 import { MenuNav } from './ui/nav';
 import * as M from './ui/menus';
 import { DevPanel, type DevHost, type DevRaceOptions } from './ui/devPanel';
-import { CAMPAIGN_LENGTH, CARS, parseRoomCode } from '@apex/shared';
+import { CAMPAIGN_LENGTH, CARS, countsForStats, humansIn, outcomeOf, parseRoomCode } from '@apex/shared';
+import { playerStats } from './net/playerStats';
+import { addMatch, makeEntry } from './net/matchLog';
 
 type Mode = 'menu' | 'garage' | 'race';
 
@@ -175,10 +177,37 @@ export class App implements M.MenuCtx, DevHost {
     this.ensureAttract();
     this.audio.playMenuMusic();
     this.overlay(null);
-    this.screenLayer.replaceChildren(el);
+    this.swapScreen(el);
     this.screenBack = back ?? null;
     this.nav.enabled = true;
     requestAnimationFrame(() => this.nav.focusFirst());
+  }
+
+  /**
+   * Put a new screen in place with a directional transition: going back (Back button or Esc) slides the new screen
+   * in from the left and the old one out to the right; going forward the other way round. A screen redrawing itself
+   * (same kind of screen) swaps without animation.
+   */
+  private swapScreen(el: HTMLElement): void {
+    const old = this.screenLayer.firstElementChild as HTMLElement | null;
+    const dir = document.body.dataset.navDir === 'back' ? 'back' : 'fwd';
+    delete document.body.dataset.navDir;
+    const kind = (x: HTMLElement): string => `${x.className.replace(/\s*(enter|exit)-\w+|\s*screen-exit/g, '')}|${x.querySelector('h1')?.textContent ?? ''}`;
+    const animate = !!old && old !== el && old.classList.contains('screen') && kind(old) !== kind(el) && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!animate || !old) {
+      this.screenLayer.replaceChildren(el);
+      return;
+    }
+    el.classList.add(`enter-${dir}`);
+    // The old screen fades out on top while the new one waits underneath. It must stay where it is in the DOM:
+    // removing and re-inserting it would restart every animation inside it (the screen flashed back in).
+    for (const c of [...this.screenLayer.children]) if (c !== old) c.remove();
+    this.screenLayer.insertBefore(el, old);
+    // Inert and hidden: focus, the arrow keys and screen readers skip it.
+    old.setAttribute('inert', '');
+    old.setAttribute('aria-hidden', 'true');
+    old.classList.add('screen-exit', `exit-${dir}`);
+    setTimeout(() => old.remove(), 230);
   }
 
   overlay(el: HTMLElement | null, back?: () => void): void {
@@ -223,7 +252,10 @@ export class App implements M.MenuCtx, DevHost {
   }
 
   resetProgress(): void {
+    // The multiplayer record isn't progress: it lives online too, so it stays.
+    const mp = this.save.mp;
     this.save = this.store.reset();
+    this.save.mp = mp;
     this.persist();
     this.applySettings();
     this.mainMenu();
@@ -393,6 +425,19 @@ export class App implements M.MenuCtx, DevHost {
         },
         quit: () => {
           const o = this.online;
+          // Leaving a counted race before the results is a loss.
+          const cfg = this.race?.rc.session.config;
+          if (o && cfg && !this.race?.rc.session.over && countsForStats(humansIn(cfg))) {
+            const ch = playerStats(this).record(0);
+            const mine = cfg.racers.find((x) => x.kind === 'human');
+            addMatch(this.save.mp.log, makeEntry({
+              track: cfg.trackId, rev: cfg.reversed, laps: cfg.laps, car: mine?.carId ?? this.save.selectedCar, place: 0, time: null, best: null,
+              pts: ch.after.points - ch.before.points, coins: 0,
+              rows: cfg.racers.map((x) => ({ id: x.id, name: x.name, color: x.color, bot: x.kind === 'bot' || !!x.netBot, me: x.kind === 'human' })),
+              cards: o.cards, left: true,
+            }));
+            this.persist();
+          }
           this.endRace();
           o?.leaveRoom();
         },
@@ -435,7 +480,9 @@ export class App implements M.MenuCtx, DevHost {
     const s = this.save;
     if (r.setup.dev) return this.devResult(r);
     const cfg = r.setup.config;
-    const view: M.ResultsView = { result: r, payout: null, earnedStars: 0, newStars: 0, passed: null, newBest: false, pbBonus: 0, previousBest: s.bestLaps[cfg.trackId] ?? Infinity };
+    const view: M.ResultsView = { result: r, payout: null, earnedStars: 0, newStars: 0, passed: null, newBest: false, pbBonus: 0, previousBest: s.bestLaps[cfg.trackId] ?? Infinity, rank: null };
+    // Online races against at least one other human count for the multiplayer record (win +1 point, else -1).
+    if (cfg.mode === 'multiplayer' && countsForStats(humansIn(cfg))) view.rank = playerStats(this).record(outcomeOf(r.position));
     s.stats.races++;
     if (r.position === 1 && cfg.mode !== 'timetrial') s.stats.wins++;
     const outcome = { position: r.position, coinsCollected: r.coinsCollected, coinsTotal: r.coinsTotal, tricksLanded: r.tricks, beatRival: r.beatRival };
@@ -451,12 +498,25 @@ export class App implements M.MenuCtx, DevHost {
       if (view.passed) s.campaign.passed[i] = true;
       s.coins += p.total;
       s.stats.coinsEarned += p.total;
+    } else if (view.rank && view.rank.outcome !== 1 && view.rank.outcome !== 2) {
+      // Ranked (counted) online race: 1st gets a point and coins, 2nd coins, 3rd nothing.
+      view.noCoins = 'Ranked race: no coins for 3rd place';
     } else if (cfg.mode === 'quick' || cfg.mode === 'multiplayer') {
       // Multiplayer pays like a quick race (coins stay personal, in each player's own save).
       const p = payout(outcome, 7);
       view.payout = p;
       s.coins += p.total;
       s.stats.coinsEarned += p.total;
+    }
+    if (view.rank && this.online) {
+      const me = r.standings.find((x) => x.isPlayer);
+      addMatch(s.mp.log, makeEntry({
+        track: cfg.trackId, rev: cfg.reversed, laps: cfg.laps, car: me?.carId ?? s.selectedCar, place: view.rank.outcome,
+        time: me && !me.estimated && !me.left ? me.time : null, best: isFinite(r.bestLap) ? r.bestLap : null,
+        pts: view.rank.after.points - view.rank.before.points, coins: view.payout?.total ?? 0,
+        rows: r.standings.map((x) => ({ id: x.id, name: x.name, color: x.color, bot: x.bot, me: x.isPlayer })),
+        cards: this.online.cards, left: false,
+      }));
     }
     // Best lap and ghost (any mode on the forward layout, so racing laps count too).
     if (!cfg.reversed && isFinite(r.bestLap) && r.bestLap < view.previousBest) {
@@ -573,6 +633,7 @@ export class App implements M.MenuCtx, DevHost {
         this.overlayBack();
       } else if (this.screenBack) {
         this.audio.back();
+        document.body.dataset.navDir = 'back';
         this.screenBack();
       }
     }

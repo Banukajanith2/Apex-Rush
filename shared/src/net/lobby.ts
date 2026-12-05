@@ -5,6 +5,7 @@ import { Rng } from '../rng.js';
 import { TRACKS } from '../tracks/index.js';
 import type { TimeOfDay } from '../track/track.js';
 import { MAX_PLAYERS, type RoomSession } from './room.js';
+import { cleanStats, type MpStats } from './stats.js';
 import type { PeerId } from './transport.js';
 
 export interface LobbySettings {
@@ -25,6 +26,8 @@ export interface LobbySeat {
   color: number;
   ready: boolean;
   host: boolean;
+  /** The player's multiplayer record as they announced it (null: unknown). */
+  stats: MpStats | null;
 }
 
 /** The lobby as the host broadcasts it. */
@@ -210,7 +213,7 @@ export class Lobby {
     const wasInRace = this.state.inRace;
     this.state = {
       settings: validSettings(s.settings),
-      seats: s.seats.slice(0, MAX_PLAYERS).map((x) => ({ id: String(x.id), name: String(x.name).slice(0, 16), carId: validCar(x.carId), color: validColor(x.color), ready: !!x.ready, host: !!x.host })),
+      seats: s.seats.slice(0, MAX_PLAYERS).map((x) => ({ id: String(x.id), name: String(x.name).slice(0, 16), carId: validCar(x.carId), color: validColor(x.color), ready: !!x.ready, host: !!x.host, stats: cleanStats(x.stats) })),
       inRace: !!s.inRace,
     };
     // After a race the host clears everyone's ready flag; mirror it locally so the button reads right.
@@ -232,7 +235,7 @@ export class Lobby {
     const seats: LobbySeat[] = [];
     for (const p of this.room.list()) {
       const pick = this.picks.get(p.id) ?? { carId: 'rookie' as CarId, color: PAINTS[0]!.hex, ready: false };
-      seats.push({ id: p.id, name: p.name, carId: pick.carId, color: pick.color, ready: p.host || pick.ready, host: p.host });
+      seats.push({ id: p.id, name: p.name, carId: pick.carId, color: pick.color, ready: p.host || pick.ready, host: p.host, stats: p.stats });
     }
     for (const id of [...this.picks.keys()]) if (!this.room.players.has(id)) this.picks.delete(id);
     this.state.seats = seats;
