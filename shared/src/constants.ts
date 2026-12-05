@@ -94,3 +94,11 @@ export const SPEEDO_SCALE = 4.4;
 /** Hitting a wall steeper than this heading (sin of angle) above OVER_RAIL_SPEED sends the car over the rail. */
 export const OVER_RAIL_ANGLE = 0.3;
 export const OVER_RAIL_SPEED = 24;
+
+// Side routes and catch-up items (nitro in seconds of boost; tank units depend on the car).
+/** One nitro bottle (side kickers, inside of tight bends, gap-kicker edges). */
+export const BOTTLE_NITRO = 0.6;
+/** Mystery box (catch-up items): the race leader gets the minimum, a car CATCHUP_GAP metres or more behind the maximum. */
+export const CATCHUP_MIN = 0.25;
+export const CATCHUP_MAX = 2.2;
+export const CATCHUP_GAP = 300;

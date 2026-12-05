@@ -250,9 +250,13 @@ export function concreteTexture(base: number, seed = 3): THREE.CanvasTexture {
 }
 
 /** Boost strip: dark panel with LED arrows (emissive areas white, tinted by the material). */
-export function chevronTexture(): THREE.CanvasTexture {
+/**
+ * White chevrons. `opaque` paints a near-black ground for use as an emissive map: emissive maps ignore alpha,
+ * so the default faint transparent ground (right for an alpha-blended `map`) would glow at full strength there.
+ */
+export function chevronTexture(opaque = false): THREE.CanvasTexture {
   const [c, g] = canvas(128, 128);
-  g.fillStyle = 'rgba(255,255,255,0.06)';
+  g.fillStyle = opaque ? '#101010' : 'rgba(255,255,255,0.06)';
   g.fillRect(0, 0, 128, 128);
   g.fillStyle = '#ffffff';
   for (let i = 0; i < 2; i++) {
@@ -420,4 +424,281 @@ export function softDotTexture(): THREE.CanvasTexture {
   g.fillStyle = grad;
   g.fillRect(0, 0, 64, 64);
   return finish(c, false, false);
+}
+
+/**
+ * Concrete roadblock (jersey barrier), u = along the block, v = height (0 at the road, 1 at the top, 1 m):
+ * weathered off-white concrete, worn red/white diagonal stripes on the upper slab, two lifting holes,
+ * rust streaks and road grime low down.
+ */
+export function roadblockTexture(seed = 11): THREE.CanvasTexture {
+  const W = 512;
+  const H = 192;
+  const [c, g] = canvas(W, H);
+  const rnd = prng(seed);
+  const y = (v: number): number => (1 - v) * H; // canvas y for a height fraction
+  g.fillStyle = '#cfccc4';
+  g.fillRect(0, 0, W, H);
+  // Upper slab stripes (from 42% height to the top), diagonal like the reference.
+  g.save();
+  g.beginPath();
+  g.rect(0, y(0.97), W, y(0.44) - y(0.97));
+  g.clip();
+  g.fillStyle = '#e9e6de';
+  g.fillRect(0, 0, W, H);
+  g.fillStyle = '#b8302e';
+  const band = 46;
+  for (let x = -H; x < W + H; x += band * 2) {
+    g.beginPath();
+    g.moveTo(x, y(0.44));
+    g.lineTo(x + band, y(0.44));
+    g.lineTo(x + band + 70, y(0.97));
+    g.lineTo(x + 70, y(0.97));
+    g.closePath();
+    g.fill();
+  }
+  g.restore();
+  // Ledge line where the slab meets the sloped base.
+  g.fillStyle = 'rgba(60,55,50,0.35)';
+  g.fillRect(0, y(0.445), W, 3);
+  // Wear: chipped paint and blotches everywhere.
+  for (let i = 0; i < 1400; i++) {
+    const px = rnd() * W;
+    const py = rnd() * H;
+    const r = 0.6 + rnd() * (rnd() < 0.08 ? 7 : 2.2);
+    g.fillStyle = rnd() < 0.55 ? `rgba(70,64,58,${0.08 + rnd() * 0.22})` : `rgba(235,232,224,${0.1 + rnd() * 0.3})`;
+    g.beginPath();
+    g.arc(px, py, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  // Rust streaks running down from the holes and the ledge.
+  for (let i = 0; i < 14; i++) {
+    const px = rnd() * W;
+    const top = y(0.3 + rnd() * 0.65);
+    const len = 15 + rnd() * 55;
+    const grad = g.createLinearGradient(0, top, 0, top + len);
+    grad.addColorStop(0, 'rgba(150,85,30,0.55)');
+    grad.addColorStop(1, 'rgba(150,85,30,0)');
+    g.fillStyle = grad;
+    g.fillRect(px, top, 1.5 + rnd() * 2.5, len);
+  }
+  // Lifting holes near both ends of the slab.
+  for (const hx of [0.12, 0.88]) {
+    g.fillStyle = '#2a2724';
+    g.beginPath();
+    g.roundRect(hx * W - 10, y(0.9), 20, 16, 4);
+    g.fill();
+  }
+  // Grime at the foot.
+  const foot = g.createLinearGradient(0, y(0.3), 0, H);
+  foot.addColorStop(0, 'rgba(40,36,32,0)');
+  foot.addColorStop(1, 'rgba(40,36,32,0.55)');
+  g.fillStyle = foot;
+  g.fillRect(0, y(0.3), W, H - y(0.3));
+  return finish(c, true, false);
+}
+
+/** Car silhouette (side view) centred at (cx, cy), `w` wide; `gap` engraves the wheel arches. */
+function carIcon(g: CanvasRenderingContext2D, cx: number, cy: number, w: number, gap: string): void {
+  const k = w / 100;
+  const X = (x: number): number => cx + (x - 50) * k;
+  const Y = (y: number): number => cy + (y - 30) * k;
+  g.beginPath();
+  g.moveTo(X(4), Y(40));
+  g.lineTo(X(4), Y(30));
+  g.quadraticCurveTo(X(6), Y(24), X(16), Y(22));
+  g.lineTo(X(30), Y(20));
+  g.quadraticCurveTo(X(38), Y(9), X(50), Y(8));
+  g.lineTo(X(64), Y(8));
+  g.quadraticCurveTo(X(74), Y(9), X(82), Y(19));
+  g.quadraticCurveTo(X(95), Y(21), X(97), Y(28));
+  g.lineTo(X(97), Y(40));
+  g.closePath();
+  g.fill();
+  // Wheels, set off from the body by an engraved ring.
+  for (const wx of [24, 76]) {
+    g.beginPath();
+    g.arc(X(wx), Y(40), 9 * k, 0, Math.PI * 2);
+    g.fill();
+    g.save();
+    g.strokeStyle = gap;
+    g.lineWidth = 2.6 * k;
+    g.beginPath();
+    g.arc(X(wx), Y(40), 10.6 * k, Math.PI * 1.05, Math.PI * 1.95);
+    g.stroke();
+    g.restore();
+  }
+}
+
+/** Two laurel branches curving up both sides of a coin. */
+function laurel(g: CanvasRenderingContext2D, cx: number, cy: number, r: number, leaf: number): void {
+  for (const side of [-1, 1]) {
+    g.beginPath();
+    g.arc(cx, cy, r, Math.PI / 2 + side * 0.35, Math.PI / 2 + side * 2.6, side < 0);
+    g.stroke();
+    for (let i = 0; i < 9; i++) {
+      const a = Math.PI / 2 + side * (0.45 + i * 0.25);
+      const px = cx + Math.cos(a) * r;
+      const py = cy + Math.sin(a) * r;
+      for (const out of [-1, 1]) {
+        g.save();
+        g.translate(px + Math.cos(a) * out * leaf * 0.6, py + Math.sin(a) * out * leaf * 0.6);
+        g.rotate(a + Math.PI / 2 + side * 0.6 + out * 0.5 * side);
+        g.beginPath();
+        g.ellipse(0, 0, leaf * 0.38, leaf, 0, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      }
+    }
+  }
+}
+
+export interface CoinTextures {
+  face: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+  edge: THREE.CanvasTexture;
+}
+
+/**
+ * Gold coin: raised rim, a laurel wreath, an inner ring and a car in the middle. `bump` holds the relief
+ * (white = raised) so the lighting embosses it; `face` is the polished gold colour; `edge` is a reeded rim.
+ */
+export function coinTextures(): CoinTextures {
+  const S = 256;
+  const C = S / 2;
+  const draw = (relief: boolean): HTMLCanvasElement => {
+    const [c, g] = canvas(S, S);
+    if (relief) {
+      g.fillStyle = '#404040';
+    } else {
+      const grad = g.createRadialGradient(C * 0.7, C * 0.6, 10, C, C, C);
+      grad.addColorStop(0, '#ffe58a');
+      grad.addColorStop(0.55, '#e8b53a');
+      grad.addColorStop(1, '#b07a14');
+      g.fillStyle = grad;
+    }
+    g.fillRect(0, 0, S, S);
+    const raised = relief ? '#ffffff' : '#fff0b0';
+    const deep = relief ? '#202020' : '#9a6a10';
+    // Rim and its inner groove.
+    g.lineWidth = 14;
+    g.strokeStyle = raised;
+    g.beginPath();
+    g.arc(C, C, C - 8, 0, Math.PI * 2);
+    g.stroke();
+    g.lineWidth = 3;
+    g.strokeStyle = deep;
+    g.beginPath();
+    g.arc(C, C, C - 17, 0, Math.PI * 2);
+    g.stroke();
+    // Wreath.
+    g.fillStyle = raised;
+    g.strokeStyle = raised;
+    g.lineWidth = 3;
+    laurel(g, C, C, C * 0.7, 9);
+    // Inner ring and the car.
+    g.lineWidth = 5;
+    g.beginPath();
+    g.arc(C, C, C * 0.46, 0, Math.PI * 2);
+    g.stroke();
+    g.lineWidth = 2;
+    g.strokeStyle = deep;
+    g.beginPath();
+    g.arc(C, C, C * 0.46 - 5, 0, Math.PI * 2);
+    g.stroke();
+    g.fillStyle = raised;
+    carIcon(g, C, C + 4, C * 0.68, deep);
+    if (!relief) {
+      // A soft outline makes the raised shapes read at a distance.
+      g.globalCompositeOperation = 'multiply';
+      g.fillStyle = 'rgba(200,150,40,0.25)';
+      g.fillRect(0, 0, S, S);
+    }
+    return c;
+  };
+  const face = finish(draw(false), true, false);
+  const bump = finish(draw(true), false, false);
+  const [ec, eg] = canvas(256, 16);
+  for (let x = 0; x < 256; x += 4) {
+    eg.fillStyle = '#f2c955';
+    eg.fillRect(x, 0, 2, 16);
+    eg.fillStyle = '#9c6c12';
+    eg.fillRect(x + 2, 0, 2, 16);
+  }
+  const edge = finish(ec, true, true);
+  return { face, bump, edge };
+}
+
+/**
+ * Nitrous bottle wrap, u = around the bottle, v = height (0 bottom, 1 top of the body): candy-blue metal flake with
+ * a big orange label: NITRO lettering with an arrow, small print, hazard diamonds and a white footer band.
+ */
+export function nitroBottleTexture(): THREE.CanvasTexture {
+  const W = 512;
+  const H = 256;
+  const [c, g] = canvas(W, H);
+  const rnd = prng(5);
+  const base = g.createLinearGradient(0, 0, W, 0);
+  for (let i = 0; i <= 8; i++) base.addColorStop(i / 8, i % 2 ? '#1b45d6' : '#0f2f9e');
+  g.fillStyle = base;
+  g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 2500; i++) {
+    g.fillStyle = `rgba(${rnd() < 0.5 ? '160,190,255' : '10,20,70'},${0.08 + rnd() * 0.15})`;
+    g.fillRect(rnd() * W, rnd() * H, 1.2, 1.2);
+  }
+  // Label (front half of the wrap).
+  const lx = 150;
+  const lw = 212;
+  const ly = 52;
+  const lh = 140;
+  g.fillStyle = '#d8dce2';
+  g.fillRect(lx - 4, ly - 4, lw + 8, lh + 8); // chrome trim
+  g.fillStyle = '#ff6514';
+  g.fillRect(lx, ly, lw, lh);
+  // Lettering with a black outline and an arrow off the O.
+  g.font = 'italic 900 50px "Barlow Condensed", Arial Black, sans-serif';
+  g.textBaseline = 'alphabetic';
+  g.lineJoin = 'round';
+  g.lineWidth = 7;
+  g.strokeStyle = '#111';
+  g.fillStyle = '#ffffff';
+  g.strokeText('NITRO', lx + 14, ly + 50);
+  g.fillText('NITRO', lx + 14, ly + 50);
+  const ax = lx + 160;
+  g.beginPath();
+  g.moveTo(ax, ly + 20);
+  g.lineTo(ax + 26, ly + 20);
+  g.lineTo(ax + 26, ly + 11);
+  g.lineTo(ax + 42, ly + 26);
+  g.lineTo(ax + 26, ly + 41);
+  g.lineTo(ax + 26, ly + 32);
+  g.lineTo(ax, ly + 32);
+  g.closePath();
+  g.lineWidth = 4;
+  g.stroke();
+  g.fill();
+  // Small print.
+  g.fillStyle = 'rgba(30,15,5,0.75)';
+  for (let i = 0; i < 6; i++) g.fillRect(lx + 14, ly + 64 + i * 8, 110 + rnd() * 40, 3);
+  // Hazard diamonds.
+  const diamond = (x: number, y: number, col: string): void => {
+    g.save();
+    g.translate(x, y);
+    g.rotate(Math.PI / 4);
+    g.fillStyle = col;
+    g.fillRect(-12, -12, 24, 24);
+    g.strokeStyle = '#111';
+    g.lineWidth = 2;
+    g.strokeRect(-12, -12, 24, 24);
+    g.restore();
+  };
+  diamond(lx + 176, ly + 82, '#2fb24c');
+  diamond(lx + 176, ly + 115, '#ffd21f');
+  // Footer band.
+  g.fillStyle = '#f4f4f4';
+  g.fillRect(lx, ly + lh - 22, lw, 22);
+  g.fillStyle = '#ff6514';
+  g.font = 'italic 700 15px "Barlow Condensed", Arial, sans-serif';
+  g.fillText('NITROUS OXIDE · APEX RUSH', lx + 12, ly + lh - 6);
+  return finish(c, true, false);
 }

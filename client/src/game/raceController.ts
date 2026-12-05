@@ -51,7 +51,7 @@ export class RaceController {
     session?: LocalRaceSession,
   ) {
     this.session = session ?? new LocalRaceSession(config);
-    this.world = buildWorld(this.session.track, config.timeOfDay, renderer.profile, renderer.renderer, config.coins);
+    this.world = buildWorld(this.session.track, config.timeOfDay, renderer.profile, renderer.renderer, config.coins, !!config.catchUp);
     this.camera = new THREE.PerspectiveCamera(64, 16 / 9, 0.3, 6000);
     this.chase = new ChaseCamera(this.camera);
     for (const r of this.session.racers) {
@@ -116,7 +116,7 @@ export class RaceController {
     const fr = s.racers[this.focus]!;
     this.chase.update(fv, this.paused ? 0 : dt, fv.state.v, fr.car.nitroActive);
     this.world.lighting.follow(fv.position);
-    this.world.update(this.time, this.camera.position, this.local ? this.local.coinTaken : null);
+    this.world.update(this.time, this.camera.position, this.local ? { coins: this.local.coinTaken, bottles: this.local.bottleTaken, boxes: this.local.boxTaken } : null);
     const blurTarget = this.chase.orbit ? 0 : THREE.MathUtils.smoothstep(fv.state.v, 30, 64) * 0.8 + (fr.car.nitroActive ? 0.35 : 0);
     this.renderer.speedBlur += (blurTarget - this.renderer.speedBlur) * Math.min(1, dt * 4);
     this.hooks.onFrame?.(this, dt);

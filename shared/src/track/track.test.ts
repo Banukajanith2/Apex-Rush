@@ -145,8 +145,9 @@ describe('shipped tracks', () => {
           expect(t.checkpoints.length).toBe(7);
           for (let i = 1; i < t.checkpoints.length; i++) expect(t.checkpoints[i]!).toBeGreaterThan(t.checkpoints[i - 1]!);
           for (const j of t.jumps) {
-            expect(surfaceHeight(t, j.s - 0.5)).toBeGreaterThan(j.height * 0.9);
-            expect(surfaceHeight(t, j.s + 0.5)).toBe(0);
+            const d = j.d0 === undefined ? 0 : (j.d0 + j.d1!) / 2; // side kickers rise only under their span
+            expect(surfaceHeight(t, j.s - 0.5, d)).toBeGreaterThan(j.height * 0.9);
+            expect(surfaceHeight(t, j.s + 0.5, d)).toBe(0);
           }
         });
       });

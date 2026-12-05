@@ -207,6 +207,10 @@ export function skyEnvironment(renderer: THREE.WebGLRenderer, style: SkyStyle): 
   const scene = new THREE.Scene();
   const dome = style.sky ? physicalSky(style) : nightDome(style);
   dome.scale.setScalar(50);
+  // No sun disc in the reflections: the sun light already gives the highlight, and a mirrored disc on glossy paint
+  // blooms into a blinding ball when the sun is low ahead (dusk).
+  const u = (dome.material as THREE.ShaderMaterial).uniforms;
+  if (style.sky && u['showSunDisc']) u['showSunDisc'].value = 0;
   scene.add(dome);
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(90, 32).rotateX(-Math.PI / 2),
@@ -235,8 +239,9 @@ export function createLighting(style: SkyStyle, scene: THREE.Scene, shadowSize: 
   const hemi = new THREE.HemisphereLight(style.hemiSky, style.hemiGround, style.hemiIntensity);
   const sun = new THREE.DirectionalLight(style.sun, style.sunIntensity);
   const dir = new THREE.Vector3(...sunDirection(style));
-  // Keep shadows readable when the sun is near the horizon.
-  if (dir.y < 0.25) dir.y = 0.25;
+  // Keep shadows readable when the sun is near the horizon, and lift a low sun's light above the chase camera's line:
+  // at 0.25 its highlight on the car roof mirrored straight into the camera and bloomed into a glare ball (dusk).
+  if (dir.y < 0.5) dir.y = 0.5;
   const sunOffset = dir.normalize().multiplyScalar(80);
   if (shadowSize > 0) {
     sun.castShadow = true;

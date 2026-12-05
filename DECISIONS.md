@@ -46,6 +46,26 @@ Rookie and an equally quick average Bruiser, the Rookie won 20 of 72 races with 
 without, which is within the noise. The slipstream makes close racing closer, but it does not make a slower car
 beat a faster one. That needs balanced car stats.
 
+### Side routes, roadblocks, balanced cars and catch-up items
+- **Side routes are generated, not hand placed.** `placeSideRoutes` reads the finished track (curvature, flags, hazards), so
+  every track and both directions get them, and they can't overlap gaps, loops, kickers, landing zones or barrels:
+  two narrow side kickers against the wall on straights (with nitro bottles along the arc), bottles on the inside edge
+  at the three tightest apexes, and bottles on both edges of each gap kicker. A bottle is worth 0.6 s of nitro: three in
+  a bend beat an overtake (0.42 s), and the price is a wall or a fall.
+- **A side kicker's flank is a wall** for a car down on the road (`rampFlank`): climbing the ramp from the side would
+  teleport the car up 1.8 m. A car that rides off the side of the deck simply launches.
+- **Roadblocks are solid.** A head-on hit puts the car back at the face with 18% of its speed; slower pushes only stop
+  the forward motion so the car can steer out (otherwise every tick counted as a new crash and bots got stuck).
+  Rows close one side from the wall to 1.6 m short of the centre line, staggered 40 m apart: weave through, or thread the
+  3.2 m gap straight down the middle. They come with hazards (hazard density above 0).
+- **Balanced cars** pull every rating and the mass 72% of the way to the roster average (`BALANCE_KEEP = 0.28`), which leaves
+  5.2% top speed between Rookie and Apex while each car keeps its character (the stat order is unchanged). Multiplayer
+  only, on by default: the slipstream alone could not make skill beat a faster car. Singleplayer keeps full stats.
+- **Catch-up items** are off by default. Each of the three box rows per lap is one pick per lap; nitro scales linearly
+  from 0.25 s for the leader to 2.2 s at 300 m behind. Every client computes the gap from what it sees, so no new messages.
+- The lobby settings changed shape, so `PROTOCOL_VERSION` is 2: a player on an older page gets "version mismatch" instead
+  of a race with different rules.
+
 ## Rendering
 
 ### Procedural cars instead of glTF models

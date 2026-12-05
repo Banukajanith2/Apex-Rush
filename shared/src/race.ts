@@ -7,6 +7,10 @@ import {
   CAR_HALF_WIDTH,
   CAR_LENGTH,
   CLOSE_PASS_NITRO,
+  BOTTLE_NITRO,
+  CATCHUP_GAP,
+  CATCHUP_MAX,
+  CATCHUP_MIN,
   COIN_NITRO,
   COUNTDOWN_TIME,
   DRAFT_LATERAL,
@@ -57,6 +61,10 @@ export interface RaceConfig {
   /** 0..1 strength of rubber-banding for bots. */
   rubberBand: number;
   coins: boolean;
+  /** Multiplayer lobby option: car stats pulled towards the average (see carStats). */
+  balancedCars?: boolean;
+  /** Multiplayer lobby option: mystery boxes on track, more nitro the further behind the leader. */
+  catchUp?: boolean;
   racers: RacerConfig[];
   level?: number;
 }
@@ -85,6 +93,9 @@ export interface Racer {
   coins: number;
   /** Coins taken this lap (index into track.coins). */
   coinTaken: Uint8Array;
+  /** Nitro bottles and mystery boxes taken this lap (index into track.bottles / track.boxes). */
+  bottleTaken: Uint8Array;
+  boxTaken: Uint8Array;
   /** Countdown launch: time of first throttle press relative to GO (negative = before). */
   launchPress: number;
   /** Car events accumulated since the consumer last cleared them. */
@@ -107,6 +118,8 @@ export type RaceEvent =
   | { type: 'left'; racer: number }
   /** Nitro for attacking: passing `other`, passing it very close, or bumping into it from behind. */
   | { type: 'nitroBonus'; racer: number; other: number; kind: NitroBonusKind; /** Tank units added. */ amount: number }
+  /** A nitro bottle or (catch-up items) a mystery box was picked up; `amount` is tank units added. */
+  | { type: 'pickup'; racer: number; kind: 'bottle' | 'box'; index: number; amount: number }
   | { type: 'raceOver' };
 
 /** The race state machine: countdown, racing, finished; validation and ranking. */
@@ -169,7 +182,7 @@ export class LocalRaceSession implements RaceSession {
       const s = L - 6 - i * GRID_SPACING;
       placeCar(car, s, config.racers.length === 1 ? 0 : GRID_LANES[i % 3]!, 0);
       car.nitro = 20;
-      const baseStats = carStats(rc.carId);
+      const baseStats = carStats(rc.carId, !!config.balancedCars);
       const progress = new RacerProgress(this.track);
       progress.init(car.s);
       const bot =
@@ -194,6 +207,8 @@ export class LocalRaceSession implements RaceSession {
         bestLap: Infinity,
         coins: 0,
         coinTaken: new Uint8Array(this.track.coins.length),
+        bottleTaken: new Uint8Array(this.track.bottles.length),
+        boxTaken: new Uint8Array(this.track.boxes.length),
         launchPress: Infinity,
         pendingEvents: 0,
         pendingStrength: 0,
@@ -416,6 +431,7 @@ export class LocalRaceSession implements RaceSession {
     r.pendingEvents |= r.car.events;
     r.pendingStrength = Math.max(r.pendingStrength, r.car.eventStrength);
     if (this.config.coins && r.config.kind === 'human' && !r.finished) this.collectCoins(r);
+    if (!r.finished && !r.car.falling) this.collectPickups(r);
     this.afterMove(r);
   }
 
@@ -433,6 +449,8 @@ export class LocalRaceSession implements RaceSession {
       r.bestLap = Math.min(r.bestLap, lapTime);
       r.lapStartTime = this.raceTime;
       r.coinTaken.fill(0);
+      r.bottleTaken.fill(0);
+      r.boxTaken.fill(0);
       if (p.lap >= this.config.laps) {
         r.finished = true;
         // Sub-tick precision from overshoot past the line.
@@ -661,6 +679,41 @@ export class LocalRaceSession implements RaceSession {
     }
   }
 
+  /** Nitro bottles for every car this client simulates; mystery boxes too when catch-up items are on. */
+  private collectPickups(r: Racer): void {
+    const c = r.car;
+    const L = this.track.length;
+    const near = (p: { s: number; d: number; y: number }, lat: number): boolean =>
+      Math.abs(loopDelta(p.s, c.s, L)) < 2.2 && Math.abs(p.d - c.d) < lat && Math.abs(p.y - 0.9 - c.y) < 2.2;
+    const bottles = this.track.bottles;
+    for (let i = 0; i < bottles.length; i++) {
+      if (r.bottleTaken[i] || !near(bottles[i]!, 1.4)) continue;
+      r.bottleTaken[i] = 1;
+      this.givePickup(r, 'bottle', i, BOTTLE_NITRO);
+    }
+    if (!this.config.catchUp) return;
+    const boxes = this.track.boxes;
+    for (let i = 0; i < boxes.length; i++) {
+      if (r.boxTaken[i] || !near(boxes[i]!, 2.3)) continue; // boxes are 4.5 m apart: a row can't be missed
+      // A row is one pick: taking a box uses up its row for this lap.
+      for (let j = 0; j < boxes.length; j++) if (boxes[j]!.s === boxes[i]!.s) r.boxTaken[j] = 1;
+      this.givePickup(r, 'box', i, catchUpSeconds(this.leaderGap(r)));
+    }
+  }
+
+  /** Metres this racer is behind the race leader (0 for the leader). */
+  leaderGap(r: Racer): number {
+    let lead = -Infinity;
+    for (const o of this.racers) if (!o.left) lead = Math.max(lead, o.progress.unwrapped);
+    return Math.max(0, lead - r.progress.unwrapped);
+  }
+
+  private givePickup(r: Racer, kind: 'bottle' | 'box', index: number, seconds: number): void {
+    const amount = Math.round((seconds * MAX_NITRO) / r.stats.nitroSeconds);
+    r.car.nitro = Math.min(MAX_NITRO, r.car.nitro + amount);
+    this.events.push({ type: 'pickup', racer: r.index, kind, index, amount });
+  }
+
   protected rank(): void {
     const arr = this.sorted;
     arr.sort((a, b) => {
@@ -719,3 +772,8 @@ export class LocalRaceSession implements RaceSession {
 /** Whether an event mask has a given CarEvent. */
 export const hasEvent = (mask: number, ev: number): boolean => (mask & ev) !== 0;
 
+
+/** Catch-up items: seconds of nitro in a mystery box for a car `gap` metres behind the leader. */
+export function catchUpSeconds(gap: number): number {
+  return CATCHUP_MIN + (CATCHUP_MAX - CATCHUP_MIN) * clamp(gap / CATCHUP_GAP, 0, 1);
+}

@@ -200,6 +200,7 @@ export function mainMenu(ctx: MenuCtx): void {
       onClick();
     });
     b.addEventListener('mouseenter', () => b.focus());
+    if (auto) b.classList.add('sel');
     return b;
   };
   const el = h('div', { class: 'screen main-menu' },
@@ -237,8 +238,39 @@ export function mainMenu(ctx: MenuCtx): void {
   const intro = !introPlayed;
   introPlayed = true;
   if (intro) el.classList.add('intro');
+  keepSelection(el);
   ctx.show(el);
   if (intro) playIntro(ctx, el);
+}
+
+/**
+ * The main menu always has one item lit (the yellow strip), from the first frame on: `.sel` marks the last item
+ * that had focus. Clicks on empty space don't take focus away, and if focus still drops to the page (window
+ * switch, a click outside the list) it goes back to that item.
+ */
+function keepSelection(el: HTMLElement): void {
+  const items = (): HTMLElement[] => [...el.querySelectorAll<HTMLElement>('.mm-item')];
+  el.addEventListener('focusin', (e) => {
+    const t = e.target as HTMLElement;
+    if (!t.classList.contains('mm-item')) return;
+    for (const b of items()) b.classList.toggle('sel', b === t);
+  });
+  el.addEventListener('mousedown', (e) => {
+    if (!(e.target as HTMLElement).closest('button, input, select, a, [data-nav]')) e.preventDefault();
+  });
+  const restore = (): void => {
+    setTimeout(() => {
+      if (!el.isConnected || el.classList.contains('intro')) return;
+      const a = document.activeElement;
+      if (a && a !== document.body && a !== document.documentElement) return;
+      el.querySelector<HTMLElement>('.mm-item.sel')?.focus({ preventScroll: true });
+    }, 0);
+  };
+  el.addEventListener('focusout', restore);
+  window.addEventListener('focus', function onWin() {
+    if (!el.isConnected) return window.removeEventListener('focus', onWin);
+    restore();
+  });
 }
 
 /**

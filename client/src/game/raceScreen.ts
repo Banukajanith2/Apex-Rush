@@ -102,6 +102,9 @@ export class RaceScreen {
   /** Multiplayer: name labels over everyone else's car (never over your own). */
   private nameTags: { el: HTMLElement; ping: HTMLElement; index: number }[] = [];
   private netTimer = 0;
+  /** Nitro bottles picked up in a run (one toast counts them up). */
+  private bottleRun = 0;
+  private bottleAt = -Infinity;
   private readonly tagLayer: HTMLElement | null = null;
   readonly effects: Effects;
   private readonly frameEvents: number[];
@@ -290,6 +293,24 @@ export class RaceScreen {
           a.nitroBonus(e.kind === 'closePass');
           const what = e.kind === 'overtake' ? 'OVERTAKE' : e.kind === 'closePass' ? 'CLOSE PASS' : 'BUMP';
           this.hud.toast(`${what}  +${e.amount} NITRO`, 'good');
+        }
+        break;
+      case 'pickup':
+        if (e.racer === li && local && !local.finished) {
+          const p = e.kind === 'bottle' ? s.track.bottles[e.index]! : s.track.boxes[e.index]!;
+          frameMatrix(s.track, p.s, p.d, p.y, _m);
+          this.effects.coinSparkle(_p.setFromMatrixPosition(_m));
+          if (e.kind === 'bottle') {
+            // Bottles come in runs (a bend, a kicker arc): one toast that counts up.
+            this.bottleRun = s.raceTime - this.bottleAt < 1.5 ? this.bottleRun + e.amount : e.amount;
+            this.bottleAt = s.raceTime;
+            a.pickup('bottle');
+            this.hud.toast(`NITRO BOTTLE  +${this.bottleRun}`, 'good', 'bottle');
+          } else {
+            const size = Math.min(1, e.amount / 60);
+            a.pickup('box', size);
+            this.hud.toast(`${size > 0.6 ? 'MEGA NITRO' : size > 0.25 ? 'NITRO BOOST' : 'NITRO'}  +${e.amount}`, 'good');
+          }
         }
         break;
       case 'coin':

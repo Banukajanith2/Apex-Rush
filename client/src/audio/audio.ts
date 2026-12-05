@@ -532,6 +532,18 @@ export class AudioEngine {
     this.tone('sawtooth', 160, 620, 0.4, 0.06);
   }
   /** Nitro for attacking (overtake, close pass, bump): a quick rising chime, brighter for a close pass. */
+  /** Nitro bottle: a bright rising blip; mystery box: a three-note arpeggio, higher the bigger the haul. */
+  pickup(kind: 'bottle' | 'box', size = 0): void {
+    if (kind === 'bottle') {
+      this.tone('triangle', 660, 1320, 0.12, 0.1);
+      this.burst('highpass', 3000, 0.12, 0.05);
+      return;
+    }
+    const base = 523 * (1 + size * 0.5);
+    this.tone('square', base, base, 0.08, 0.06);
+    this.tone('square', base * 1.25, base * 1.25, 0.08, 0.06, 0.07);
+    this.tone('triangle', base * 1.5, base * 2, 0.22, 0.09, 0.14);
+  }
   nitroBonus(close: boolean): void {
     const f = close ? 990 : 784;
     this.tone('triangle', f, f * 1.5, 0.16, 0.11);

@@ -109,6 +109,10 @@ export function safeRespawnS(track: Track, s: number): number {
     const into = loopDelta(l.s0, s, L);
     if (into > -10 && into < l.s1 - l.s0 + 10) return wrapS(l.s0 - 90, L);
   }
+  for (const b of track.roadblocks) {
+    const into = loopDelta(b.s, s, L);
+    if (into > -10 && into < 8) return wrapS(b.s - 30, L);
+  }
   for (const j of track.jumps) {
     const into = loopDelta(j.s - j.length, s, L);
     if (into > -5 && into < j.length + 40) return wrapS(j.s - j.length - 15, L);

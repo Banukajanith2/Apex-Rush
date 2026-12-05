@@ -15,6 +15,10 @@ An arcade street racer on elevated highways in the sky, built for the browser wi
 - **Multiplayer** for 3 players, peer to peer in the browser: share a 4-letter room code or an invite link, bots fill empty places
 - Drifting, nitro, jumps, air tricks, wall scrapes, falling off the track and car-to-car collisions
 - Slipstream: tuck in behind a car to tow along and fill your nitro, then pull out for a slingshot. Overtakes, close passes and bumps earn nitro too
+- Risky side routes: narrow side kickers against the wall and nitro bottles on the inside of tight bends and the edges of gap jumps
+- Concrete roadblocks: staggered lane closures to weave through (or thread down the middle), with blinking lamps after dark
+- Multiplayer lobby options: **Balanced cars** (about 5% top speed between the slowest and fastest car, on by default) and
+  **Catch-up items** (mystery boxes that give more nitro the further behind you are, off by default)
 - Music and sound effects
 
 ![Race](docs/screenshots/race.png)

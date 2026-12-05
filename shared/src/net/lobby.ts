@@ -12,6 +12,10 @@ export interface LobbySettings {
   laps: number;
   timeOfDay: TimeOfDay;
   reversed: boolean;
+  /** Car stats pulled towards the average (about 5% top speed between slowest and fastest). */
+  balanced: boolean;
+  /** Mystery boxes on track: more nitro the further behind the leader. */
+  catchUp: boolean;
 }
 
 export interface LobbySeat {
@@ -48,7 +52,7 @@ export interface PlayerPick {
 /** Bots in multiplayer: fixed "normal" pace, no rubber-banding. */
 export const MP_BOT_SKILL = 0.6;
 
-const DEFAULT_SETTINGS: LobbySettings = { trackId: 'skyline', laps: 2, timeOfDay: 'day', reversed: false };
+const DEFAULT_SETTINGS: LobbySettings = { trackId: 'skyline', laps: 2, timeOfDay: 'day', reversed: false, balanced: true, catchUp: false };
 
 function validCar(id: unknown): CarId {
   return CARS.some((c) => c.id === id) ? (id as CarId) : 'rookie';
@@ -65,6 +69,8 @@ function validSettings(s: Partial<LobbySettings> | undefined): LobbySettings {
     laps: Math.min(3, Math.max(1, Math.round(Number(s?.laps) || DEFAULT_SETTINGS.laps))),
     timeOfDay: s?.timeOfDay === 'dusk' || s?.timeOfDay === 'night' ? s.timeOfDay : 'day',
     reversed: !!s?.reversed,
+    balanced: typeof s?.balanced === 'boolean' ? s.balanced : DEFAULT_SETTINGS.balanced,
+    catchUp: typeof s?.catchUp === 'boolean' ? s.catchUp : DEFAULT_SETTINGS.catchUp,
   };
 }
 
@@ -259,6 +265,8 @@ export function multiplayerConfig(start: RaceStart, selfId: PeerId, isHost: bool
     seed: start.seed,
     rubberBand: 0,
     coins: true,
+    balancedCars: s.balanced,
+    catchUp: s.catchUp,
     racers,
   };
 }

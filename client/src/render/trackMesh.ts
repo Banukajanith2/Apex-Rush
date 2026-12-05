@@ -240,7 +240,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   }
 
   // Kickers: steel ramps with LED chevrons.
-  const chev = chevronTexture();
+  const chev = chevronTexture(true);
   disposables.push(chev);
   const kickTop = new GeoBuilder();
   const kickSide = new GeoBuilder();
@@ -251,17 +251,21 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
       const s = j.s - j.length + (i / steps) * j.length - 0.02;
       kr.push({ s, f: sampleTrack(track, s, createSample()), open: false, solidNext: i < steps });
     }
-    const h = (r: Row): number => surfaceHeight(track, r.s) + 0.04;
-    const inner = (r: Row): number => r.f.width / 2 - 0.05;
-    stripOpen(kickTop, kr, (r) => [-inner(r), h(r), inner(r), h(r)], j.length / 2);
-    stripOpen(kickSide, kr, (r) => [-inner(r), 0, -inner(r), h(r)], 4);
-    stripOpen(kickSide, kr, (r) => [inner(r), h(r), inner(r), 0], 4);
+    // Full-width kickers span the road; side kickers only their own strip against the wall.
+    const mid = j.d0 === undefined ? 0 : (j.d0 + j.d1!) / 2;
+    const h = (r: Row): number => surfaceHeight(track, r.s, mid) + 0.04;
+    const lo = (r: Row): number => Math.max(-(r.f.width / 2 - 0.05), j.d0 ?? -Infinity);
+    const hi = (r: Row): number => Math.min(r.f.width / 2 - 0.05, j.d1 ?? Infinity);
+    stripOpen(kickTop, kr, (r) => [lo(r), h(r), hi(r), h(r)], j.length / 2);
+    stripOpen(kickSide, kr, (r) => [lo(r), 0, lo(r), h(r)], 4);
+    stripOpen(kickSide, kr, (r) => [hi(r), h(r), hi(r), 0], 4);
     const r = kr[kr.length - 1]!;
     const f = r.f;
-    const w = inner(r);
+    const a = lo(r);
+    const b = hi(r);
     const hh = h(r);
     const P = (d: number, y: number): number => kickSide.vert(f.px + f.rx * d + f.ux * y, f.py + f.ry * d + f.uy * y, f.pz + f.rz * d + f.uz * y, 0, 0);
-    kickSide.quad(P(-w, hh), P(w, hh), P(w, 0), P(-w, 0));
+    kickSide.quad(P(a, hh), P(b, hh), P(b, 0), P(a, 0));
   }
   if (track.jumps.length) {
     const glow = new THREE.Color(theme.led).multiplyScalar(0.6 + ledOn * 0.8);

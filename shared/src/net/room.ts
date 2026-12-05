@@ -1,7 +1,8 @@
 import type { PeerId, Transport } from './transport.js';
 
 /** Bumped whenever messages change shape: peers on different versions refuse each other. */
-export const PROTOCOL_VERSION = 1;
+/** Bumped when messages change: 2 added the balanced-cars and catch-up-items settings. */
+export const PROTOCOL_VERSION = 2;
 export const MAX_PLAYERS = 3;
 /** A guest that has not heard from a host by then reports the room as not found. */
 export const JOIN_TIMEOUT_MS = 26_000;

@@ -17,6 +17,9 @@ export interface DevRaceOptions {
   coins: boolean;
   hazards: number;
   autopilot: boolean;
+  /** Multiplayer lobby options, testable offline. */
+  balanced: boolean;
+  catchUp: boolean;
 }
 
 /** What the panel needs from the app (App implements it). */
@@ -44,7 +47,7 @@ export class DevPanel {
   timeScale = 1;
   private readonly opts: DevRaceOptions = {
     trackId: 'skyline', timeOfDay: 'day', carId: 'rookie', color: PAINTS[0]!.hex, laps: 1, bots: 2, difficulty: 'normal',
-    reversed: false, coins: true, hazards: 0.5, autopilot: false,
+    reversed: false, coins: true, hazards: 0.5, autopilot: false, balanced: false, catchUp: false,
   };
   private readonly stats: HTMLElement;
   private readonly liveBox: HTMLElement;
@@ -86,6 +89,8 @@ export class DevPanel {
         select('Hazards', [['0', 'None'], ['0.5', 'Some'], ['1', 'Many']], String(o.hazards), (v) => (o.hazards = Number(v))),
         check('Reversed', o.reversed, (v) => (o.reversed = v)),
         check('Coins', o.coins, (v) => (o.coins = v)),
+        check('Balanced cars', o.balanced, (v) => (o.balanced = v)),
+        check('Catch-up items', o.catchUp, (v) => (o.catchUp = v)),
         check('Start on autopilot', o.autopilot, (v) => (o.autopilot = v)),
         h('div', { class: 'dev-btns' }, button('Start test race', () => this.host.startDevRace({ ...this.opts }), 'primary')),
         h('small', { class: 'dev-note' }, 'Test races pay no coins and save nothing.'),

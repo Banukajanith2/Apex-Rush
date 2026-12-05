@@ -63,9 +63,22 @@ export function statsFromRating(r: CarRating, mass: number): CarStats {
   };
 }
 
-export function carStats(id: CarId): CarStats {
+/**
+ * "Balanced cars" (multiplayer lobby option): every rating and the mass are pulled this far towards the roster
+ * average, which leaves about 5% top speed between the slowest and the fastest car. Each car keeps its character.
+ */
+export const BALANCE_KEEP = 0.28;
+
+export function carStats(id: CarId, balanced = false): CarStats {
   const d = getCarDef(id);
-  return statsFromRating(d.rating, d.mass);
+  if (!balanced) return statsFromRating(d.rating, d.mass);
+  const avg = (k: keyof CarRating): number => CARS.reduce((t, c) => t + c.rating[k], 0) / CARS.length;
+  const pull = (v: number, mean: number): number => mean + (v - mean) * BALANCE_KEEP;
+  const r = d.rating;
+  return statsFromRating(
+    { speed: pull(r.speed, avg('speed')), accel: pull(r.accel, avg('accel')), handling: pull(r.handling, avg('handling')), nitro: pull(r.nitro, avg('nitro')) },
+    pull(d.mass, 1),
+  );
 }
 
 export function copyStats(o: CarStats, a: CarStats): CarStats {

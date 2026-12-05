@@ -243,12 +243,30 @@ export class Hud {
     setTimeout(() => el.remove(), 900);
   }
 
-  toast(text: string, kind: 'good' | 'info' | 'warn' = 'info'): void {
+  /** A short message under the position panel. Toasts with the same `key` update one message instead of stacking. */
+  toast(text: string, kind: 'good' | 'info' | 'warn' = 'info', key?: string): void {
+    const live = key ? this.keyed.get(key) : undefined;
+    if (live && live.isConnected && !live.classList.contains('out')) {
+      live.textContent = text;
+      this.toastTimers(live, key);
+      return;
+    }
     const el = h('div', { class: `hud-toast ${kind}` }, text);
     this.toasts.prepend(el);
     while (this.toasts.children.length > 3) this.toasts.lastElementChild!.remove();
-    setTimeout(() => el.classList.add('out'), 1600);
-    setTimeout(() => el.remove(), 2100);
+    if (key) this.keyed.set(key, el);
+    this.toastTimers(el, key);
+  }
+  private readonly keyed = new Map<string, HTMLElement>();
+  private toastTimers(el: HTMLElement, key?: string): void {
+    const n = String(Number(el.dataset.n ?? 0) + 1);
+    el.dataset.n = n; // only the latest timers act
+    setTimeout(() => el.dataset.n === n && el.classList.add('out'), 1600);
+    setTimeout(() => {
+      if (el.dataset.n !== n) return;
+      el.remove();
+      if (key && this.keyed.get(key) === el) this.keyed.delete(key);
+    }, 2100);
   }
 
   /** An opponent finished: name, place and time stay on the left until the race ends. */

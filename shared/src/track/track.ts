@@ -1,6 +1,6 @@
 import { clamp, loopDelta, wrapS } from '../math.js';
 import { Rng } from '../rng.js';
-import { GRAVITY } from '../constants.js';
+import { CAR_HALF_WIDTH, GRAVITY } from '../constants.js';
 import { PointFlag, runLayout, type AuthorFeature, type Layout, type RawPoint } from './builder.js';
 
 export const TrackFlag = {
@@ -26,6 +26,22 @@ export interface Jump {
   s: number;
   length: number;
   height: number;
+  /** Side kicker: lateral span of the ramp (d0 < d1). Absent on full-width kickers. */
+  d0?: number;
+  d1?: number;
+}
+/** A pickup placed on (or above) the track: nitro bottle or mystery box. */
+export interface Pickup {
+  s: number;
+  d: number;
+  /** Height of its centre above the base surface. */
+  y: number;
+}
+/** A row of concrete roadblocks closing the road between d0 and d1 (one side, wall to near the centre line). */
+export interface Roadblock {
+  s: number;
+  d0: number;
+  d1: number;
 }
 export interface Range {
   s0: number;
@@ -74,6 +90,12 @@ export interface Track {
   loops: Range[];
   boosts: BoostPad[];
   coins: Coin[];
+  /** Nitro bottles off the racing line (inside of tight bends, kicker edges, side-kicker arcs). */
+  bottles: Pickup[];
+  /** Mystery boxes for the optional catch-up items (rows across the road). */
+  boxes: Pickup[];
+  /** Concrete roadblock rows (staggered lane closures on straights); only on tracks built with hazards. */
+  roadblocks: Roadblock[];
   hazards: Hazard[];
   checkpoints: number[];
   tutorial: { s: number; key: string }[];
@@ -134,18 +156,44 @@ export function sampleTrack(track: Track, s: number, out: TrackSample): TrackSam
   return out;
 }
 
-/** Height of the drivable surface above the base spline (kicker ramps). */
-export function surfaceHeight(track: Track, s: number): number {
+/** A car this far past a side kicker's edge still rides it (most of the car is on it). */
+export const SIDE_RAMP_RIDE = 0.5;
+/** A car down on the road keeps its centre this far outside a side kicker: the flank is a wall. */
+export const SIDE_RAMP_FLANK = 1.0;
+
+/** Height of the drivable surface above the base spline at (s, d) (kicker ramps; side kickers only over their span). */
+export function surfaceHeight(track: Track, s: number, d = 0): number {
   const jumps = track.jumps;
   for (let i = 0; i < jumps.length; i++) {
     const j = jumps[i]!;
     const into = loopDelta(j.s - j.length, s, track.length);
     if (into >= 0 && into < j.length) {
+      if (j.d0 !== undefined && (d < j.d0 - SIDE_RAMP_RIDE || d > j.d1! + SIDE_RAMP_RIDE)) continue;
       const u = into / j.length;
       return j.height * u * u;
     }
   }
   return 0;
+}
+
+/**
+ * Side kickers stand up out of the road: a car beside one and below its deck (by more than half a metre) must
+ * stay outside its flank. Returns the lateral position the car's centre is pushed back to, or NaN when clear.
+ */
+export function rampFlank(track: Track, s: number, d: number, y: number): number {
+  const jumps = track.jumps;
+  for (let i = 0; i < jumps.length; i++) {
+    const j = jumps[i]!;
+    if (j.d0 === undefined) continue;
+    const into = loopDelta(j.s - j.length, s, track.length);
+    if (into < 0 || into >= j.length) continue;
+    const u = into / j.length;
+    if (j.height * u * u < y + 0.5) continue;
+    const a = j.d0 - SIDE_RAMP_FLANK;
+    const b = j.d1! + SIDE_RAMP_FLANK;
+    if (d > a && d < b) return d - a < b - d ? a : b;
+  }
+  return NaN;
 }
 
 export function hasSurface(track: Track, s: number): boolean {
@@ -397,10 +445,22 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
     loops,
     boosts,
     coins,
+    bottles: [],
+    boxes: [],
+    roadblocks: [],
     hazards,
     checkpoints,
     tutorial,
   };
+  // 6) Side routes and pickups, placed on the finished frames in driving order (reversed layouts get their own).
+  placeSideRoutes(track, hazardSpots, density > 0);
+  for (let i = 0; i < count; i++) {
+    for (const j of jumps) {
+      if (j.d0 === undefined) continue;
+      const into = loopDelta(j.s - j.length, i * spacing, length);
+      if (into >= 0 && into <= j.length) flags[i]! |= TrackFlag.RAMP;
+    }
+  }
   for (let c = 1; c < 8; c++) {
     let s = (c * length) / 8;
     for (let guard = 0; guard < 40; guard++) {
@@ -411,6 +471,152 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
     checkpoints.push(s);
   }
   return track;
+}
+
+/**
+ * Concrete roadblocks (jersey barriers): each block `block` m long across the road, `depth` m deep, `height` m tall.
+ * A row closes one side from the wall to `gap`/2 from the centre line, so a car can weave through a chicane or
+ * thread the `gap` down the middle.
+ */
+export const ROADBLOCK = { block: 3.0, depth: 0.8, height: 1.0, gap: 3.2, stagger: 40 } as const;
+
+/** Side kicker: a short, narrow ramp against the wall on a straight. */
+export const SIDE_KICKER = { length: 16, height: 1.8, width: 4.4 } as const;
+/** Nominal take-off speed used to lay pickups along kicker arcs. */
+const ARC_SPEED = 38;
+
+function arcPoint(height: number, length: number, t: number): { ds: number; y: number } {
+  const vy = (ARC_SPEED * 2 * height) / length;
+  return { ds: ARC_SPEED * t, y: height + vy * t - 0.5 * GRAVITY * t * t };
+}
+function arcTime(height: number, length: number): number {
+  const vy = (ARC_SPEED * 2 * height) / length;
+  return (vy + Math.sqrt(vy * vy + 2 * GRAVITY * height)) / GRAVITY;
+}
+
+/**
+ * Risk-for-reward routes, generated from the track's shape so every track and direction gets them:
+ * - side kickers against the wall on the two best straights, with nitro bottles along their arcs;
+ * - bottles on the inside edge at the apex of the three tightest bends (a wall or a fall away);
+ * - bottles on both edges of every gap kicker, right before the lip;
+ * - rows of mystery boxes at three points per lap (used only when catch-up items are on);
+ * - with hazards on: two roadblock chicanes per lap (one side closed, then the other ROADBLOCK.stagger metres on).
+ */
+function placeSideRoutes(track: Track, hazards: Hazard[], roadblocks: boolean): void {
+  const L = track.length;
+  const S = createSample();
+  const bottles = track.bottles;
+  const used: Range[] = []; // stretches taken by side kickers and box rows
+  const blocked = (s0: number, s1: number, maxCurv: number, runUp = 0): boolean => {
+    if (s0 < 140 || s1 > L - 140) return true; // away from the grid and the line
+    for (let s = s0; s <= s1; s += 2) {
+      sampleTrack(track, s, S);
+      if (S.flags & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.RAMP) || Math.abs(S.curvR) > maxCurv || !hasSurface(track, s)) return true;
+    }
+    // Keep clear of the landing zones after gaps and full-width kickers.
+    for (const g of track.gaps) if (loopDelta(g.s1 + 80, s0, L) < 0 && loopDelta(g.s0 - 40, s1, L) > 0) return true;
+    for (const j of track.jumps) if (j.d0 === undefined && loopDelta(j.s + 70, s0, L) < 0 && loopDelta(j.s - j.length - 20, s1, L) > 0) return true;
+    for (const h of hazards) if (h.s > s0 - 15 - runUp && h.s < s1 + 15) return true;
+    for (const b of track.boosts) if (b.s > s0 - 20 && b.s < s1 + 20) return true;
+    for (const u of used) if (u.s1 > s0 - 40 && u.s0 < s1 + 40) return true;
+    return false;
+  };
+
+  // Side kickers: one per half lap on the first straight long enough for the flight, alternating sides.
+  const K = SIDE_KICKER;
+  const flight = ARC_SPEED * arcTime(K.height, K.length);
+  let side = 1;
+  for (let half = 0; half < 2; half++) {
+    for (let s = Math.max(160, (half * L) / 2); s < ((half + 1) * L) / 2; s += 5) {
+      if (blocked(s, s + K.length + flight + 30, 0.0035, 120)) continue; // no barrels while lining up
+      const lip = s + K.length;
+      sampleTrack(track, lip, S);
+      const w = S.width / 2;
+      const j: Jump = { s: lip, length: K.length, height: K.height, d0: side > 0 ? w - K.width : -w, d1: side > 0 ? w : -w + K.width };
+      track.jumps.push(j);
+      used.push({ s0: s, s1: s + K.length + flight + 30 });
+      const dc = (j.d0! + j.d1!) / 2;
+      const T = arcTime(K.height, K.length);
+      for (let i = 1; i <= 4; i++) {
+        const p = arcPoint(K.height, K.length, (i / 5) * T);
+        bottles.push({ s: lip + p.ds, d: dc, y: p.y + 0.9 });
+      }
+      side = -side;
+      break;
+    }
+  }
+  track.jumps.sort((a, b) => a.s - b.s);
+
+  // Roadblock chicanes: from 38% and 72% of the lap, the next straight with room to weave through.
+  if (roadblocks) {
+    let first = 1;
+    for (const f of [0.3, 0.68]) {
+      for (let s = f * L; s < f * L + 900; s += 5) {
+        if (blocked(s - 60, s + ROADBLOCK.stagger + 40, 0.005, 40)) continue;
+        for (const [k, side] of [[0, first], [1, -first]] as const) {
+          const at = s + k * ROADBLOCK.stagger;
+          const w = sampleTrack(track, at, S).width / 2;
+          track.roadblocks.push(side > 0 ? { s: at, d0: ROADBLOCK.gap / 2, d1: w } : { s: at, d0: -w, d1: -ROADBLOCK.gap / 2 });
+        }
+        used.push({ s0: s - 60, s1: s + ROADBLOCK.stagger + 40 });
+        first = -first;
+        break;
+      }
+    }
+  }
+
+  // Apexes of the tightest bends: local curvature peaks, at least 200 m apart.
+  const peaks: { s: number; k: number }[] = [];
+  const STEP = 2;
+  const curv = new Float64Array(Math.floor(L / STEP));
+  for (let i = 0; i < curv.length; i++) curv[i] = sampleTrack(track, i * STEP, S).curvR;
+  for (let i = 0; i < curv.length; i++) {
+    const k = Math.abs(curv[i]!);
+    if (k < 0.006) continue;
+    let peak = true;
+    for (let o = -15; o <= 15 && peak; o++) {
+      const n = Math.abs(curv[(i + o + curv.length) % curv.length]!);
+      if (n > k || (n === k && o < 0)) peak = false;
+    }
+    if (peak) peaks.push({ s: i * STEP, k });
+  }
+  peaks.sort((a, b) => b.k - a.k);
+  const apexes: number[] = [];
+  for (const p of peaks) {
+    if (apexes.length >= 3) break;
+    if (apexes.some((a) => Math.abs(loopDelta(a, p.s, L)) < 200)) continue;
+    if (blocked(p.s - 12, p.s + 12, Infinity)) continue;
+    apexes.push(p.s);
+    const inside = Math.sign(sampleTrack(track, p.s, S).curvR);
+    for (const o of [-8, 0, 8]) {
+      sampleTrack(track, p.s + o, S);
+      bottles.push({ s: wrapS(p.s + o, L), d: inside * (S.width / 2 - CAR_HALF_WIDTH - 0.15), y: 0.9 });
+    }
+  }
+
+  // Edges of every gap kicker, just before the lip: line it up on the edge and the rail is right there.
+  for (const g of track.gaps) {
+    for (const o of [9, 3]) {
+      const s = wrapS(g.s0 - o, L);
+      sampleTrack(track, s, S);
+      const d = S.width / 2 - CAR_HALF_WIDTH - 0.15;
+      const y = surfaceHeight(track, s) + 0.9;
+      bottles.push({ s, d, y }, { s, d: -d, y });
+    }
+  }
+  bottles.sort((a, b) => a.s - b.s);
+
+  // Mystery box rows: from 28%, 55% and 80% of the lap, the next clear and fairly straight 40 m.
+  for (const f of [0.28, 0.55, 0.8]) {
+    for (let s = f * L; s < f * L + 700; s += 5) {
+      if (blocked(s, s + 40, 0.009)) continue;
+      if (bottles.some((b) => Math.abs(loopDelta(b.s, s + 20, L)) < 25)) continue;
+      sampleTrack(track, s + 20, S);
+      for (const k of [-1.5, -0.5, 0.5, 1.5]) track.boxes.push({ s: s + 20, d: (k * S.width) / 4, y: 1 });
+      used.push({ s0: s, s1: s + 40 });
+      break;
+    }
+  }
 }
 
 function computeFrames(data: Float64Array, flags: Uint8Array, bank: Float64Array, count: number, spacing: number): void {

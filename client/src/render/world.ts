@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { createSample, Rng, sampleTrack, type TimeOfDay, type Track, type TrackSample } from '@apex/shared';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createSample, ROADBLOCK, Rng, sampleTrack, type TimeOfDay, type Track, type TrackSample } from '@apex/shared';
 import { SKIES, THEMES, type SkyStyle, type ThemeStyle } from './themes';
 import { createLighting, createSky, skyEnvironment, type Lighting } from './sky';
 import { buildTrackVisual, type TrackVisual } from './trackMesh';
+import { coinTextures, nitroBottleTexture, roadblockTexture } from './textures';
 import { addBeacons, addGantries, addLamps, addMesas, addPeaks, addPiers, addPylons, addTowers, hazardModel } from './scenery';
 import type { QualityProfile } from './renderer';
 
@@ -14,6 +16,7 @@ const _sc = new THREE.Vector3();
 const _r = new THREE.Vector3();
 const _u = new THREE.Vector3();
 const _b = new THREE.Vector3();
+const _e = new THREE.Euler();
 
 /** Matrix for an object sitting on the track at (s, d, y), oriented with the track frame. */
 export function frameMatrix(track: Track, s: number, d: number, y: number, out: THREE.Matrix4, scale = 1, f: TrackSample = _S): THREE.Matrix4 {
@@ -36,11 +39,25 @@ export interface World {
   lighting: Lighting;
   trackVisual: TrackVisual;
   coins: THREE.InstancedMesh;
-  update(time: number, cameraPos: THREE.Vector3, coinTaken: Uint8Array | null): void;
+  update(time: number, cameraPos: THREE.Vector3, taken: PickupsTaken | null): void;
   dispose(): void;
 }
 
-export function buildWorld(track: Track, timeOfDay: TimeOfDay, quality: QualityProfile, renderer: THREE.WebGLRenderer, showCoins: boolean): World {
+/** What the local player took this lap (hidden until the next lap). */
+export interface PickupsTaken {
+  coins: Uint8Array;
+  bottles: Uint8Array;
+  boxes: Uint8Array;
+}
+
+export function buildWorld(
+  track: Track,
+  timeOfDay: TimeOfDay,
+  quality: QualityProfile,
+  renderer: THREE.WebGLRenderer,
+  showCoins: boolean,
+  showBoxes = false,
+): World {
   const theme = THEMES[track.theme];
   const sky = SKIES[timeOfDay];
   const scene = new THREE.Scene();
@@ -136,17 +153,103 @@ export function buildWorld(track: Track, timeOfDay: TimeOfDay, quality: QualityP
     disposables.push(geo, mat, ...extra);
   }
 
-  // Coins: brushed gold tokens.
-  const coinGeo = new THREE.CylinderGeometry(0.6, 0.6, 0.12, 24).rotateX(Math.PI / 2);
-  const coinMat = new THREE.MeshStandardMaterial({ color: 0xe9b949, metalness: 1, roughness: 0.28, emissive: new THREE.Color(0xff9a1a), emissiveIntensity: sky.lampsOn ? 0.5 : 0.2 });
+  // Roadblocks: rows of concrete jersey barriers, a red lamp on each blinking when the lights are on.
+  const blocks: { s: number; d: number; len: number; yaw: number }[] = [];
+  const brng = new Rng(Math.round(track.length) + 77);
+  for (const b of track.roadblocks) {
+    const span = b.d1 - b.d0;
+    const n = Math.max(1, Math.round(span / ROADBLOCK.block));
+    for (let i = 0; i < n; i++) {
+      blocks.push({ s: b.s + brng.range(-0.08, 0.08), d: b.d0 + ((i + 0.5) * span) / n, len: span / n - 0.06, yaw: brng.range(-0.03, 0.03) });
+    }
+  }
+  let lamps: THREE.InstancedMesh | null = null;
+  if (blocks.length) {
+    const geo = roadblockGeometry();
+    const tex = roadblockTexture();
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.88, metalness: 0 });
+    const inst = new THREE.InstancedMesh(geo, mat, blocks.length);
+    const sc = new THREE.Matrix4();
+    const yaw = new THREE.Matrix4();
+    blocks.forEach((b, i) => {
+      frameMatrix(track, b.s, b.d, 0, _m);
+      inst.setMatrixAt(i, _m.multiply(yaw.makeRotationY(b.yaw)).multiply(sc.makeScale(b.len / ROADBLOCK.block, 1, 1)));
+    });
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+    scene.add(inst);
+    disposables.push(geo, tex, mat);
+    if (sky.lampsOn) {
+      const lgeo = mergeGeometries([
+        new THREE.CylinderGeometry(0.075, 0.09, 0.05, 12).translate(0, 0.025, 0).toNonIndexed(),
+        new THREE.SphereGeometry(0.075, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.05, 0).toNonIndexed(),
+      ])!;
+      const lmat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+      lamps = new THREE.InstancedMesh(lgeo, lmat, blocks.length);
+      blocks.forEach((b, i) => lamps!.setMatrixAt(i, frameMatrix(track, b.s, b.d, ROADBLOCK.height, _m)));
+      lamps.frustumCulled = false;
+      scene.add(lamps);
+      disposables.push(lgeo, lmat);
+    }
+  }
+  const lampOn = new THREE.Color(0xff2a1a).multiplyScalar(4);
+  const lampOff = new THREE.Color(0x400806);
+
+  // Coins: polished gold, embossed rim, wreath and car; reeded edge.
+  const coinTex = coinTextures();
+  const coinGeo = new THREE.CylinderGeometry(0.6, 0.6, 0.12, 32).rotateX(Math.PI / 2);
+  const coinFace = new THREE.MeshStandardMaterial({
+    color: 0xd9d2c4, // the headlights at night are strong: keep the gold from blooming into a ball
+    map: coinTex.face,
+    bumpMap: coinTex.bump,
+    bumpScale: 3,
+    metalness: 0.55,
+    roughness: 0.55,
+    emissive: new THREE.Color(0xff9a1a),
+    emissiveMap: coinTex.face,
+    emissiveIntensity: sky.lampsOn ? 0.16 : 0.04,
+  });
+  const coinEdge = new THREE.MeshStandardMaterial({ map: coinTex.edge, color: 0xd9d2c4, metalness: 0.55, roughness: 0.55, emissive: new THREE.Color(0xff9a1a), emissiveIntensity: sky.lampsOn ? 0.12 : 0.03 });
+  coinTex.edge.repeat.set(1, 1);
+  const coinMat = [coinEdge, coinFace, coinFace];
+  disposables.push(coinTex.face, coinTex.bump, coinTex.edge, coinEdge);
   const coins = new THREE.InstancedMesh(coinGeo, coinMat, Math.max(1, track.coins.length));
   coins.count = showCoins ? track.coins.length : 0;
   coins.frustumCulled = false;
   scene.add(coins);
-  disposables.push(coinGeo, coinMat);
+  disposables.push(coinGeo, coinFace);
   const coinBase = track.coins.map((c) => frameMatrix(track, c.s, c.d, c.y, new THREE.Matrix4()));
   const spin = new THREE.Matrix4();
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+
+  // Nitro bottles: candy-blue tanks with an orange label, a chrome valve and a black star knob, turning as they bob.
+  const bottleTex = nitroBottleTexture();
+  const bottleGeo = nitroBottleGeometry();
+  const bottleMat = [
+    new THREE.MeshStandardMaterial({ map: bottleTex, metalness: 0.55, roughness: 0.28, emissive: new THREE.Color(0x3a6bff), emissiveMap: bottleTex, emissiveIntensity: sky.lampsOn ? 0.55 : 0.22 }),
+    new THREE.MeshStandardMaterial({ color: 0xe3e7ec, metalness: 1, roughness: 0.18 }),
+    new THREE.MeshStandardMaterial({ color: 0x18191b, metalness: 0.1, roughness: 0.55 }),
+  ];
+  disposables.push(bottleTex);
+  const bottles = new THREE.InstancedMesh(bottleGeo, bottleMat, Math.max(1, track.bottles.length));
+  bottles.count = track.bottles.length;
+  bottles.frustumCulled = false;
+  scene.add(bottles);
+  disposables.push(bottleGeo, ...bottleMat);
+  const bottleBase = track.bottles.map((b) => frameMatrix(track, b.s, b.d, b.y, new THREE.Matrix4()));
+
+  // Mystery boxes (catch-up items only): translucent amber cubes with a question mark, tumbling slowly.
+  const boxTex = questionTexture();
+  const boxGeo = new THREE.BoxGeometry(1.3, 1.3, 1.3);
+  const boxMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: boxTex, emissive: new THREE.Color(0xffb21a), emissiveMap: boxTex, emissiveIntensity: sky.lampsOn ? 1.2 : 0.7, metalness: 0.1, roughness: 0.35, transparent: true, opacity: 0.92 });
+  const boxes = new THREE.InstancedMesh(boxGeo, boxMat, Math.max(1, track.boxes.length));
+  boxes.count = showBoxes ? track.boxes.length : 0;
+  boxes.frustumCulled = false;
+  scene.add(boxes);
+  disposables.push(boxTex, boxGeo, boxMat);
+  const boxBase = track.boxes.map((b) => frameMatrix(track, b.s, b.d, b.y, new THREE.Matrix4()));
+  const tumble = new THREE.Matrix4();
+  const bob = new THREE.Matrix4();
 
   return {
     scene,
@@ -156,16 +259,37 @@ export function buildWorld(track: Track, timeOfDay: TimeOfDay, quality: QualityP
     lighting,
     trackVisual,
     coins,
-    update(time: number, cameraPos: THREE.Vector3, coinTaken: Uint8Array | null) {
+    update(time: number, cameraPos: THREE.Vector3, taken: PickupsTaken | null) {
       trackVisual.update(time);
       skyRig.update(time, cameraPos);
       if (coins.count > 0) {
         spin.makeRotationY(time * 3);
         for (let i = 0; i < coinBase.length; i++) {
-          if (coinTaken && coinTaken[i]) coins.setMatrixAt(i, hidden);
+          if (taken?.coins[i]) coins.setMatrixAt(i, hidden);
           else coins.setMatrixAt(i, _m.multiplyMatrices(coinBase[i]!, spin));
         }
         coins.instanceMatrix.needsUpdate = true;
+      }
+      if (lamps) {
+        // Each lamp flashes on its own beat (half a second on, half off), neighbours out of step.
+        for (let i = 0; i < blocks.length; i++) lamps.setColorAt(i, Math.sin(time * 6.3 + i * 1.7) > 0 ? lampOn : lampOff);
+        lamps.instanceColor!.needsUpdate = true;
+      }
+      if (bottles.count > 0) {
+        spin.makeRotationY(time * 2.2);
+        for (let i = 0; i < bottleBase.length; i++) {
+          bob.makeTranslation(0, Math.sin(time * 3 + i) * 0.12, 0).multiply(spin);
+          bottles.setMatrixAt(i, taken?.bottles[i] ? hidden : _m.multiplyMatrices(bottleBase[i]!, bob));
+        }
+        bottles.instanceMatrix.needsUpdate = true;
+      }
+      if (boxes.count > 0) {
+        for (let i = 0; i < boxBase.length; i++) {
+          tumble.makeRotationFromEuler(_e.set(0.35, time * 1.4 + i * 0.7, 0.2));
+          bob.makeTranslation(0, Math.sin(time * 2.4 + i) * 0.15, 0).multiply(tumble);
+          boxes.setMatrixAt(i, taken?.boxes[i] ? hidden : _m.multiplyMatrices(boxBase[i]!, bob));
+        }
+        boxes.instanceMatrix.needsUpdate = true;
       }
     },
     dispose() {
@@ -211,4 +335,94 @@ function addCityGround(scene: THREE.Scene, center: THREE.Vector3, y: number, sky
   ground.position.set(center.x, y, center.z);
   scene.add(ground);
   disp.push(geo, mat);
+}
+
+/** Mystery box face: amber panel, dark frame, bold question mark. */
+function questionTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#ffb21a';
+  g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = '#3a2a08';
+  g.lineWidth = 10;
+  g.strokeRect(5, 5, 118, 118);
+  g.fillStyle = '#fff6dc';
+  g.font = 'bold 96px "Barlow Condensed", Arial, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('?', 64, 70);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/**
+ * One jersey barrier, ROADBLOCK.block long along local x, centred on x = 0, standing on y = 0, ROADBLOCK.depth deep in z:
+ * a sloped base on three feet (two slots between them, like the real thing) under a tall slab.
+ * UVs: u along the block, v = height, matching roadblockTexture.
+ */
+function roadblockGeometry(): THREE.BufferGeometry {
+  const half = ROADBLOCK.block / 2;
+  const hd = ROADBLOCK.depth / 2;
+  const H = ROADBLOCK.height;
+  const extrude = (pts: [number, number][], x0: number, x1: number): THREE.BufferGeometry => {
+    const shape = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y)));
+    const g = new THREE.ExtrudeGeometry(shape, { depth: x1 - x0, bevelEnabled: false, steps: 1 });
+    // Shape (z, y) extruded along +z: turn the extrusion axis into +x.
+    g.rotateY(Math.PI / 2).translate(x0, 0, 0);
+    return g; // extrusions are already non-indexed
+  };
+  const FOOT = 0.17;
+  const body = extrude([[-hd, FOOT], [hd, FOOT], [hd, 0.3], [0.2, 0.45], [0.13, H], [-0.13, H], [-0.2, 0.45], [-hd, 0.3]], -half, half);
+  const feet = [[-half, -0.78], [-0.42, 0.42], [0.78, half]].map(([a, b]) => extrude([[-hd, 0], [hd, 0], [hd, FOOT], [-hd, FOOT]], a!, b!));
+  const g = mergeGeometries([body, ...feet])!;
+  const pos = g.attributes['position'] as THREE.BufferAttribute;
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    uv[i * 2] = (pos.getX(i) + half) / ROADBLOCK.block;
+    uv[i * 2 + 1] = pos.getY(i) / H;
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Nitrous bottle, about 1.35 m tall and centred on its middle: groups 0 = body (wrap UVs: u around, v = height),
+ * 1 = chrome valve and outlet, 2 = black star knob.
+ */
+function nitroBottleGeometry(): THREE.BufferGeometry {
+  const prof: [number, number][] = [
+    [0, -0.55], [0.2, -0.55], [0.27, -0.54], [0.3, -0.5], [0.3, -0.3], [0.3, 0], [0.3, 0.3], [0.29, 0.37],
+    [0.26, 0.43], [0.2, 0.49], [0.12, 0.53], [0.075, 0.55], [0, 0.55],
+  ];
+  const body = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 28).toNonIndexed();
+  const pos = body.attributes['position'] as THREE.BufferAttribute;
+  const uv = body.attributes['uv'] as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) uv.setY(i, (pos.getY(i) + 0.55) / 1.1);
+  const chrome = mergeGeometries([
+    new THREE.CylinderGeometry(0.055, 0.07, 0.16, 14).translate(0, 0.63, 0).toNonIndexed(),
+    new THREE.CylinderGeometry(0.03, 0.03, 0.14, 10).rotateZ(Math.PI / 2).translate(0.07, 0.64, 0).toNonIndexed(),
+    new THREE.CylinderGeometry(0.02, 0.02, 0.08, 8).translate(0, 0.74, 0).toNonIndexed(),
+  ])!;
+  const star = new THREE.Shape();
+  for (let i = 0; i <= 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    const r = i % 2 ? 0.07 : 0.13;
+    if (i === 0) star.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else star.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  const knob = new THREE.ExtrudeGeometry(star, { depth: 0.07, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 2 })
+    .rotateX(-Math.PI / 2)
+    .translate(0, 0.77, 0);
+  for (const g of [chrome, knob]) g.deleteAttribute('uv');
+  const strip = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    return g;
+  };
+  return mergeGeometries([strip(body.clone()).setAttribute('uv', uv), strip(chrome), strip(knob)].map((g, i) => {
+    if (i > 0) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((g.attributes['position'] as THREE.BufferAttribute).count * 2), 2));
+    return g;
+  }), true)!;
 }

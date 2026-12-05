@@ -120,6 +120,8 @@ export class App implements M.MenuCtx, DevHost {
       seed: Date.now() & 0xffffff,
       rubberBand: DIFFICULTY_RUBBER[o.difficulty],
       coins: o.coins,
+      balancedCars: o.balanced,
+      catchUp: o.catchUp,
       racers: [...bots, { id: 'you', name: this.save.playerName, carId: o.carId, color: o.color, kind: 'human' }],
     };
     const track = getTrackDef(o.trackId);

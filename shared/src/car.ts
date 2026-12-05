@@ -2,7 +2,7 @@ import * as K from './constants.js';
 import type { CarStats } from './cars.js';
 import type { Input } from './input.js';
 import { clamp, loopDelta, wrapS } from './math.js';
-import { createSample, hasSurface, sampleTrack, surfaceHeight, TrackFlag, type Track } from './track/track.js';
+import { createSample, hasSurface, rampFlank, ROADBLOCK, sampleTrack, surfaceHeight, TrackFlag, type Track } from './track/track.js';
 
 /** Bit flags raised by a step; consumers (audio, particles, camera) react to them. */
 export const CarEvent = {
@@ -156,6 +156,7 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
   c.events = 0;
   c.eventStrength = 0;
   const L = track.length;
+  const startS = c.s;
   sampleTrack(track, c.s, S);
 
   // Timers
@@ -284,6 +285,23 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
     }
   }
 
+  // ---- Side kickers: down on the road, the ramp's flank is a wall ----------
+  if (!c.falling) {
+    const edge = rampFlank(track, c.s, c.d, c.y);
+    if (!Number.isNaN(edge)) {
+      const push = Math.sign(edge - c.d) || -1; // the way the car is pushed back out
+      const into = -push * Math.sin(c.yawOffset); // > 0 when heading into the flank
+      const impact = c.v * Math.max(0, into);
+      c.d = edge;
+      c.vd = 0;
+      c.v *= 1 - Math.min(0.35, Math.max(0, into) * 1.1) / stats.mass;
+      if (into > 0) c.yawOffset = -c.yawOffset * 0.3;
+      c.events |= CarEvent.WALL;
+      c.eventStrength = Math.max(c.eventStrength, impact);
+      if (c.drifting && impact > 5) c.drifting = false;
+    }
+  }
+
   // ---- Vertical ----------------------------------------------------------
   const inLoop = (S.flags & TrackFlag.LOOP) !== 0;
   if (inLoop && !c.airborne) {
@@ -293,7 +311,7 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
       c.events |= CarEvent.LOOP_ASSIST;
     }
   }
-  const surface = c.falling || !hasSurface(track, c.s) ? -Infinity : surfaceHeight(track, c.s);
+  const surface = c.falling || !hasSurface(track, c.s) ? -Infinity : surfaceHeight(track, c.s, c.d);
   // Acceleration away from the surface in the track frame: gravity plus the curving rail.
   const normalAcc = -K.GRAVITY * S.uy - c.v * c.v * S.curvU;
 
@@ -403,6 +421,46 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
         c.drifting = false;
         break;
       }
+    }
+  }
+
+  // ---- Roadblocks: solid concrete. Head-on you nearly stop at the face; from the side they act as a wall. ----
+  if (!c.falling && c.y < ROADBLOCK.height + 0.1) {
+    const rb = track.roadblocks;
+    const reach = ROADBLOCK.depth / 2 + K.CAR_LENGTH / 2;
+    for (let i = 0; i < rb.length; i++) {
+      const b = rb[i]!;
+      const ds = loopDelta(b.s, c.s, L);
+      if (Math.abs(ds) >= reach || c.d + K.CAR_HALF_WIDTH * 0.9 <= b.d0 || c.d - K.CAR_HALF_WIDTH * 0.9 >= b.d1) continue;
+      const open = b.d0 > 0 ? -1 : 1; // the open side of the road
+      const before = loopDelta(b.s, startS, L);
+      if (before <= -reach + 0.05) {
+        // Head-on: back to the face. A real impact costs most of the speed and knocks the nose towards the open
+        // side; nosing along the face slowly only stops the forward motion, so the car can steer out.
+        const impact = Math.abs(c.v * Math.cos(c.yawOffset));
+        c.s = wrapS(b.s - reach, L);
+        if (impact > 8) {
+          c.v *= 0.18 * Math.min(1.4, stats.mass);
+          c.yawOffset = open * Math.max(0.3, Math.abs(c.yawOffset) * 0.5);
+          c.slowTime = Math.max(c.slowTime, 0.6);
+          c.eventStrength = Math.max(c.eventStrength, impact);
+        } else {
+          if (open * c.yawOffset < 0.3) c.yawOffset = open * 0.3;
+          c.v = Math.min(c.v, 8);
+          c.vd = c.v * Math.sin(c.yawOffset);
+          c.d += c.vd * dt;
+        }
+      } else {
+        // Alongside: pushed back out of the row's end like off a wall.
+        const into = -open * Math.sin(c.yawOffset);
+        c.eventStrength = Math.max(c.eventStrength, c.v * Math.max(0, into));
+        c.d = open < 0 ? b.d0 - K.CAR_HALF_WIDTH * 0.9 : b.d1 + K.CAR_HALF_WIDTH * 0.9;
+        c.v *= 1 - Math.min(0.35, Math.max(0, into) * 1.1) / stats.mass;
+        if (into > 0) c.yawOffset = -c.yawOffset * 0.3;
+      }
+      if (c.eventStrength > 2) c.events |= CarEvent.WALL;
+      if (c.drifting) c.drifting = false;
+      break;
     }
   }
 

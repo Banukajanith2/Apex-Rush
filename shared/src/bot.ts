@@ -22,6 +22,9 @@ export class BotDriver {
   /** Overtaking: seconds left on the passing line, and that line's lateral offset. */
   private passTime = 0;
   private passD = 0;
+  /** Side kickers: the one last decided on (index into track.jumps), and whether to take it. */
+  private rampChoice = -1;
+  private rampTake = false;
 
   constructor(
     public skill: number,
@@ -75,6 +78,24 @@ export class BotDriver {
     }
     if (this.passTime > 0) target = this.passD;
 
+    // Side kickers: skilled bots line up for one now and then; otherwise stay clear of the flank.
+    const jumps = track.jumps;
+    for (let i = 0; i < jumps.length; i++) {
+      const j = jumps[i]!;
+      if (j.d0 === undefined) continue;
+      const toStart = loopDelta(car.s, j.s - j.length, L);
+      const onRamp = toStart <= 0 && toStart > -j.length;
+      if (!onRamp && !(toStart > 0 && toStart < 30 + v * 1.5)) continue;
+      if (this.rampChoice !== i) {
+        this.rampChoice = i;
+        this.rampTake = this.rng.chance(0.1 + 0.5 * skill);
+      }
+      const centre = (j.d0 + j.d1!) / 2;
+      const riding = car.y > 0.2 && car.d > j.d0 - 0.5 && car.d < j.d1! + 0.5;
+      if (riding || (this.rampTake && !onRamp)) target = centre;
+      else if (centre > 0) target = Math.min(target, j.d0 - 1.8);
+      else target = Math.max(target, j.d1! + 1.8);
+    }
     // Hazard avoidance.
     const hz = track.hazards;
     for (let i = 0; i < hz.length; i++) {
@@ -85,6 +106,23 @@ export class BotDriver {
           target = h.d + (h.d > 0 || (h.d === 0 && this.laneBias < 0) ? -3.6 : 3.6);
         }
       }
+    }
+    // Roadblocks: keep the car clear of the nearest closed row ahead (with a little room to spare).
+    let nearest = Infinity;
+    let block = -1;
+    const rb = track.roadblocks;
+    for (let i = 0; i < rb.length; i++) {
+      const ahead = loopDelta(car.s, rb[i]!.s, L);
+      if (ahead > -3 && ahead < 25 + v * 1.1 && ahead < nearest) {
+        nearest = ahead;
+        block = i;
+      }
+    }
+    if (block >= 0) {
+      const b = rb[block]!;
+      const room = CAR_HALF_WIDTH + 0.55;
+      if (b.d0 > 0) target = Math.min(target, b.d0 - room);
+      else target = Math.max(target, b.d1 + room);
     }
     target = clamp(target, -halfW, halfW);
 

@@ -143,6 +143,8 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
       row('Laps', segmented(ctx, [1, 2, 3].map((n) => ({ value: n, label: String(n) })), st.laps, (v) => set({ laps: v }))),
       row('Time', segmented<TimeOfDay>(ctx, [{ value: 'day', label: 'Day' }, { value: 'dusk', label: 'Dusk' }, { value: 'night', label: 'Night' }], st.timeOfDay, (v) => set({ timeOfDay: v }))),
       row('Direction', segmented(ctx, [{ value: 0, label: 'Forward' }, { value: 1, label: 'Reverse' }], st.reversed ? 1 : 0, (v) => set({ reversed: v === 1 }))),
+      row('Cars', segmented(ctx, [{ value: 1, label: 'Balanced' }, { value: 0, label: 'Full stats' }], st.balanced ? 1 : 0, (v) => set({ balanced: v === 1 }))),
+      row('Catch-up items', segmented(ctx, [{ value: 0, label: 'Off' }, { value: 1, label: 'On' }], st.catchUp ? 1 : 0, (v) => set({ catchUp: v === 1 }))),
     );
   };
   let hostSettingsBuilt = false;
@@ -301,7 +303,7 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
         hostSettingsBuilt = true;
         buildHostSettings();
       }
-      guestSummary.textContent = `${getTrackDef(st.trackId).name} · ${st.laps} lap${st.laps > 1 ? 's' : ''} · ${st.timeOfDay[0]!.toUpperCase()}${st.timeOfDay.slice(1)}${st.reversed ? ' · Reverse' : ''}`;
+      guestSummary.textContent = `${getTrackDef(st.trackId).name} · ${st.laps} lap${st.laps > 1 ? 's' : ''} · ${st.timeOfDay[0]!.toUpperCase()}${st.timeOfDay.slice(1)}${st.reversed ? ' · Reverse' : ''}${st.balanced ? ' · Balanced cars' : ''}${st.catchUp ? ' · Catch-up items' : ''}`;
       const label = action.querySelector('span:last-child')!;
       if (client.isHost) {
         label.textContent = 'Start race';

@@ -114,7 +114,7 @@ describe('car step', () => {
   });
 
   it('launches off a kicker and lands', () => {
-    const j = sky.jumps[0]!;
+    const j = sky.jumps.find((x) => x.d0 === undefined)!; // a full-width kicker
     const c = createCarState();
     placeCar(c, j.s - 60, 0, 45);
     const inp = createInput();

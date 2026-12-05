@@ -250,9 +250,9 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .mm-idx { font: 700 14px var(--font-display); color: var(--ink-faint); letter-spacing: 0.1em; }
 .mm-label { font: 800 italic 34px/1 var(--font-display); text-transform: uppercase; letter-spacing: 0.01em; }
 .mm-sub { grid-column: 2; font: 600 12px var(--font-display); letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink-faint); max-height: 0; overflow: hidden; transition: max-height 0.2s, margin 0.2s; }
-.mm-item:hover, .mm-item:focus { color: var(--accent-ink); background: linear-gradient(90deg, var(--accent), #ffc54d); padding-left: 22px; }
-.mm-item:hover .mm-idx, .mm-item:focus .mm-idx { color: rgba(26, 18, 4, 0.6); }
-.mm-item:focus .mm-sub, .mm-item:hover .mm-sub { max-height: 20px; margin-top: 4px; color: rgba(26, 18, 4, 0.75); }
+.mm-item:hover, .mm-item:focus, .mm-item.sel { color: var(--accent-ink); background: linear-gradient(90deg, var(--accent), #ffc54d); padding-left: 22px; }
+.mm-item:hover .mm-idx, .mm-item:focus .mm-idx, .mm-item.sel .mm-idx { color: rgba(26, 18, 4, 0.6); }
+.mm-item:focus .mm-sub, .mm-item:hover .mm-sub, .mm-item.sel .mm-sub { max-height: 20px; margin-top: 4px; color: rgba(26, 18, 4, 0.75); }
 .mm-top-right { position: absolute; top: 24px; right: 28px; display: flex; gap: 6px; }
 .mm-foot { position: absolute; left: 0; right: 0; bottom: 0; height: 44px; display: flex; align-items: center; gap: 26px; padding: 0 6vw; font: 600 13px var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim);
   background: linear-gradient(90deg, rgba(14, 22, 28, 0.92), rgba(14, 22, 28, 0.55)); border-top: 1px solid var(--line); }
