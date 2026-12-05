@@ -74,7 +74,7 @@ function pointsSeries(s: MpStats, log: MpLog): number[] {
 /** Line chart of the points over recent matches, with the rank thresholds it crosses. */
 function pointsChart(s: MpStats, log: MpLog): HTMLElement {
   const pts = pointsSeries(s, log);
-  const box = h('div', { class: 'pf-chart' }, h('span', { class: 'pf-tile-l' }, `Points · last ${pts.length - 1} matches`));
+  const box = h('div', { class: 'pf-chart' }, h('span', { class: 'pf-tile-l' }, pts.length > 1 ? `Points · last ${pts.length - 1} matches` : 'Points'));
   if (pts.length < 3) {
     box.append(h('div', { class: 'pf-chart-empty dim' }, 'Your points over time show up after a few online races.'));
     return box;

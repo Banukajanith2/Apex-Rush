@@ -721,7 +721,7 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .pf-tab:focus { color: var(--ink); background: rgba(255, 255, 255, 0.05); }
 .pf-tab { transition: color 0.2s; }
 .pf-tab.on { color: var(--accent); }
-.pf-body { --dir: 1; position: relative; height: calc(100vh - 196px); min-height: 440px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; }
+.pf-body { --dir: 1; position: relative; height: calc(100vh - 222px); min-height: 420px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; }
 /* Tab switch: out with a skew towards the side you leave, a light sweep, then the rows come in one by one. */
 .pf-body.leaving > * { animation: pfOut 0.17s cubic-bezier(0.6, 0, 1, 0.6) forwards; }
 @keyframes pfOut { to { opacity: 0; transform: translateX(calc(var(--dir) * -60px)) skewX(calc(var(--dir) * 8deg)); } }
@@ -894,7 +894,7 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 }
 
 /* Points chart (fills the rest of the overview) and the rank ladder. */
-.pf-chart { flex: 1 1 90px; min-height: 90px; display: flex; flex-direction: column; gap: 4px; background: rgba(0, 0, 0, 0.2); padding: 8px 10px; }
+.pf-chart { flex: 1 1 0; min-height: 64px; display: flex; flex-direction: column; gap: 4px; background: rgba(0, 0, 0, 0.2); padding: 8px 10px; }
 .pf-chart-svg { flex: 1; min-height: 60px; position: relative; }
 .pf-chart-svg svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .pf-chart-empty { flex: 1; display: grid; place-items: center; font: 500 13px var(--font-text); }
@@ -922,3 +922,6 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
   .rl-tier { padding: 5px 2px 4px; }
   .rl-tier .rank-emblem { width: 32px; height: 32px; }
 }
+/* The overview fills the tab body exactly: the points chart takes whatever height is left, so it never scrolls. */
+.pf-body > .player-card { flex: 1 1 auto; min-height: 0; height: 100%; }
+.pf-chart-svg { min-height: 30px; }
