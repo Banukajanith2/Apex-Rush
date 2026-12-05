@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import { MemoryHub } from './transport.js';
+import { JOIN_TIMEOUT_MS, RoomSession, makeRoomCode, parseRoomCode, roomName } from './room.js';
+
+declare function setTimeout(fn: () => void, ms: number): unknown;
+
+const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+describe('room codes', () => {
+  it('makes 4-letter codes that parse back', () => {
+    for (let i = 0; i < 50; i++) {
+      const c = makeRoomCode();
+      expect(parseRoomCode(c)).toBe(c);
+    }
+    expect(parseRoomCode(' ab-cd ')).toBe('ABCD');
+    expect(parseRoomCode('ABC')).toBeNull();
+    expect(parseRoomCode('ABIO')).toBeNull();
+    expect(roomName('ABCD')).toBe('apexrush-ABCD');
+  });
+});
+
+describe('RoomSession over the memory transport', () => {
+  it('host and two guests see each other, the host and the test message', async () => {
+    const hub = new MemoryHub();
+    const host = new RoomSession(hub.join('r'), 'ABCD', 'Hana', true, 0);
+    const g1 = new RoomSession(hub.join('r'), 'ABCD', 'Gus', false, 0);
+    const g2 = new RoomSession(hub.join('r'), 'ABCD', 'Ivy', false, 0);
+    await flush();
+    for (const s of [host, g1, g2]) {
+      expect(s.list().map((p) => p.name).sort()).toEqual(['Gus', 'Hana', 'Ivy']);
+      expect(s.list()[0]!.name).toBe('Hana');
+      expect(s.connected).toBe(true);
+    }
+    expect(g1.hostId).toBe(host.transport.selfId);
+    g2.wave('hello');
+    await flush();
+    for (const s of [host, g1, g2]) expect(s.log).toEqual([{ from: 'Ivy', text: 'hello' }]);
+  });
+
+  it('turns away a fourth player', async () => {
+    const hub = new MemoryHub();
+    const sessions = ['A', 'B', 'C'].map((n, i) => new RoomSession(hub.join('r'), 'ABCD', n, i === 0, 0));
+    await flush();
+    const late = new RoomSession(hub.join('r'), 'ABCD', 'D', false, 0);
+    await flush();
+    expect(late.error).toBe('full');
+    for (const s of sessions) expect(s.players.size).toBe(3);
+  });
+
+  it('closes the room for guests when the host leaves', async () => {
+    const hub = new MemoryHub();
+    const host = new RoomSession(hub.join('r'), 'ABCD', 'H', true, 0);
+    const g = new RoomSession(hub.join('r'), 'ABCD', 'G', false, 0);
+    await flush();
+    await host.leave();
+    await flush();
+    expect(g.error).toBe('host-left');
+  });
+
+  it('a guest leaving only updates the list', async () => {
+    const hub = new MemoryHub();
+    const host = new RoomSession(hub.join('r'), 'ABCD', 'H', true, 0);
+    const g = new RoomSession(hub.join('r'), 'ABCD', 'G', false, 0);
+    await flush();
+    await g.leave();
+    await flush();
+    expect(host.error).toBeNull();
+    expect(host.players.size).toBe(1);
+  });
+
+  it('reports not-found when no host answers', async () => {
+    const hub = new MemoryHub();
+    const g = new RoomSession(hub.join('empty'), 'WXYZ', 'G', false, 0);
+    g.update(JOIN_TIMEOUT_MS - 1);
+    expect(g.error).toBeNull();
+    g.update(JOIN_TIMEOUT_MS + 1);
+    expect(g.error).toBe('not-found');
+  });
+});

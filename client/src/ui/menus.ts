@@ -1,3 +1,4 @@
+import { multiplayerMenu } from './multiplayer';
 import {
   buildTrack,
   CARS,
@@ -72,7 +73,7 @@ export function totalStars(save: SaveData): number {
 // Building blocks
 // ---------------------------------------------------------------------------
 
-function btn(ctx: MenuCtx, label: string | Node, onClick: () => void, opts: { icon?: string; cls?: string; disabled?: boolean; auto?: boolean } = {}): HTMLButtonElement {
+export function btn(ctx: MenuCtx, label: string | Node, onClick: () => void, opts: { icon?: string; cls?: string; disabled?: boolean; auto?: boolean } = {}): HTMLButtonElement {
   const b = h(
     'button',
     { class: `btn ${opts.cls ?? ''}`, 'data-nav': true, disabled: opts.disabled, 'data-autofocus': opts.auto },
@@ -97,7 +98,7 @@ function starPill(save: SaveData): HTMLElement {
   return h('div', { class: 'pill' }, svgEl(ICONS.star, 'star-on'), h('b', null, `${totalStars(save)}`), h('span', { class: 'dim' }, `/${LEVELS.length * 3}`));
 }
 
-function header(ctx: MenuCtx, title: string, back: () => void, extra: Node[] = []): HTMLElement {
+export function header(ctx: MenuCtx, title: string, back: () => void, extra: Node[] = []): HTMLElement {
   return h('header', { class: 'screen-head' },
     btn(ctx, 'Back', back, { icon: ICONS.back, cls: 'ghost' }),
     h('h1', null, title),
@@ -150,7 +151,7 @@ function gpuRow(ctx: MenuCtx): HTMLElement {
       'Running on built-in graphics. Browsers choose the graphics card, not the game. If this PC has an NVIDIA or AMD card: Windows Settings › System › Display › Graphics, pick your browser, Options › High performance, then restart the browser.'));
 }
 
-function row(label: string, control: Node): HTMLElement {
+export function row(label: string, control: Node): HTMLElement {
   return h('div', { class: 'form-row' }, h('label', null, label), control);
 }
 
@@ -160,6 +161,11 @@ function row(label: string, control: Node): HTMLElement {
 
 /** The title screen ("press any key") plays once per page load, in front of the first main menu. */
 let introPlayed = false;
+
+/** Pages opened from an invite link go straight to the room; don't show the title screen later. */
+export function skipIntro(): void {
+  introPlayed = true;
+}
 
 export function mainMenu(ctx: MenuCtx): void {
   const s = ctx.save;
@@ -193,6 +199,7 @@ export function mainMenu(ctx: MenuCtx): void {
         item('Campaign', `Level ${nextLevel} · ${nextTrack.name}${nextDef.rival ? ` · vs ${nextDef.rival.name}` : ''}`, () => campaign(ctx), true),
         item('Quick Race', 'Pick a track, set the rules, race', () => quickRace(ctx)),
         item('Time Trial', 'Chase your ghost for a personal best', () => timeTrial(ctx)),
+        item('Multiplayer', 'Race up to two friends online', () => multiplayerMenu(ctx)),
         item('Garage', `${car.name} · ${s.ownedCars.length}/${CARS.length} owned`, () => garage(ctx)),
         item('Settings', 'Audio, graphics, controls', () => settings(ctx, () => mainMenu(ctx))),
       ),

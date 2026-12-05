@@ -18,6 +18,7 @@ import {
 } from '@apex/shared';
 import { GameRenderer } from './render/renderer';
 import { AutoQuality } from './render/autoQuality';
+import * as MP from './ui/multiplayer';
 import { ProceduralCarFactory, type CarFactory } from './render/carFactory';
 import { HumanController, Keyboard } from './input/keyboard';
 import { CAMERA_MODES } from './render/chaseCamera';
@@ -30,7 +31,7 @@ import { h } from './ui/dom';
 import { MenuNav } from './ui/nav';
 import * as M from './ui/menus';
 import { DevPanel, type DevHost, type DevRaceOptions } from './ui/devPanel';
-import { CAMPAIGN_LENGTH, CARS } from '@apex/shared';
+import { CAMPAIGN_LENGTH, CARS, parseRoomCode } from '@apex/shared';
 
 type Mode = 'menu' | 'garage' | 'race';
 
@@ -140,6 +141,10 @@ export class App implements M.MenuCtx, DevHost {
       this.startQuick({ trackId: p.get('track')!, laps: Number(p.get('laps') ?? 3), difficulty: 'normal', timeOfDay: (p.get('time') as TimeOfDay) ?? getTrackDef(p.get('track')!).defaultTime, reversed: p.has('rev') });
     } else if (p.has('level')) {
       this.startCampaign(Number(p.get('level')));
+    } else if (p.has('room')) {
+      // Invite link: straight to the join screen with the code filled in (one click joins; that click also unlocks audio).
+      M.skipIntro();
+      MP.multiplayerMenu(this, parseRoomCode(p.get('room')!) ?? '');
     } else {
       this.mainMenu();
     }
