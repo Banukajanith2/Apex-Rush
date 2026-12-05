@@ -89,10 +89,10 @@ export class App implements M.MenuCtx {
   }
 
   show(el: HTMLElement, back?: () => void): void {
-    if (this.mode === 'race') {
-      this.endRace();
-      this.mode = 'menu';
-    }
+    // Any screen change ends a race that is still alive, whatever `mode` says: callers used to flip mode to 'menu' first,
+    // which skipped this and left the race (and its engine sounds) running under the menus.
+    if (this.race) this.endRace();
+    if (this.mode === 'race') this.mode = 'menu';
     this.ensureAttract();
     this.audio.playMenuMusic();
     this.overlay(null);
@@ -314,6 +314,8 @@ export class App implements M.MenuCtx {
     setTimeout(() => {
       if (this.race?.setup !== r.setup) return;
       this.race.hud.clearCenter();
+      // Engines, tyres and wind fade out behind the results; the music keeps playing.
+      this.audio.pauseRace(true);
       M.resultsScreen(this, view, {
         next: canNext ? () => this.startCampaign(lvl!.level + 1) : undefined,
         retry: () => this.restart(),
