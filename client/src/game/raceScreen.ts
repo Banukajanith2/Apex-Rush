@@ -135,6 +135,7 @@ export class RaceScreen {
       onFrame: (_rc, dt) => this.onFrame(dt),
     };
     if (setup.level?.tutorial) this.hud.showPrompt(...TUTORIAL.throttle!);
+    deps.renderer.prewarm();
   }
 
   private onTick(): void {

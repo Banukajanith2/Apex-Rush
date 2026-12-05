@@ -17,6 +17,7 @@ import {
   type TimeOfDay,
 } from '@apex/shared';
 import { GameRenderer } from './render/renderer';
+import { AutoQuality } from './render/autoQuality';
 import { ProceduralCarFactory, type CarFactory } from './render/carFactory';
 import { HumanController, Keyboard } from './input/keyboard';
 import { CAMERA_MODES } from './render/chaseCamera';
@@ -56,6 +57,11 @@ export class App implements M.MenuCtx, DevHost {
   private last = 0;
   private time = 0;
   private lastSetup: RaceSetup | null = null;
+  private readonly autoQuality = new AutoQuality((q) => {
+    this.save.settings.quality = q;
+    this.persist();
+    this.applySettings();
+  });
 
   constructor(readonly canvas: HTMLCanvasElement, readonly ui: HTMLElement) {
     this.renderer = new GameRenderer(canvas);
@@ -166,6 +172,13 @@ export class App implements M.MenuCtx, DevHost {
     if (el) requestAnimationFrame(() => this.nav.focusFirst());
   }
 
+  enableAutoQuality(): void {
+    const st = this.save.settings;
+    st.autoQuality = true;
+    st.quality = 'high';
+    this.autoQuality.restart();
+  }
+
   mainMenu(): void {
     M.mainMenu(this);
   }
@@ -181,6 +194,7 @@ export class App implements M.MenuCtx, DevHost {
         this.attract = null;
         if (this.mode === 'menu') this.ensureAttract();
       }
+      this.autoQuality.restart();
     }
     this.human.autoAccelerate = st.autoAccelerate;
     if (this.race) {
@@ -445,7 +459,8 @@ export class App implements M.MenuCtx, DevHost {
   // ---- Main loop -----------------------------------------------------------------
 
   private loop(t: number): void {
-    const dt = Math.min(0.1, this.last ? (t - this.last) / 1000 : 1 / 60);
+    const rawMs = this.last ? t - this.last : 16.7;
+    const dt = Math.min(0.1, rawMs / 1000);
     this.last = t;
     this.time += dt;
     const kb = this.keyboard;
@@ -479,6 +494,7 @@ export class App implements M.MenuCtx, DevHost {
         this.attract.focus = (this.attract.focus + 1) % this.attract.views.length;
       }
       this.attract.frame(dt);
+      if (this.save.settings.autoQuality) this.autoQuality.sample(rawMs, this.renderer.quality);
     }
     this.dev.frame();
     kb.clearPressed();

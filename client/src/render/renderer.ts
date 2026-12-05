@@ -111,6 +111,8 @@ export class GameRenderer {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // The default preset never goes through setQuality (applySettings only calls it on a change).
+    this.renderer.shadowMap.enabled = this.profile.shadowSize > 0;
     window.addEventListener('resize', () => this.resize());
   }
 
@@ -165,6 +167,48 @@ export class GameRenderer {
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
     }
+  }
+
+  /**
+   * Compile every material in the current scene, hidden ones included (nitro flames, particles, skid
+   * marks, ghost). three compiles lazily on first draw, which froze the race for 100-160 ms each time
+   * something was first shown. Call once the scene is complete.
+   */
+  prewarm(): void {
+    if (!this.scene || !this.camera) return;
+    const hidden: THREE.Object3D[] = [];
+    const culled: THREE.Object3D[] = [];
+    const textures = new Set<THREE.Texture>();
+    this.scene.traverse((o) => {
+      // Draw everything once, wherever it is: the shadow pass culls to the 60 m box around the car.
+      if (o.frustumCulled) {
+        culled.push(o);
+        o.frustumCulled = false;
+      }
+      if (!o.visible) {
+        hidden.push(o);
+        o.visible = true;
+      }
+      const mat = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (mat) for (const m of Array.isArray(mat) ? mat : [mat]) for (const v of Object.values(m)) if (v instanceof THREE.Texture) textures.add(v);
+    });
+    for (const t of textures) this.renderer.initTexture(t);
+    const r = this.renderer;
+    // Programs depend on the output colour space: the composer draws into a linear render target,
+    // the screen is sRGB. Bind a throwaway target of the same kind so the right variants get built,
+    // and render once so the shadow-depth variants compile too.
+    const rt = this.composer ? new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }) : null;
+    const prevTarget = r.getRenderTarget();
+    r.setRenderTarget(rt);
+    r.compile(this.scene, this.camera);
+    if (rt) r.render(this.scene, this.camera);
+    r.setRenderTarget(prevTarget);
+    rt?.dispose();
+    // Drivers compile in parallel; the first draw with a program then waits for it (that was the
+    // stall, inside getProgramInfoLog). Touch each program now so the wait happens while loading.
+    for (const p of r.info.programs ?? []) (p as unknown as { getUniforms(): unknown }).getUniforms();
+    for (const o of hidden) o.visible = false;
+    for (const o of culled) o.frustumCulled = true;
   }
 
   render(dt: number): void {

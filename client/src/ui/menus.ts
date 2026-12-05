@@ -46,6 +46,8 @@ export interface MenuCtx {
   enterGarage(): GarageScene;
   leaveGarage(): void;
   applySettings(): void;
+  /** Hand the graphics preset back to frame-time detection (Settings: Auto). */
+  enableAutoQuality(): void;
   resetProgress(): void;
 }
 
@@ -630,7 +632,14 @@ export function settingsPanel(ctx: MenuCtx, onClose: () => void, inRace = false)
     row('Music', slider(() => st.musicVolume, (v) => (st.musicVolume = v))),
     row('Effects', slider(() => st.sfxVolume, (v) => (st.sfxVolume = v))),
     row('Mute', toggle(ctx, st.muted, (v) => { st.muted = v; apply(); })),
-    row('Graphics quality', segmented(ctx, [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }], st.quality, (v) => { st.quality = v; apply(); })),
+    row('Graphics quality', segmented<'auto' | SaveData['settings']['quality']>(ctx, [{ value: 'auto', label: 'Auto' }, { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }], st.autoQuality ? 'auto' : st.quality, (v) => {
+      if (v === 'auto') ctx.enableAutoQuality();
+      else {
+        st.autoQuality = false;
+        st.quality = v;
+      }
+      apply();
+    })),
     row('Auto-accelerate', toggle(ctx, st.autoAccelerate, (v) => { st.autoAccelerate = v; apply(); })),
     row('Default camera', segmented(ctx, [{ value: 'chase', label: 'Chase' }, { value: 'far', label: 'Far' }, { value: 'hood', label: 'Hood' }], st.camera, (v) => { st.camera = v; apply(); })),
     row('Show FPS', toggle(ctx, st.showFps, (v) => { st.showFps = v; apply(); })),

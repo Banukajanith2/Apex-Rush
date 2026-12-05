@@ -10,6 +10,8 @@ export interface Settings {
   sfxVolume: number;
   muted: boolean;
   quality: Quality;
+  /** Pick the quality from measured frame times until the player chooses a preset. */
+  autoQuality: boolean;
   autoAccelerate: boolean;
   camera: CameraMode;
   showFps: boolean;
@@ -46,7 +48,7 @@ export function defaultSave(): SaveData {
     campaign: { stars: new Array(CAMPAIGN_LENGTH).fill(0), passed: new Array(CAMPAIGN_LENGTH).fill(false) },
     bestLaps: {},
     ghosts: {},
-    settings: { volume: 0.8, musicVolume: 0.7, sfxVolume: 1, muted: false, quality: 'high', autoAccelerate: false, camera: 'chase', showFps: false },
+    settings: { volume: 0.8, musicVolume: 0.7, sfxVolume: 1, muted: false, quality: 'high', autoQuality: true, autoAccelerate: false, camera: 'chase', showFps: false },
     stats: { races: 0, wins: 0, coinsEarned: 0 },
   };
 }
