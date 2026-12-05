@@ -172,6 +172,10 @@ export class App implements M.MenuCtx, DevHost {
     if (el) requestAnimationFrame(() => this.nav.focusFirst());
   }
 
+  gpuInfo(): { name: string; integrated: boolean } {
+    return this.renderer.gpuInfo();
+  }
+
   enableAutoQuality(): void {
     const st = this.save.settings;
     st.autoQuality = true;

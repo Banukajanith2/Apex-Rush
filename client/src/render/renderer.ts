@@ -116,6 +116,22 @@ export class GameRenderer {
     window.addEventListener('resize', () => this.resize());
   }
 
+  /**
+   * The GPU the browser gave us, e.g. "Intel(R) UHD Graphics". A page cannot pick the GPU: on a
+   * dual-GPU Windows laptop Chrome and Edge ignore powerPreference and use whatever Windows assigns
+   * the browser (tested: always the iGPU), so Settings shows this and how to change it.
+   */
+  gpuInfo(): { name: string; integrated: boolean } {
+    const gl = this.renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const raw = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    // "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A78B) Direct3D11 vs_5_0 ps_5_0, D3D11)" -> "Intel(R) UHD Graphics"
+    const angle = /^ANGLE \([^,]+, (.+?)(?: \(0x[0-9a-f]+\))?(?: Direct3D.*| OpenGL.*| Metal.*)?(?:, [^,]+)?\)$/i.exec(raw);
+    const name = (angle?.[1] ?? raw).trim();
+    const integrated = /\b(UHD|HD Graphics|Iris)\b|Intel\(R\) Graphics|Radeon\(TM\) Graphics|Radeon Graphics|Vega \d+ Graphics/i.test(name) && !/\bArc\b/i.test(name);
+    return { name, integrated };
+  }
+
   setQuality(q: Quality): void {
     this.quality = q;
     this.profile = QUALITY[q];

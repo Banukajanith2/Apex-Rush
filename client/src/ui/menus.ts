@@ -48,6 +48,8 @@ export interface MenuCtx {
   applySettings(): void;
   /** Hand the graphics preset back to frame-time detection (Settings: Auto). */
   enableAutoQuality(): void;
+  /** The GPU the browser is rendering on. */
+  gpuInfo(): { name: string; integrated: boolean };
   resetProgress(): void;
 }
 
@@ -136,6 +138,16 @@ function toggle(ctx: MenuCtx, on: boolean, onChange: (v: boolean) => void): HTML
 
 function stars(mask: number, size = ''): HTMLElement {
   return h('div', { class: `stars ${size}` }, [0, 1, 2].map((i) => svgEl(mask & (1 << i) ? ICONS.star : ICONS.starOutline, mask & (1 << i) ? 'star-on' : 'star-off')));
+}
+
+/** Which GPU the game runs on, and how to switch to the gaming GPU when it is an integrated one. */
+function gpuRow(ctx: MenuCtx): HTMLElement {
+  const gpu = ctx.gpuInfo();
+  const el = row('Graphics card', h('span', { class: `gpu-name${gpu.integrated ? ' weak' : ''}` }, gpu.name));
+  if (!gpu.integrated || !/Windows/.test(navigator.userAgent)) return el;
+  return h('div', { class: 'gpu-block' }, el,
+    h('p', { class: 'gpu-hint' },
+      'Running on built-in graphics. Browsers choose the graphics card, not the game. If this PC has an NVIDIA or AMD card: Windows Settings › System › Display › Graphics, pick your browser, Options › High performance, then restart the browser.'));
 }
 
 function row(label: string, control: Node): HTMLElement {
@@ -640,6 +652,7 @@ export function settingsPanel(ctx: MenuCtx, onClose: () => void, inRace = false)
       }
       apply();
     })),
+    gpuRow(ctx),
     row('Auto-accelerate', toggle(ctx, st.autoAccelerate, (v) => { st.autoAccelerate = v; apply(); })),
     row('Default camera', segmented(ctx, [{ value: 'chase', label: 'Chase' }, { value: 'far', label: 'Far' }, { value: 'hood', label: 'Hood' }], st.camera, (v) => { st.camera = v; apply(); })),
     row('Show FPS', toggle(ctx, st.showFps, (v) => { st.showFps = v; apply(); })),
