@@ -61,7 +61,8 @@ export class App implements M.MenuCtx {
     this.screenLayer = h('div', { class: 'layer screens' });
     this.overlayLayer = h('div', { class: 'layer overlays' });
     ui.append(this.screenLayer, this.overlayLayer);
-    this.nav = new MenuNav(() => (this.overlayLayer.firstElementChild as HTMLElement) ?? (this.screenLayer.firstElementChild as HTMLElement), () => {});
+    // The move sound plays only when the arrow keys move the selection, never on mouse hover or automatic focus.
+    this.nav = new MenuNav(() => (this.overlayLayer.firstElementChild as HTMLElement) ?? (this.screenLayer.firstElementChild as HTMLElement), () => this.audio.hover());
     const unlock = (): void => this.audio.unlock();
     window.addEventListener('keydown', unlock);
     window.addEventListener('pointerdown', unlock);

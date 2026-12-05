@@ -82,8 +82,6 @@ function btn(ctx: MenuCtx, label: string | Node, onClick: () => void, opts: { ic
     else ctx.audio.click();
     onClick();
   });
-  b.addEventListener('mouseenter', () => !b.disabled && ctx.audio.hover());
-  b.addEventListener('focus', () => ctx.audio.hover());
   return b;
 }
 
@@ -164,11 +162,7 @@ export function mainMenu(ctx: MenuCtx): void {
       ctx.audio.click();
       onClick();
     });
-    b.addEventListener('mouseenter', () => {
-      ctx.audio.hover();
-      b.focus();
-    });
-    b.addEventListener('focus', () => ctx.audio.hover());
+    b.addEventListener('mouseenter', () => b.focus());
     return b;
   };
   const el = h('div', { class: 'screen main-menu' },
@@ -258,10 +252,7 @@ export function campaign(ctx: MenuCtx, focusLevel?: number): void {
       card.classList.add('sel');
       renderDetail();
     };
-    card.addEventListener('focus', () => {
-      ctx.audio.hover();
-      pick();
-    });
+    card.addEventListener('focus', () => pick());
     card.addEventListener('click', () => {
       ctx.audio.click();
       pick();

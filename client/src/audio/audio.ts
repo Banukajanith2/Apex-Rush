@@ -63,7 +63,7 @@ export class AudioEngine {
   private queue: string[] = [];
   private lastRaceTrack = '';
   private ducked = false;
-  private lastHover = 0;
+  private lastUi = 0;
   private brakeVoice: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
   /** Must be called from a user gesture at least once. */
@@ -122,6 +122,7 @@ export class AudioEngine {
     g.gain.value = vol * (FILE_GAIN[`sfx/${name}.mp3`] ?? 1);
     src.connect(g).connect(this.sfx);
     src.start();
+    if (name.startsWith('ui/')) this.lastUi = performance.now();
     return { src, gain: g };
   }
 
@@ -467,10 +468,8 @@ export class AudioEngine {
     this.tone('square', 1400, 900, 0.04, 0.05);
   }
   hover(): void {
-    // Focus and mouseenter can both fire for one move: one sound per 40 ms.
-    const now = performance.now();
-    if (now - this.lastHover < 40) return;
-    this.lastHover = now;
+    // Keyboard move only (MenuNav). If the move itself already made a sound (e.g. switching cars), don't stack another.
+    if (performance.now() - this.lastUi < 80) return;
     if (this.play('ui/move', 0.55)) return;
     this.tone('sine', 2200, 2200, 0.025, 0.025);
   }
@@ -480,7 +479,7 @@ export class AudioEngine {
   }
   carSelect(): void {
     if (this.play('ui/car-select', 0.8)) return;
-    this.hover();
+    this.tone('sine', 2200, 2200, 0.025, 0.025);
   }
   /** Confirm button that launches a race. */
   raceStart(): void {
