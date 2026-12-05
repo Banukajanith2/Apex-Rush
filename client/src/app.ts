@@ -93,6 +93,7 @@ export class App implements M.MenuCtx {
       this.mode = 'menu';
     }
     this.ensureAttract();
+    this.audio.playMenuMusic();
     this.overlay(null);
     this.screenLayer.replaceChildren(el);
     this.screenBack = back ?? null;
@@ -112,7 +113,7 @@ export class App implements M.MenuCtx {
 
   applySettings(): void {
     const st = this.save.settings;
-    this.audio.setVolume(st.volume, st.muted);
+    this.audio.setVolume(st.volume, st.muted, st.musicVolume, st.sfxVolume);
     if (this.renderer.quality !== st.quality) {
       this.renderer.setQuality(st.quality);
       // World geometry density depends on quality: rebuild the attract scene.
@@ -210,6 +211,8 @@ export class App implements M.MenuCtx {
     this.human.reset();
     this.keyboard.clearPressed();
     this.lastSetup = setup;
+    this.audio.duckMusic(false);
+    this.audio.prepareRaceMusic();
     const st = this.save.settings;
     this.race = new RaceScreen(setup, {
       renderer: this.renderer,
@@ -230,6 +233,7 @@ export class App implements M.MenuCtx {
     if (!this.race) return;
     this.race.dispose();
     this.race = null;
+    this.audio.duckMusic(false);
   }
 
   private pause(): void {
@@ -237,6 +241,8 @@ export class App implements M.MenuCtx {
     this.race.setPaused(true);
     this.nav.enabled = true;
     this.audio.loops(0, false, 0);
+    this.audio.brake(false);
+    this.audio.duckMusic(true);
     M.pauseMenu(this, {
       resume: () => this.resume(),
       restart: () => this.lastSetup && this.restart(),
@@ -250,6 +256,7 @@ export class App implements M.MenuCtx {
   private resume(): void {
     this.overlay(null);
     this.nav.enabled = false;
+    this.audio.duckMusic(false);
     this.race?.setPaused(false);
     this.keyboard.clearPressed();
   }
@@ -370,8 +377,13 @@ export class App implements M.MenuCtx {
       if (this.mode === 'race' && this.race) {
         if (this.overlayBack) this.overlayBack();
         else this.pause();
-      } else if (this.overlayBack) this.overlayBack();
-      else this.screenBack?.();
+      } else if (this.overlayBack) {
+        this.audio.back();
+        this.overlayBack();
+      } else if (this.screenBack) {
+        this.audio.back();
+        this.screenBack();
+      }
     }
     if (this.mode === 'race' && this.race) {
       if (kb.consume('KeyC')) {

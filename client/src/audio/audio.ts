@@ -1,6 +1,9 @@
+import GAINS from './gains.json';
+
 /**
- * All game audio, synthesised with Web Audio (no samples, no licensing).
- * Continuous voices: engine per car, drift screech, nitro whoosh, wind. Plus one-shot effects.
+ * All game audio. Music and the sampled effects live in public/audio (see CREDITS.md); engines, drift screech, nitro
+ * whoosh, wind and the smaller one-shots are synthesised with Web Audio. Every file is played through a per-file
+ * loudness gain from gains.json (measured by e2e/loudness.mjs), so the files can stay untouched on disk.
  */
 interface EngineVoice {
   osc1: OscillatorNode;
@@ -13,6 +16,31 @@ interface EngineVoice {
 
 const GEARS = [0, 13, 24, 34, 44, 54, 80];
 
+const AUDIO_BASE = `${import.meta.env.BASE_URL}audio/`;
+const FILE_GAIN = GAINS as Record<string, number>;
+const RACE_TRACKS = Array.from({ length: 15 }, (_, i) => `music/race-${String(i + 1).padStart(2, '0')}.mp3`);
+const MENU_TRACK = 'music/menu-theme.mp3';
+/** Music sits under the engines: bus level at music volume 1. */
+const MUSIC_LEVEL = 0.55;
+/** Seconds of overlap when one race track hands over to the next. */
+const CROSSFADE = 6;
+/** Race music fades in over this many seconds after the start. */
+const RACE_FADE_IN = 7;
+
+export type SampleName = 'ui/move' | 'ui/select' | 'ui/back' | 'ui/purchase' | 'ui/car-select' | 'race/brake' | 'race/coin' | 'race/crash' | 'race/nitro' | 'race/start';
+const SAMPLES: SampleName[] = ['ui/move', 'ui/select', 'ui/back', 'ui/purchase', 'ui/car-select', 'race/brake', 'race/coin', 'race/crash', 'race/nitro', 'race/start'];
+
+/** One streamed music file: an <audio> element routed through its own fade gain. */
+interface Deck {
+  file: string;
+  el: HTMLAudioElement;
+  src: MediaElementAudioSourceNode;
+  fade: GainNode;
+  handedOver: boolean;
+}
+
+type MusicMode = 'off' | 'menu' | 'race';
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -23,7 +51,20 @@ export class AudioEngine {
   private whoosh: { gain: GainNode; filter: BiquadFilterNode } | null = null;
   private wind: { gain: GainNode; filter: BiquadFilterNode } | null = null;
   private volume = 0.8;
+  private musicVolume = 0.7;
+  private sfxVolume = 1;
   private muted = false;
+  private music!: GainNode;
+  private buffers = new Map<SampleName, AudioBuffer>();
+  private decks: Deck[] = [];
+  private musicMode: MusicMode = 'off';
+  /** Race music waits for the start (fadeInRaceMusic) instead of playing over the countdown. */
+  private raceMusicLive = false;
+  private queue: string[] = [];
+  private lastRaceTrack = '';
+  private ducked = false;
+  private lastHover = 0;
+  private brakeVoice: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
   /** Must be called from a user gesture at least once. */
   unlock(): void {
@@ -38,28 +79,200 @@ export class AudioEngine {
       this.master.connect(comp).connect(this.ctx.destination);
       this.sfx = this.ctx.createGain();
       this.sfx.connect(this.master);
+      this.music = this.ctx.createGain();
+      this.music.connect(this.master);
       const len = this.ctx.sampleRate * 2;
       this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.applyVolume();
+      void this.loadSamples();
+      // Music asked for before the first gesture starts now.
+      const mode = this.musicMode;
+      this.musicMode = 'off';
+      if (mode === 'menu') this.playMenuMusic();
+      else if (mode === 'race') this.prepareRaceMusic();
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  private async loadSamples(): Promise<void> {
+    const ctx = this.ctx!;
+    await Promise.all(
+      SAMPLES.map(async (name) => {
+        try {
+          const res = await fetch(`${AUDIO_BASE}sfx/${name}.mp3`);
+          if (!res.ok) return;
+          this.buffers.set(name, await ctx.decodeAudioData(await res.arrayBuffer()));
+        } catch {
+          // Missing or undecodable: the synthesised fallback plays instead.
+        }
+      }),
+    );
+  }
+
+  /** Plays a sample through its loudness gain. Returns null if it is not loaded (caller falls back to synthesis). */
+  private play(name: SampleName, vol = 1, rate = 1): { src: AudioBufferSourceNode; gain: GainNode } | null {
+    const buf = this.buffers.get(name);
+    if (!this.ctx || !buf) return null;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const g = this.ctx.createGain();
+    g.gain.value = vol * (FILE_GAIN[`sfx/${name}.mp3`] ?? 1);
+    src.connect(g).connect(this.sfx);
+    src.start();
+    return { src, gain: g };
+  }
+
+  // ---- Music -----------------------------------------------------------------
+
+  /** Opening, menus, garage and results: the menu theme on a loop. Keeps playing if it already is. */
+  playMenuMusic(): void {
+    if (this.musicMode === 'menu') return;
+    this.musicMode = 'menu';
+    this.raceMusicLive = false;
+    if (!this.ctx) return;
+    this.fadeOutAll(1.5);
+    const d = this.deck(MENU_TRACK, true);
+    if (d) this.fadeIn(d, 2.5, 0.4);
+  }
+
+  /** Entering a race: the menu theme fades out and the track stays quiet through the countdown. */
+  prepareRaceMusic(): void {
+    this.musicMode = 'race';
+    this.raceMusicLive = false;
+    if (!this.ctx) return;
+    this.fadeOutAll(1.2);
+  }
+
+  /** Called at GO: the first track of the race playlist fades in slowly. */
+  fadeInRaceMusic(): void {
+    if (this.musicMode !== 'race' || this.raceMusicLive || !this.ctx) return;
+    this.raceMusicLive = true;
+    this.nextRaceTrack(RACE_FADE_IN, 1.5);
+  }
+
+  /** Pause menu: music drops under. */
+  duckMusic(on: boolean): void {
+    this.ducked = on;
+    this.applyVolume();
+  }
+
+  stopMusic(): void {
+    this.musicMode = 'off';
+    this.raceMusicLive = false;
+    this.fadeOutAll(1);
+  }
+
+  /** Shuffled playlist; a reshuffle never repeats the track that just played. */
+  private takeRaceTrack(): string {
+    if (!this.queue.length) {
+      this.queue = [...RACE_TRACKS];
+      for (let i = this.queue.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [this.queue[i], this.queue[j]] = [this.queue[j]!, this.queue[i]!];
+      }
+      if (this.queue[0] === this.lastRaceTrack) this.queue.push(this.queue.shift()!);
+    }
+    this.lastRaceTrack = this.queue.shift()!;
+    return this.lastRaceTrack;
+  }
+
+  private nextRaceTrack(fadeIn: number, delay = 0): void {
+    const d = this.deck(this.takeRaceTrack(), false);
+    if (!d) return;
+    this.fadeIn(d, fadeIn, delay);
+    // A race can outlast a track: shortly before the end, cross-fade into the next one.
+    d.el.addEventListener('timeupdate', () => {
+      if (d.handedOver || this.musicMode !== 'race' || !isFinite(d.el.duration)) return;
+      if (d.el.duration - d.el.currentTime <= CROSSFADE) {
+        d.handedOver = true;
+        this.nextRaceTrack(CROSSFADE);
+        this.fadeOut(d, CROSSFADE);
+      }
+    });
+    // Safety net if timeupdate was too coarse to catch the window.
+    d.el.addEventListener('ended', () => {
+      if (!d.handedOver && this.musicMode === 'race') {
+        d.handedOver = true;
+        this.nextRaceTrack(2);
+      }
+      this.dropDeck(d);
+    });
+  }
+
+  private deck(file: string, loop: boolean): Deck | null {
+    const ctx = this.ctx;
+    if (!ctx) return null;
+    const el = new Audio(`${AUDIO_BASE}${file}`);
+    el.loop = loop;
+    el.preload = 'auto';
+    const src = ctx.createMediaElementSource(el);
+    const fade = ctx.createGain();
+    fade.gain.value = 0;
+    const trim = ctx.createGain();
+    trim.gain.value = FILE_GAIN[file] ?? 1;
+    src.connect(trim).connect(fade).connect(this.music);
+    const d: Deck = { file, el, src, fade, handedOver: false };
+    this.decks.push(d);
+    void el.play().catch(() => this.dropDeck(d));
+    return d;
+  }
+
+  private fadeIn(d: Deck, seconds: number, delay = 0): void {
+    const t = this.ctx!.currentTime + delay;
+    d.fade.gain.cancelScheduledValues(0);
+    d.fade.gain.setValueAtTime(0, this.ctx!.currentTime);
+    d.fade.gain.setValueAtTime(0.0001, t);
+    // Equal-power-ish: a slow start sounds more natural than a linear ramp.
+    d.fade.gain.setTargetAtTime(1, t, seconds / 3.5);
+  }
+
+  private fadeOut(d: Deck, seconds: number): void {
+    const now = this.ctx!.currentTime;
+    d.fade.gain.cancelScheduledValues(0);
+    d.fade.gain.setValueAtTime(d.fade.gain.value, now);
+    d.fade.gain.linearRampToValueAtTime(0, now + seconds);
+    window.setTimeout(() => this.dropDeck(d), seconds * 1000 + 100);
+  }
+
+  private fadeOutAll(seconds: number): void {
+    for (const d of [...this.decks]) {
+      d.handedOver = true;
+      this.fadeOut(d, seconds);
+    }
+  }
+
+  private dropDeck(d: Deck): void {
+    const i = this.decks.indexOf(d);
+    if (i < 0) return;
+    this.decks.splice(i, 1);
+    d.el.pause();
+    d.src.disconnect();
+    d.fade.disconnect();
+    d.el.removeAttribute('src');
+    d.el.load();
   }
 
   get ready(): boolean {
     return !!this.ctx && this.ctx.state === 'running';
   }
 
-  setVolume(v: number, muted: boolean): void {
+  setVolume(v: number, muted: boolean, music = this.musicVolume, sfx = this.sfxVolume): void {
     this.volume = v;
     this.muted = muted;
+    this.musicVolume = music;
+    this.sfxVolume = sfx;
     this.applyVolume();
   }
 
   private applyVolume(): void {
     if (!this.ctx) return;
-    this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume * 0.9, this.ctx.currentTime, 0.05);
+    const t = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume * 0.9, t, 0.05);
+    this.music.gain.setTargetAtTime(this.musicVolume * MUSIC_LEVEL * (this.ducked ? 0.35 : 1), t, 0.15);
+    this.sfx.gain.setTargetAtTime(this.sfxVolume, t, 0.05);
   }
 
   private noiseLoop(filterType: BiquadFilterType, freq: number, q: number): { gain: GainNode; filter: BiquadFilterNode } {
@@ -73,7 +286,7 @@ export class AudioEngine {
     filter.Q.value = q;
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    src.connect(filter).connect(gain).connect(this.master);
+    src.connect(filter).connect(gain).connect(this.sfx);
     src.start();
     return { gain, filter };
   }
@@ -98,7 +311,7 @@ export class AudioEngine {
       g2.gain.value = 0.5;
       osc1.connect(filter);
       osc2.connect(g2).connect(filter);
-      filter.connect(gain).connect(pan).connect(this.master);
+      filter.connect(gain).connect(pan).connect(this.sfx);
       osc1.start();
       osc2.start();
       this.engines.push({ osc1, osc2, filter, gain, pan, rpm: 0 });
@@ -195,6 +408,7 @@ export class AudioEngine {
   }
 
   coin(): void {
+    if (this.play('race/coin', 0.55, 0.96 + Math.random() * 0.08)) return;
     this.tone('sine', 1318, 1318, 0.09, 0.16);
     this.tone('sine', 1975, 1975, 0.16, 0.12, 0.05);
   }
@@ -206,10 +420,13 @@ export class AudioEngine {
     this.burst('lowpass', 500, 0.18, 0.25);
   }
   wall(strength: number): void {
+    // Hard hits get the crash sample; light scrapes stay synthesised.
+    if (strength > 4 && this.play('race/crash', Math.min(1, 0.25 + strength * 0.05), 0.92 + Math.random() * 0.16)) return;
     this.burst('bandpass', 1100, 0.16, Math.min(0.45, 0.1 + strength * 0.03), 2);
     this.tone('triangle', 180, 90, 0.12, 0.12);
   }
   hazard(): void {
+    if (this.play('race/crash', 0.8)) return;
     this.burst('lowpass', 900, 0.3, 0.5);
     this.tone('square', 160, 60, 0.2, 0.15);
   }
@@ -218,6 +435,7 @@ export class AudioEngine {
     this.burst('highpass', 2000, 0.4, 0.12);
   }
   nitroStart(): void {
+    if (this.play('race/nitro', 0.75)) return;
     this.burst('bandpass', 700, 0.35, 0.25, 0.8);
   }
   trick(): void {
@@ -241,15 +459,54 @@ export class AudioEngine {
     this.tone('sine', 988 + i * 200, 988 + i * 200, 0.3, 0.13);
   }
   fall(): void {
+    this.play('race/crash', 0.6, 0.8);
     this.tone('sine', 600, 80, 0.9, 0.12);
   }
   click(): void {
+    if (this.play('ui/select', 0.8)) return;
     this.tone('square', 1400, 900, 0.04, 0.05);
   }
   hover(): void {
+    // Focus and mouseenter can both fire for one move: one sound per 40 ms.
+    const now = performance.now();
+    if (now - this.lastHover < 40) return;
+    this.lastHover = now;
+    if (this.play('ui/move', 0.55)) return;
     this.tone('sine', 2200, 2200, 0.025, 0.025);
   }
+  back(): void {
+    if (this.play('ui/back', 0.7)) return;
+    this.tone('square', 900, 600, 0.05, 0.05);
+  }
+  carSelect(): void {
+    if (this.play('ui/car-select', 0.8)) return;
+    this.hover();
+  }
+  /** Confirm button that launches a race. */
+  raceStart(): void {
+    if (this.play('race/start', 0.9)) return;
+    this.click();
+  }
+  /** Brake pressed at speed: tyre squeal sample, scaled by speed. Released early: it fades. */
+  brake(on: boolean, speed = 0): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (on && !this.brakeVoice) {
+      const v = this.play('race/brake', Math.min(1, 0.3 + (speed - 18) / 40));
+      if (!v) return;
+      const src = v.src;
+      this.brakeVoice = v;
+      src.onended = () => {
+        if (this.brakeVoice?.src === src) this.brakeVoice = null;
+      };
+    } else if (!on && this.brakeVoice) {
+      this.brakeVoice.gain.gain.setTargetAtTime(0, t, 0.08);
+      this.brakeVoice.src.stop(t + 0.4);
+      this.brakeVoice = null;
+    }
+  }
   purchase(): void {
+    if (this.play('ui/purchase', 0.9)) return;
     [784, 988, 1318].forEach((f, i) => this.tone('triangle', f, f, 0.2, 0.12, i * 0.07));
   }
   error(): void {

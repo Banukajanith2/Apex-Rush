@@ -94,6 +94,7 @@ export class RaceScreen {
   private finishedLocal = false;
   private resultSent = false;
   private wasNitro = false;
+  private wasBraking = false;
   onResult: ((r: RaceResult) => void) | null = null;
 
   constructor(readonly setup: RaceSetup, private readonly deps: RaceDeps) {
@@ -163,6 +164,7 @@ export class RaceScreen {
       case 'go':
         this.hud.countdown('GO!', true);
         a.beep(true);
+        a.fadeInRaceMusic();
         if (local) this.recorder.begin(local.car, local.progress);
         this.restartGhost();
         break;
@@ -293,6 +295,10 @@ export class RaceScreen {
       const sliding = !fr.car.airborne && (fr.car.drifting || Math.abs(fr.car.slip) > 0.15) && fr.car.v > 12 ? 1 : 0;
       a.loops(sliding, fr.car.nitroActive, fr.car.v);
       if (fr.car.nitroActive && !this.wasNitro) a.nitroStart();
+      // Brake squeal on a hard stop at speed, once per press.
+      const braking = fr.input.brake > 0.5 && fr.car.v > 18 && !fr.car.airborne;
+      if (braking !== this.wasBraking) a.brake(braking, fr.car.v);
+      this.wasBraking = braking;
       this.wasNitro = fr.car.nitroActive;
       if (ev & CarEvent.WALL) a.wall(str);
       if (ev & CarEvent.HAZARD) a.hazard();
@@ -360,6 +366,7 @@ export class RaceScreen {
   }
 
   dispose(): void {
+    this.deps.audio.brake(false);
     this.deps.audio.stopRace();
     this.effects.dispose();
     this.ghostView?.model.dispose();

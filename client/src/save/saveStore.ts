@@ -6,6 +6,8 @@ export const SAVE_VERSION = 1;
 
 export interface Settings {
   volume: number;
+  musicVolume: number;
+  sfxVolume: number;
   muted: boolean;
   quality: Quality;
   autoAccelerate: boolean;
@@ -44,7 +46,7 @@ export function defaultSave(): SaveData {
     campaign: { stars: new Array(CAMPAIGN_LENGTH).fill(0), passed: new Array(CAMPAIGN_LENGTH).fill(false) },
     bestLaps: {},
     ghosts: {},
-    settings: { volume: 0.8, muted: false, quality: 'high', autoAccelerate: false, camera: 'chase', showFps: false },
+    settings: { volume: 0.8, musicVolume: 0.7, sfxVolume: 1, muted: false, quality: 'high', autoAccelerate: false, camera: 'chase', showFps: false },
     stats: { races: 0, wins: 0, coinsEarned: 0 },
   };
 }

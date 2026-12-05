@@ -77,7 +77,9 @@ function btn(ctx: MenuCtx, label: string | Node, onClick: () => void, opts: { ic
   );
   b.addEventListener('click', () => {
     if (b.disabled) return;
-    ctx.audio.click();
+    if (opts.icon === ICONS.back) ctx.audio.back();
+    else if (opts.icon === ICONS.play) ctx.audio.raceStart();
+    else ctx.audio.click();
     onClick();
   });
   b.addEventListener('mouseenter', () => !b.disabled && ctx.audio.hover());
@@ -367,19 +369,14 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
         const view = (): void => {
           if (viewing === c.id) return;
           viewing = c.id;
+          ctx.audio.carSelect();
           scene.show(c.id, PAINTS[paintOf(c.id)]!.hex);
           list.querySelectorAll('.car-item').forEach((x) => x.classList.remove('sel'));
           item.classList.add('sel');
           renderInfo();
         };
-        item.addEventListener('focus', () => {
-          ctx.audio.hover();
-          view();
-        });
-        item.addEventListener('click', () => {
-          ctx.audio.click();
-          view();
-        });
+        item.addEventListener('focus', () => view());
+        item.addEventListener('click', () => view());
         return item;
       }),
     );
@@ -515,6 +512,14 @@ export function settingsPanel(ctx: MenuCtx, onClose: () => void, inRace = false)
     st.volume = Number(vol.value) / 100;
     apply();
   });
+  const slider = (get: () => number, set: (v: number) => void): HTMLInputElement => {
+    const el = h('input', { type: 'range', min: '0', max: '100', value: String(Math.round(get() * 100)), 'data-nav': true, class: 'range' }) as HTMLInputElement;
+    el.addEventListener('input', () => {
+      set(Number(el.value) / 100);
+      apply();
+    });
+    return el;
+  };
   let confirmReset = false;
   const resetBtn = btn(ctx, 'Reset progress', () => {
     if (!confirmReset) {
@@ -528,6 +533,8 @@ export function settingsPanel(ctx: MenuCtx, onClose: () => void, inRace = false)
   return h('div', { class: 'settings panel' },
     h('h2', null, 'Settings'),
     row('Master volume', vol),
+    row('Music', slider(() => st.musicVolume, (v) => (st.musicVolume = v))),
+    row('Effects', slider(() => st.sfxVolume, (v) => (st.sfxVolume = v))),
     row('Mute', toggle(ctx, st.muted, (v) => { st.muted = v; apply(); })),
     row('Graphics quality', segmented(ctx, [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }], st.quality, (v) => { st.quality = v; apply(); })),
     row('Auto-accelerate', toggle(ctx, st.autoAccelerate, (v) => { st.autoAccelerate = v; apply(); })),
