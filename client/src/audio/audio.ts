@@ -201,6 +201,22 @@ export class AudioEngine {
     this.nextRaceTrack(RACE_FADE_IN, 1.5);
   }
 
+  /** Dev panel: cross-fade to the next race track now. */
+  devNextTrack(): void {
+    if (this.musicMode !== 'race' || !this.raceMusicLive || !this.ctx) return;
+    for (const d of this.decks) if (!d.handedOver) {
+      d.handedOver = true;
+      this.fadeOut(d, 2);
+    }
+    this.nextRaceTrack(2);
+  }
+
+  /** Dev panel: play one sample at its normal level. */
+  devPlay(name: SampleName): void {
+    this.unlock();
+    this.play(name, 0.8);
+  }
+
   /** Pause menu: music drops under. */
   duckMusic(on: boolean): void {
     this.ducked = on;

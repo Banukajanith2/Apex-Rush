@@ -418,6 +418,11 @@ export class LocalRaceSession implements RaceSession {
     this.events.push({ type: 'raceOver' });
   }
 
+  /** Dev tool: end the race now with estimated times for everyone still racing (results screen follows as normal). */
+  forceFinish(): void {
+    if (this.phase === 'racing' || this.phase === 'countdown') this.finishRace();
+  }
+
   /** End immediately (e.g. quitting from pause) without results. */
   abort(): void {
     this.phase = 'finished';

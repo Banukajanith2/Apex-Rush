@@ -32,6 +32,10 @@ export class RaceController {
   /** Testing aid: a bot drives the human's car. */
   autopilot: BotDriver | null = null;
 
+  makeAutopilot(): BotDriver {
+    return new BotDriver(0.9, 3);
+  }
+
   constructor(
     config: RaceConfig,
     private readonly renderer: GameRenderer,

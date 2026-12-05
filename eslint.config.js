@@ -8,7 +8,7 @@ export default tseslint.config(
   {
     files: ['client/e2e/**/*.mjs'],
     languageOptions: {
-      globals: { process: 'readonly', console: 'readonly', window: 'readonly', performance: 'readonly', requestAnimationFrame: 'readonly' },
+      globals: { process: 'readonly', console: 'readonly', Buffer: 'readonly', document: 'readonly', window: 'readonly', performance: 'readonly', requestAnimationFrame: 'readonly' },
     },
   },
   {

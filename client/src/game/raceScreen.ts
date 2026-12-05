@@ -27,6 +27,8 @@ export interface RaceSetup {
   level?: LevelDef;
   /** Time trial: ghost to race against. */
   ghost?: GhostData | null;
+  /** Dev test race (F3 panel): no payouts, stats or saved laps. */
+  dev?: boolean;
 }
 
 export interface StandingRow {

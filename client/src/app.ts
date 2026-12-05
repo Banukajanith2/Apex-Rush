@@ -1,3 +1,4 @@
+import type * as THREE from 'three';
 import {
   BotDriver,
   DIFFICULTY_RUBBER,
@@ -27,11 +28,13 @@ import { LocalStorageSaveStore, type SaveData, type SaveStore } from './save/sav
 import { h } from './ui/dom';
 import { MenuNav } from './ui/nav';
 import * as M from './ui/menus';
+import { DevPanel, type DevHost, type DevRaceOptions } from './ui/devPanel';
+import { CAMPAIGN_LENGTH, CARS } from '@apex/shared';
 
 type Mode = 'menu' | 'garage' | 'race';
 
 /** Top-level game: owns renderer, input, audio, save and the current mode. */
-export class App implements M.MenuCtx {
+export class App implements M.MenuCtx, DevHost {
   readonly renderer: GameRenderer;
   readonly keyboard = new Keyboard();
   readonly human: HumanController;
@@ -66,7 +69,62 @@ export class App implements M.MenuCtx {
     const unlock = (): void => this.audio.unlock();
     window.addEventListener('keydown', unlock);
     window.addEventListener('pointerdown', unlock);
+    // F3: developer test panel.
+    this.dev = new DevPanel(this);
+    ui.append(this.dev.root);
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'F3') return;
+      e.preventDefault(); // F3 is the browser's find-in-page.
+      this.dev.toggle();
+    });
     this.applySettings();
+  }
+
+  readonly dev: DevPanel;
+
+  get webgl(): THREE.WebGLRenderer {
+    return this.renderer.renderer;
+  }
+
+  // ---- Dev panel (F3) ----------------------------------------------------------
+
+  private lastDev: DevRaceOptions | null = null;
+
+  startDevRace(o: DevRaceOptions): void {
+    this.lastDev = o;
+    const skill = DIFFICULTY_SKILL[o.difficulty];
+    const level = o.difficulty === 'easy' ? 3 : o.difficulty === 'normal' ? 12 : 24;
+    const bots = Array.from({ length: o.bots }, (_, i) => botRacer(i, level + i, skill - i * 0.05, o.color));
+    const cfg: RaceConfig = {
+      mode: 'quick',
+      trackId: o.trackId,
+      reversed: o.reversed,
+      laps: o.laps,
+      timeOfDay: o.timeOfDay,
+      hazardDensity: o.hazards,
+      seed: Date.now() & 0xffffff,
+      rubberBand: DIFFICULTY_RUBBER[o.difficulty],
+      coins: o.coins,
+      racers: [...bots, { id: 'you', name: this.save.playerName, carId: o.carId, color: o.color, kind: 'human' }],
+    };
+    const track = getTrackDef(o.trackId);
+    this.startRace({ config: cfg, title: 'DEV TEST', subtitle: `${track.name} · ${o.timeOfDay}${o.reversed ? ' · reversed' : ''}`, dev: true });
+    if (o.autopilot && this.race) this.race.rc.autopilot = this.race.rc.makeAutopilot();
+  }
+
+  devAddCoins(n: number): void {
+    this.save.coins += n;
+    this.persist();
+  }
+
+  devUnlockCars(): void {
+    this.save.ownedCars = CARS.map((c) => c.id);
+    this.persist();
+  }
+
+  devUnlockLevels(): void {
+    this.save.campaign.passed = new Array(CAMPAIGN_LENGTH).fill(true);
+    this.persist();
   }
 
   start(): void {
@@ -273,6 +331,7 @@ export class App implements M.MenuCtx {
 
   private onResult(r: RaceResult): void {
     const s = this.save;
+    if (r.setup.dev) return this.devResult(r);
     const cfg = r.setup.config;
     const view: M.ResultsView = { result: r, payout: null, earnedStars: 0, newStars: 0, passed: null, newBest: false, pbBonus: 0, previousBest: s.bestLaps[cfg.trackId] ?? Infinity };
     s.stats.races++;
@@ -327,6 +386,18 @@ export class App implements M.MenuCtx {
           else this.mainMenu();
         },
       });
+    }, 1200);
+  }
+
+  /** Dev test race finished: show the results screen without touching the save. */
+  private devResult(r: RaceResult): void {
+    const view: M.ResultsView = { result: r, payout: null, earnedStars: 0, newStars: 0, passed: null, newBest: false, pbBonus: 0, previousBest: Infinity };
+    this.nav.enabled = true;
+    setTimeout(() => {
+      if (this.race?.setup !== r.setup) return;
+      this.race.hud.clearCenter();
+      this.audio.pauseRace(true);
+      M.resultsScreen(this, view, { retry: () => this.startDevRace(this.lastDev!), menu: () => this.mainMenu() });
     }, 1200);
   }
 
@@ -395,7 +466,8 @@ export class App implements M.MenuCtx {
         const c = this.race.rc.chase;
         c.mode = CAMERA_MODES[(CAMERA_MODES.indexOf(c.mode) + 1) % CAMERA_MODES.length]!;
       }
-      this.race.frame(dt);
+      if (this.dev.infiniteNitro && this.race.rc.local) this.race.rc.local.car.nitro = 999;
+      this.race.frame(dt * this.dev.timeScale);
     } else if (this.mode === 'garage' && this.garageScene) {
       this.garageScene.update(dt, this.time);
       this.renderer.render(dt);
@@ -408,6 +480,7 @@ export class App implements M.MenuCtx {
       }
       this.attract.frame(dt);
     }
+    this.dev.frame();
     kb.clearPressed();
     requestAnimationFrame((tt) => this.loop(tt));
   }

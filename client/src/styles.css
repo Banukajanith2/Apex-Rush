@@ -408,3 +408,31 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 @supports not selector(::-webkit-scrollbar) {
   #ui * { scrollbar-width: thin; scrollbar-color: rgba(255, 178, 26, 0.6) rgba(255, 255, 255, 0.05); }
 }
+
+/* ---------- Dev panel (F3) ---------- */
+.dev-panel { position: fixed; top: 12px; right: 12px; bottom: 12px; width: 330px; z-index: 50; overflow: auto; pointer-events: auto;
+  padding: 0 14px 14px; background: rgba(10, 14, 18, 0.94); border: 1px solid rgba(255, 178, 26, 0.35); font: 500 13px var(--font-text);
+  color: var(--ink); user-select: none; }
+.dev-panel[hidden] { display: none; }
+.dev-head { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: baseline; padding: 12px 0 8px; margin-bottom: 4px;
+  background: rgba(10, 14, 18, 0.98); border-bottom: 1px solid var(--line); font: 700 12px var(--font-display); letter-spacing: 0.16em; }
+.dev-head b { color: var(--accent); font-size: 15px; letter-spacing: 0.12em; }
+.dev-head span { color: var(--ink-faint); }
+.dev-sec { padding: 8px 0 10px; border-bottom: 1px solid var(--line); }
+.dev-sec.off { opacity: 0.35; pointer-events: none; }
+.dev-sec h4 { margin: 2px 0 8px; font: 700 11px var(--font-display); letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink-dim); }
+.dev-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0; }
+.dev-row.check { justify-content: flex-start; gap: 8px; cursor: pointer; }
+.dev-row select { width: 170px; padding: 3px 6px; background: #1a2229; color: var(--ink); border: 1px solid #33414c; font: inherit; }
+.dev-row input[type='range'] { flex: 1; accent-color: var(--accent); }
+.dev-row input[type='checkbox'] { accent-color: var(--accent); }
+.dev-btns { display: flex; gap: 6px; margin-top: 8px; }
+.dev-btns.wrap { flex-wrap: wrap; }
+.dev-btn { padding: 5px 10px; border: 1px solid #33414c; background: #1a2229; color: var(--ink); font: 700 12px var(--font-display); letter-spacing: 0.08em;
+  text-transform: uppercase; cursor: pointer; }
+.dev-btn:hover { border-color: var(--accent); color: var(--accent); }
+.dev-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); flex: 1; }
+.dev-btn.primary:hover { background: #ffc54d; color: var(--accent-ink); }
+.dev-btn.small { padding: 3px 7px; font-size: 11px; text-transform: none; letter-spacing: 0.02em; }
+.dev-note { display: block; margin-top: 6px; color: var(--ink-faint); }
+.dev-stats { margin: 0; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--ink-dim); white-space: pre; }
