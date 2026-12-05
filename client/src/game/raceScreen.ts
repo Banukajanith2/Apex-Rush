@@ -127,6 +127,7 @@ export class RaceScreen {
   /** Pass-by whooshes: the focused car's s last frame, and how far inside a tunnel the sound is (0..1). */
   private passS: number | null = null;
   private tunnelMix = 0;
+  private wasWall = false;
   /** Time of the last whoosh per side (left, centre, right): dense streets would otherwise hiss continuously. */
   private readonly passAt = [0, 0, 0];
   private wasBraking = false;
@@ -465,7 +466,11 @@ export class RaceScreen {
       if (braking !== this.wasBraking) a.brake(braking, fr.car.v);
       this.wasBraking = braking;
       this.wasNitro = fr.car.nitroActive;
-      if (ev & CarEvent.WALL) a.wall(str);
+      // Wall: a hit sound when contact starts (or on a hard knock), then a continuous grind while it lasts.
+      const touching = (ev & CarEvent.WALL) !== 0;
+      if (touching && (!this.wasWall || str > 8)) a.wall(str);
+      a.scrape(touching ? fr.car.v : 0);
+      this.wasWall = touching;
       if (ev & CarEvent.HAZARD) a.hazard();
       if (ev & CarEvent.BUMP) a.wall(str * 0.7);
       if (ev & (CarEvent.LAND_GOOD | CarEvent.LAND_BAD)) a.thud(str);
@@ -479,7 +484,7 @@ export class RaceScreen {
           this.hud.toast('TRICK LANDED  +NITRO', 'good');
         }
         if (ev & CarEvent.LAND_BAD) this.hud.toast('BAD LANDING', 'warn');
-        if (ev & CarEvent.DRIFT_BOOST) this.hud.toast('DRIFT BOOST', 'good');
+        if (ev & CarEvent.DRIFT_BOOST) this.hud.toast('DRIFT BONUS  +NITRO', 'good');
         if (ev & CarEvent.LOOP_ASSIST) {
           /* quiet assist */
         }

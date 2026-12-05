@@ -171,8 +171,55 @@ describe('car step', () => {
     inp.throttle = 1;
     inp.drift = true;
     inp.steer = 0.6;
-    for (let i = 0; i < 60; i++) stepCar(c, inp, sky, carStats('rookie'), SIM_DT);
+    for (let i = 0; i < 60; i++) {
+      c.yawOffset = 0; // stay on the road
+      stepCar(c, inp, sky, carStats('rookie'), SIM_DT);
+    }
+    expect(c.nitro).toBe(0); // nothing during the drift
+    inp.drift = false;
+    stepCar(c, inp, sky, carStats('rookie'), SIM_DT);
     expect(c.nitro).toBeGreaterThan(8);
+  });
+
+  it('a drift holds its entry speed, picks up a little when held long, and pays out as nitro, not a turbo', () => {
+    const c = createCarState();
+    placeCar(c, 10, 0, 26);
+    const inp = createInput();
+    inp.throttle = 1;
+    inp.drift = true;
+    inp.steer = 0.6;
+    stepCar(c, inp, sky, carStats('rookie'), SIM_DT); // the drift starts at the end of this tick
+    expect(c.drifting).toBe(true);
+    const v0 = c.v;
+    for (let i = 0; i < 55; i++) {
+      c.yawOffset = 0;
+      stepCar(c, inp, sky, carStats('rookie'), SIM_DT);
+      expect(Math.abs(c.v - v0)).toBeLessThan(0.05);
+    }
+    // Held long, it slowly picks up a little.
+    for (let i = 0; i < 120; i++) {
+      c.yawOffset = 0;
+      stepCar(c, inp, sky, carStats('rookie'), SIM_DT);
+    }
+    expect(c.drifting).toBe(true);
+    expect(c.v).toBeGreaterThan(v0 + 0.3);
+    // Nitro already in the bar can still be fired mid-drift; the drift itself adds none until it ends.
+    c.nitro = 50;
+    inp.nitro = true;
+    stepCar(c, inp, sky, carStats('rookie'), SIM_DT);
+    expect(c.nitroActive).toBe(true);
+    expect(c.nitro).toBeLessThan(50);
+    inp.nitro = false;
+    stepCar(c, inp, sky, carStats('rookie'), SIM_DT);
+    c.nitro = 0;
+    expect(c.v).toBeLessThan(v0 + 4);
+    const before = c.nitro;
+    inp.drift = false;
+    stepCar(c, inp, sky, carStats('rookie'), SIM_DT);
+    expect(c.events & CarEvent.DRIFT_BOOST).toBeTruthy();
+    expect(c.boostTime).toBe(0);
+    expect(c.nitroActive).toBe(false);
+    expect(c.nitro).toBeGreaterThan(before + 10);
   });
 });
 

@@ -26,6 +26,8 @@ export class Effects {
   readonly glow = new ParticleSystem(1400, true);
   private readonly trails: TrailRibbon[][] = [];
   private density = 1;
+  /** Per car: touching a wall last frame (a scrape raises WALL every tick). */
+  private readonly inContact: boolean[] = [];
 
   constructor(scene: THREE.Scene, private readonly camera: THREE.PerspectiveCamera, views: CarView[], racers: readonly Racer[], trailColor: number) {
     scene.add(this.smoke.points, this.glow.points);
@@ -56,6 +58,8 @@ export class Effects {
       const st = view.state;
       const ev = events[i]!;
       const strength = strengths[i]!;
+      const wasContact = this.inContact[i] ?? false;
+      this.inContact[i] = (ev & CarEvent.WALL) !== 0;
       if (!view.model.root.visible && st.blink <= 0) continue;
       const m = view.model.root.matrixWorld;
       view.model.root.updateMatrixWorld();
@@ -109,7 +113,9 @@ export class Effects {
             SPARK,
           );
         }
-        if (isFocus) chase.addShake(Math.min(0.5, strength * 0.05 + (ev & CarEvent.HAZARD ? 0.4 : 0)));
+        // Shake on the hit, not on every tick of a scrape along the wall (that jittered the camera).
+        const fresh = !wasContact || strength > 8 || (ev & (CarEvent.HAZARD | CarEvent.BUMP)) !== 0;
+        if (isFocus && fresh) chase.addShake(Math.min(0.5, strength * 0.05 + (ev & CarEvent.HAZARD ? 0.4 : 0)));
       }
 
       // Landing dust and shake.

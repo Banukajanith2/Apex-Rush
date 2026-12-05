@@ -152,6 +152,16 @@ function minLoopSpeed(curvU: number): number {
  * Advance one car by dt. Deterministic: depends only on its arguments.
  * Mutates and returns `c` (zero allocation in the hot loop).
  */
+/**
+ * Ends a drift and pays its charge into the nitro bar (DRIFT_NITRO_PER_S for its length, up to 5 s). The bar
+ * never fills mid-drift; a crash, takeoff or hazard that cuts a drift short still pays what it earned.
+ */
+function endDrift(c: CarState): void {
+  if (!c.drifting) return;
+  c.nitro = Math.min(K.MAX_NITRO, c.nitro + K.DRIFT_NITRO_PER_S * Math.min(c.driftTime, 5));
+  c.drifting = false;
+}
+
 export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats, dt: number): CarState {
   c.events = 0;
   c.eventStrength = 0;
@@ -210,7 +220,10 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
     if (c.nitroActive || c.boostTime > 0) thr = Math.max(thr, 1);
     if (thr > 0 && c.v < top) {
       const r = Math.max(0, c.v) / top;
-      c.v += acc * thr * (1 - r * r) * dt;
+      // A drift holds the speed it started with for the first second (the throttle adds nothing), then a long,
+      // held drift slowly picks up: the throttle's push ramps to 30% by 3 s. Nitro and boost pads push as usual.
+      const grip = c.drifting && !c.nitroActive && c.boostTime <= 0 ? clamp((c.driftTime - 1) / 2, 0, 1) * 0.3 : 1;
+      c.v += acc * thr * grip * (1 - r * r) * dt;
       if (c.v > top) c.v = top;
     }
     if (input.brake > 0) {
@@ -221,7 +234,6 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
       c.v = Math.abs(c.v) <= drag ? 0 : c.v - Math.sign(c.v) * drag;
     }
     if (c.v > top) c.v -= (c.v - top) * Math.min(1, 1.2 * dt);
-    if (c.drifting) c.v -= c.v * 0.05 * dt;
   } else {
     c.v -= c.v * 0.01 * dt;
   }
@@ -281,7 +293,7 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
       if (into > 0) c.yawOffset = -c.yawOffset * 0.3;
       c.events |= CarEvent.WALL;
       c.eventStrength = Math.max(c.eventStrength, impact);
-      if (c.drifting && impact > 5) c.drifting = false;
+      if (c.drifting && impact > 5) endDrift(c);
     }
   }
 
@@ -298,7 +310,7 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
       if (into > 0) c.yawOffset = -c.yawOffset * 0.3;
       c.events |= CarEvent.WALL;
       c.eventStrength = Math.max(c.eventStrength, impact);
-      if (c.drifting && impact > 5) c.drifting = false;
+      if (c.drifting && impact > 5) endDrift(c);
     }
   }
 
@@ -337,7 +349,7 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
     if (c.airborne) {
       c.airTime = 0;
       c.pendingTricks = 0;
-      if (c.drifting) c.drifting = false;
+      endDrift(c);
     }
   }
   if (c.airborne) {
@@ -362,13 +374,14 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
     }
     if (c.drifting) {
       c.driftTime += dt;
-      c.nitro += K.DRIFT_NITRO_PER_S * dt;
       if (!input.drift || c.v < 12) {
+        // The bar fills when the drift ends, never during it, and nothing fires by itself: the drift charge
+        // (DRIFT_NITRO_PER_S for its length) plus a bonus for drifts held past 0.8 s, used with the nitro key.
+        endDrift(c);
         if (c.driftTime > 0.8) {
-          c.boostTime = Math.max(c.boostTime, 0.35 + Math.min(c.driftTime, 3) * 0.15);
+          c.nitro += ((0.3 + Math.min(c.driftTime, 3) * 0.2) * K.MAX_NITRO) / stats.nitroSeconds;
           c.events |= CarEvent.DRIFT_BOOST;
         }
-        c.drifting = false;
       }
     }
   }
@@ -418,7 +431,7 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
         c.hazardCooldown = 0.6;
         c.slowTime = Math.max(c.slowTime, 0.3);
         c.events |= CarEvent.HAZARD;
-        c.drifting = false;
+        endDrift(c);
         break;
       }
     }
@@ -459,7 +472,7 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
         if (into > 0) c.yawOffset = -c.yawOffset * 0.3;
       }
       if (c.eventStrength > 2) c.events |= CarEvent.WALL;
-      if (c.drifting) c.drifting = false;
+      endDrift(c);
       break;
     }
   }

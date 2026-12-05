@@ -59,6 +59,8 @@ export class AudioEngine {
   private engines: EngineVoice[] = [];
   private screech: NoiseLoop | null = null;
   private whoosh: NoiseLoop | null = null;
+  /** Metal-on-concrete grind while a car slides along a wall. */
+  private scrapeLoop: NoiseLoop | null = null;
   private wind: NoiseLoop | null = null;
   private volume = 0.8;
   private musicVolume = 0.7;
@@ -392,6 +394,16 @@ export class AudioEngine {
     this.screech = this.noiseLoop('bandpass', 1900, 7);
     this.whoosh = this.noiseLoop('lowpass', 900, 1);
     this.wind = this.noiseLoop('lowpass', 400, 0.7);
+    this.scrapeLoop = this.noiseLoop('bandpass', 1100, 1.6);
+  }
+
+  /** Scraping along a wall: 0 = clear, else the car's speed (m/s). One continuous grind instead of a hit per tick. */
+  scrape(speed: number): void {
+    if (!this.ctx || !this.scrapeLoop) return;
+    const t = this.ctx.currentTime;
+    const k = speed > 0 ? Math.min(1, 0.3 + speed / 60) : 0;
+    this.scrapeLoop.gain.gain.setTargetAtTime(k * 0.2, t, k > 0 ? 0.03 : 0.08);
+    this.scrapeLoop.filter.frequency.setTargetAtTime(700 + k * 900, t, 0.1);
   }
 
   /** Pause menu: engines and loops fade out, then come back on resume. */
@@ -411,11 +423,11 @@ export class AudioEngine {
       e.osc2.stop(t + 0.3);
     }
     this.engines = [];
-    for (const v of [this.screech, this.whoosh, this.wind]) {
+    for (const v of [this.screech, this.whoosh, this.wind, this.scrapeLoop]) {
       v?.gain.gain.setTargetAtTime(0, t, 0.05);
       v?.src.stop(t + 0.3);
     }
-    this.screech = this.whoosh = this.wind = null;
+    this.screech = this.whoosh = this.wind = this.scrapeLoop = null;
   }
 
   /** Per-frame update of a car's engine. distance in metres to the listener, pan -1..1. */
@@ -479,7 +491,8 @@ export class AudioEngine {
     if (!this.ctx || !this.screech || !this.whoosh || !this.wind) return;
     const t = this.ctx.currentTime;
     this.screech.gain.gain.setTargetAtTime(drift * 0.16, t, 0.04);
-    this.screech.filter.frequency.setTargetAtTime(1700 + Math.random() * 500, t, 0.02);
+    // A slow wobble, not a new random pitch every frame (that sounded like static).
+    this.screech.filter.frequency.setTargetAtTime(1800 + Math.sin(t * 7) * 140 + Math.sin(t * 2.3) * 90, t, 0.06);
     this.whoosh.gain.gain.setTargetAtTime(nitro ? 0.22 : 0, t, 0.08);
     this.whoosh.filter.frequency.setTargetAtTime(nitro ? 2600 : 800, t, 0.25);
     const w = Math.max(0, speed - 15) / 50;
