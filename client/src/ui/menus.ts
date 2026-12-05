@@ -1,5 +1,9 @@
 import {
+  buildTrack,
   CARS,
+  createSample,
+  getTrackDef,
+  sampleTrack,
   countStars,
   LEVELS,
   PAINTS,
@@ -143,23 +147,46 @@ function row(label: string, control: Node): HTMLElement {
 export function mainMenu(ctx: MenuCtx): void {
   const s = ctx.save;
   const nextLevel = Math.min(LEVELS.length, s.campaign.passed.filter(Boolean).length + 1);
+  const nextDef = LEVELS[nextLevel - 1]!;
+  const nextTrack = TRACKS.find((t) => t.id === nextDef.trackId)!;
+  const car = getCarDef(s.selectedCar);
+  let i = 0;
+  const item = (label: string, sub: string, onClick: () => void, auto = false): HTMLButtonElement => {
+    i++;
+    const b = h('button', { class: 'mm-item', 'data-nav': true, 'data-autofocus': auto },
+      h('span', { class: 'mm-idx' }, String(i).padStart(2, '0')),
+      h('span', { class: 'mm-label' }, label),
+      h('span', { class: 'mm-sub' }, sub),
+    );
+    b.addEventListener('click', () => {
+      ctx.audio.click();
+      onClick();
+    });
+    b.addEventListener('mouseenter', () => {
+      ctx.audio.hover();
+      b.focus();
+    });
+    b.addEventListener('focus', () => ctx.audio.hover());
+    return b;
+  };
   const el = h('div', { class: 'screen main-menu' },
     h('div', { class: 'mm-left' },
-      h('div', { class: 'logo' }, h('span', { class: 'logo-a' }, 'APEX'), h('span', { class: 'logo-b' }, 'RUSH')),
-      h('div', { class: 'tagline' }, 'Sky-high arcade racing'),
-      h('nav', { class: 'mm-buttons' },
-        btn(ctx, h('span', null, 'Campaign', h('small', null, `Level ${nextLevel}`)), () => campaign(ctx), { icon: ICONS.flag, cls: 'big primary', auto: true }),
-        btn(ctx, 'Quick Race', () => quickRace(ctx), { icon: ICONS.play, cls: 'big' }),
-        btn(ctx, 'Time Trial', () => timeTrial(ctx), { icon: ICONS.clock, cls: 'big' }),
-        btn(ctx, 'Garage', () => garage(ctx), { icon: ICONS.car, cls: 'big' }),
-        btn(ctx, 'Settings', () => settings(ctx, () => mainMenu(ctx)), { icon: ICONS.gear, cls: 'big' }),
+      h('div', { class: 'logo' }, h('span', { class: 'logo-a' }, 'Apex'), h('span', { class: 'logo-b' }, 'Rush')),
+      h('div', { class: 'tagline' }, 'Elevated street racing'),
+      h('nav', { class: 'mm-list' },
+        item('Campaign', `Level ${nextLevel} · ${nextTrack.name}${nextDef.rival ? ` · vs ${nextDef.rival.name}` : ''}`, () => campaign(ctx), true),
+        item('Quick Race', 'Pick a track, set the rules, race', () => quickRace(ctx)),
+        item('Time Trial', 'Chase your ghost for a personal best', () => timeTrial(ctx)),
+        item('Garage', `${car.name} · ${s.ownedCars.length}/${CARS.length} owned`, () => garage(ctx)),
+        item('Settings', 'Audio, graphics, controls', () => settings(ctx, () => mainMenu(ctx))),
       ),
     ),
     h('div', { class: 'mm-top-right' }, starPill(s), coinPill(s)),
     h('div', { class: 'mm-foot' },
-      h('span', null, h('kbd', null, '↑'), h('kbd', null, '↓'), ' navigate'),
-      h('span', null, h('kbd', null, 'Enter'), ' select'),
-      h('span', null, h('kbd', null, 'Esc'), ' back'),
+      h('span', null, h('kbd', null, '↑'), h('kbd', null, '↓'), ' Navigate'),
+      h('span', null, h('kbd', null, 'Enter'), ' Select'),
+      h('span', null, h('kbd', null, 'Esc'), ' Back'),
+      h('span', { class: 'mm-ver' }, 'Apex Rush · Phase 1'),
     ),
   );
   ctx.show(el);
@@ -372,13 +399,38 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
 // Track picker shared by Quick Race and Time Trial
 // ---------------------------------------------------------------------------
 
+const outlineCache = new Map<string, string>();
+
+/** SVG outline of a track (top view), cached. */
+function trackOutline(id: string): string {
+  let svg = outlineCache.get(id);
+  if (svg) return svg;
+  const track = buildTrack(getTrackDef(id), { reversed: false, hazardDensity: 0, seed: 1 });
+  const f = createSample();
+  const pts: [number, number][] = [];
+  for (let d = 0; d < track.length; d += 10) {
+    sampleTrack(track, d, f);
+    pts.push([f.px, f.pz]);
+  }
+  const xs = pts.map((p) => p[0]);
+  const zs = pts.map((p) => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+  const k = 100 / Math.max(maxX - minX, maxZ - minZ);
+  const ox = (100 - (maxX - minX) * k) / 2;
+  const oz = (100 - (maxZ - minZ) * k) / 2;
+  const d = pts.map(([x, z], i) => `${i ? 'L' : 'M'}${((x - minX) * k + ox).toFixed(1)} ${((z - minZ) * k + oz).toFixed(1)}`).join(' ') + 'Z';
+  svg = `<svg viewBox="-6 -6 112 112" preserveAspectRatio="xMidYMid meet"><path d="${d}"/></svg>`;
+  outlineCache.set(id, svg);
+  return svg;
+}
+
 function trackCards(ctx: MenuCtx, current: string, onPick: (id: string) => void, sub: (id: string) => string): HTMLElement {
   const s = ctx.save;
   const wrap = h('div', { class: 'track-cards' });
   for (const t of TRACKS) {
     const unlocked = trackUnlocked(s, t.id);
     const card = h('button', { class: `track-card${t.id === current ? ' sel' : ''}${unlocked ? '' : ' locked'}`, 'data-nav': true, disabled: !unlocked, style: `--tc:${TRACK_COLORS[t.id]}` },
-      h('div', { class: `tc-art ${t.id}` }),
+      h('div', { class: `tc-art ${t.id}`, html: trackOutline(t.id) }),
       h('div', { class: 'tc-name' }, t.name),
       h('div', { class: 'tc-sub' }, unlocked ? sub(t.id) : h('span', null, svgEl(ICONS.lock), ` Campaign level ${TRACK_UNLOCK_LEVEL[t.id]}`)),
     );

@@ -19,8 +19,11 @@ export class Hud {
   private readonly time: HTMLElement;
   private readonly best: HTMLElement;
   private readonly speed: HTMLElement;
-  private readonly nitroFill: HTMLElement;
-  private readonly nitroBox: HTMLElement;
+  private readonly nitroCells: HTMLElement[] = [];
+  private readonly gauge: HTMLElement;
+  private readonly lapNow: HTMLElement;
+  private readonly bestEl: HTMLElement;
+  private lastCells = -1;
   private readonly coins: HTMLElement;
   private readonly markers: HTMLElement[] = [];
   private readonly dots: SVGCircleElement[] = [];
@@ -53,8 +56,14 @@ export class Hud {
     this.time = h('div', { class: 'hud-time' });
     this.best = h('div', { class: 'hud-best' });
     this.speed = h('div', { class: 'hud-speed-n' }, '0');
-    this.nitroFill = h('div', { class: 'hud-nitro-fill' });
-    this.nitroBox = h('div', { class: 'hud-nitro' }, this.nitroFill, h('span', { class: 'hud-nitro-label' }, svgEl(ICONS.bolt), 'NITRO'));
+    const cells = h('div', { class: 'nitro-cells' });
+    for (let i = 0; i < 18; i++) {
+      const c = h('i');
+      this.nitroCells.push(c);
+      cells.append(c);
+    }
+    this.lapNow = h('span', null, '0:00.000');
+    this.bestEl = h('span', null, '--:--.---');
     this.center = h('div', { class: 'hud-center' });
     this.toasts = h('div', { class: 'hud-toasts' });
     this.prompt = h('div', { class: 'hud-prompt' });
@@ -95,22 +104,28 @@ export class Hud {
     // Draw the player on top.
     [...this.dots].sort((a, b) => (a.classList.contains('map-me') ? 1 : 0) - (b.classList.contains('map-me') ? 1 : 0)).forEach((d) => map.append(d));
 
+    this.gauge = h('div', { class: 'hud-gauge' },
+      h('div', { class: 'gauge-main' }, cells, h('div', { class: 'hud-speed' }, this.speed, h('span', { class: 'hud-unit' }, 'KM/H'))),
+      h('div', { class: 'gauge-sub' }, h('span', { class: 'label' }, 'Best lap'), this.bestEl),
+    );
     this.root = h(
       'div',
       { class: 'hud' },
-      h('div', { class: 'hud-top' },
-        opts.showPosition ? h('div', { class: 'hud-pos panel' }, this.pos, this.posOf) : h('div'),
-        h('div', { class: 'hud-title' }, h('div', { class: 'hud-level' }, opts.title), h('div', { class: 'hud-sub' }, opts.subtitle), bar),
-        h('div', { class: 'hud-right panel' }, this.lap, this.time, this.best),
+      opts.showPosition ? h('div', { class: 'hud-pos panel' }, h('span', { class: 'label' }, 'POS'), this.pos, this.posOf) : null,
+      h('div', { class: 'hud-topc' }, h('div', { class: 'hud-topc-row' }, this.lap, this.time), this.best, bar),
+      h('div', { class: 'hud-tr' },
+        h('div', { class: 'hud-event panel' }, h('div', { class: 'hud-level' }, opts.title), h('div', { class: 'hud-sub' }, opts.subtitle)),
+        opts.showCoins ? h('div', { class: 'hud-coins panel' }, svgEl(ICONS.coin, 'coin'), this.coins) : null,
       ),
-      opts.showCoins ? h('div', { class: 'hud-coins panel' }, svgEl(ICONS.coin, 'coin'), this.coins) : null,
       this.center,
       this.toasts,
       this.prompt,
-      h('div', { class: 'hud-bottom' },
-        h('div', { class: 'hud-map-wrap panel' }, map),
-        h('div', { class: 'hud-gauge panel' }, h('div', { class: 'hud-speed' }, this.speed, h('span', { class: 'hud-unit' }, 'KM/H')), this.nitroBox),
+      h('div', { class: 'hud-map-box' },
+        h('div', { class: 'map-bar' }, track.name),
+        h('div', { class: 'hud-map-wrap' }, map),
+        h('div', { class: 'map-bar foot' }, h('span', { class: 'label' }, 'Lap'), this.lapNow),
       ),
+      this.gauge,
       this.fps,
     );
   }
@@ -143,20 +158,26 @@ export class Hud {
       this.lastPos = viewR.position;
     }
     const lapN = Math.min(viewR.progress.lap + 1, s.config.laps);
-    this.lap.innerHTML = `LAP <b>${lapN}</b>/${s.config.laps}`;
+    this.lap.innerHTML = `LAP<b>${lapN}/${s.config.laps}</b>`;
     const t = s.phase === 'countdown' ? 0 : viewR.finished ? viewR.finishTime : s.raceTime;
     this.time.textContent = fmtTime(t);
     const cur = s.phase === 'countdown' ? 0 : s.raceTime - viewR.lapStartTime;
     if (ghostDelta !== null) {
-      this.best.innerHTML = `<span class="${ghostDelta <= 0 ? 'ahead' : 'behind'}">${ghostDelta <= 0 ? '-' : '+'}${Math.abs(ghostDelta).toFixed(2)}</span> vs ghost`;
+      this.best.innerHTML = `<span class="${ghostDelta <= 0 ? 'ahead' : 'behind'}">${ghostDelta <= 0 ? '-' : '+'}${Math.abs(ghostDelta).toFixed(2)}</span> VS GHOST`;
     } else {
-      this.best.textContent = isFinite(bestLap) ? `BEST ${fmtTime(bestLap)}` : `LAP ${fmtTime(cur)}`;
+      this.best.textContent = '';
     }
+    this.lapNow.textContent = fmtTime(cur);
+    this.bestEl.textContent = isFinite(bestLap) ? fmtTime(bestLap) : '--:--.---';
     this.speed.textContent = String(Math.round(Math.max(0, viewR.car.v) * SPEEDO_SCALE));
     const n = viewR.car.nitro;
-    this.nitroFill.style.transform = `scaleX(${n / 100})`;
-    this.nitroBox.classList.toggle('active', viewR.car.nitroActive);
-    this.nitroBox.classList.toggle('full', n >= 99);
+    const on = Math.round((n / 100) * this.nitroCells.length);
+    if (on !== this.lastCells) {
+      this.nitroCells.forEach((c, i) => c.classList.toggle('on', i < on));
+      this.lastCells = on;
+    }
+    this.gauge.classList.toggle('active', viewR.car.nitroActive);
+    this.gauge.classList.toggle('full', n >= 99);
     if (local) this.coins.textContent = String(local.coins);
     if (this.showFps) {
       this.fpsAcc += dt;

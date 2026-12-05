@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { CarId } from '@apex/shared';
 import type { CarFactory, CarModel } from './carFactory';
+import { concreteTexture } from './textures';
 
-/** Showroom: a rotating car on a glowing turntable. */
+/** Showroom: a dark studio with softbox light strips, a polished concrete floor and a turntable. */
 export class GarageScene {
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.1, 200);
+  readonly camera = new THREE.PerspectiveCamera(32, 16 / 9, 0.1, 200);
   private model: CarModel | null = null;
   private readonly turntable = new THREE.Group();
   private angle = 0.6;
@@ -15,51 +16,80 @@ export class GarageScene {
   private spin = 0;
   private readonly env: THREE.Texture;
   private readonly ringMat: THREE.MeshBasicMaterial;
+  private readonly disposables: { dispose(): void }[] = [];
 
   constructor(renderer: THREE.WebGLRenderer, private readonly factory: CarFactory, canvas: HTMLCanvasElement) {
     const s = this.scene;
-    s.background = new THREE.Color(0x120f33);
-    s.fog = new THREE.Fog(0x120f33, 14, 40);
+    s.background = new THREE.Color(0x0b0e11);
+    s.fog = new THREE.Fog(0x0b0e11, 16, 38);
     const pmrem = new THREE.PMREMGenerator(renderer);
-    this.env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.env = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
     pmrem.dispose();
     s.environment = this.env;
-    s.environmentIntensity = 0.9;
+    s.environmentIntensity = 0.7;
 
-    const key = new THREE.DirectionalLight(0xffffff, 2.4);
-    key.position.set(5, 8, 4);
+    const key = new THREE.DirectionalLight(0xffffff, 2.2);
+    key.position.set(2, 9, 3);
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.left = key.shadow.camera.bottom = -5;
     key.shadow.camera.right = key.shadow.camera.top = 5;
-    const rim = new THREE.DirectionalLight(0xff4fd8, 1.6);
+    key.shadow.radius = 4;
+    const rim = new THREE.DirectionalLight(0x9fd8ff, 1.4);
     rim.position.set(-6, 3, -5);
-    const fill = new THREE.DirectionalLight(0x36e2ff, 1.0);
-    fill.position.set(-5, 2, 6);
-    s.add(key, rim, fill, new THREE.HemisphereLight(0x8b84ff, 0x1a1040, 0.8));
+    const warm = new THREE.DirectionalLight(0xffc27a, 0.8);
+    warm.position.set(6, 2, -4);
+    s.add(key, rim, warm, new THREE.HemisphereLight(0x9aa8b8, 0x15171a, 0.45));
 
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1a1645, roughness: 0.35, metalness: 0.4 }));
+    // Polished concrete floor.
+    const tex = concreteTexture(0x3a3d42, 51);
+    tex.repeat.set(6, 2);
+    const floorMat = new THREE.MeshStandardMaterial({ map: tex, color: 0x9a9da3, roughness: 0.32, metalness: 0.1, envMapIntensity: 0.8 });
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 64).rotateX(-Math.PI / 2), floorMat);
     floor.receiveShadow = true;
     s.add(floor);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.7, 0.16, 64), new THREE.MeshStandardMaterial({ color: 0x24205a, roughness: 0.3, metalness: 0.6 }));
-    disc.position.y = 0.08;
+    this.disposables.push(tex, floorMat, floor.geometry);
+
+    // Turntable: dark brushed metal with an amber edge light.
+    const discMat = new THREE.MeshStandardMaterial({ color: 0x1b1e22, roughness: 0.35, metalness: 0.8 });
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.7, 0.14, 96), discMat);
+    disc.position.y = 0.07;
     disc.receiveShadow = true;
     this.turntable.add(disc);
-    this.ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x36e2ff).multiplyScalar(2.5), toneMapped: false });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(3.68, 0.035, 8, 96).rotateX(Math.PI / 2), this.ringMat);
-    ring.position.y = 0.16;
+    this.ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb21a).multiplyScalar(2.2), toneMapped: false });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(3.66, 0.02, 6, 128).rotateX(Math.PI / 2), this.ringMat);
+    ring.position.y = 0.13;
     this.turntable.add(ring);
     s.add(this.turntable);
-    // Light strips in the back for bloom.
-    for (let i = 0; i < 7; i++) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.12, 7, 0.12), new THREE.MeshBasicMaterial({ color: new THREE.Color(i % 2 ? 0xff4fd8 : 0x36e2ff).multiplyScalar(2), toneMapped: false }));
-      const a = -0.9 + i * 0.3;
-      bar.position.set(Math.sin(a) * 16, 3.5, -Math.cos(a) * 16);
+    this.disposables.push(discMat, disc.geometry, ring.geometry, this.ringMat);
+
+    // Softbox strips overhead and tall light panels behind.
+    const strip = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(1.8), toneMapped: false });
+    for (let i = 0; i < 3; i++) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(7, 0.06, 0.3), strip);
+      bar.position.set(0, 7, -2 + i * 2);
       s.add(bar);
+      this.disposables.push(bar.geometry);
     }
-    this.camera.position.set(0.9, 2.5, 11.8);
-    this.camera.lookAt(0.9, 0.6, 0);
-    this.turntable.position.x = -0.6;
+    for (let i = 0; i < 6; i++) {
+      const a = -0.75 + i * 0.3;
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.08, 5, 0.08), strip);
+      panel.position.set(Math.sin(a) * 15, 2.5, -Math.cos(a) * 15);
+      s.add(panel);
+      this.disposables.push(panel.geometry);
+    }
+    this.disposables.push(strip);
+    // Back wall.
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.9 });
+    const wall = new THREE.Mesh(new THREE.CylinderGeometry(17, 17, 12, 64, 1, true, Math.PI * 0.5, Math.PI), wallMat);
+    wall.material.side = THREE.BackSide;
+    wall.position.y = 6;
+    s.add(wall);
+    this.disposables.push(wallMat, wall.geometry);
+
+    this.camera.position.set(0.9, 2.2, 12.4);
+    this.camera.lookAt(0.9, 0.55, 0);
+    this.turntable.position.x = -0.4;
 
     canvas.addEventListener('pointerdown', this.onDown);
     window.addEventListener('pointermove', this.onMove);
@@ -86,7 +116,7 @@ export class GarageScene {
       this.model.dispose();
     }
     this.model = this.factory.create(id, color);
-    this.model.root.position.y = 0.16;
+    this.model.root.position.y = 0.14;
     this.model.root.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;
     });
@@ -100,15 +130,17 @@ export class GarageScene {
   update(dt: number, time: number): void {
     if (!this.dragging) {
       this.spin *= Math.exp(-dt * 2);
-      this.angle += dt * 0.35 + this.spin;
+      this.angle += dt * 0.25 + this.spin;
     }
     this.turntable.rotation.y = this.angle;
-    this.ringMat.color.setRGB(0.2 * 2.5, (0.85 + Math.sin(time * 2) * 0.1) * 2.5, 2.5);
+    const p = 0.85 + Math.sin(time * 1.6) * 0.15;
+    this.ringMat.color.setRGB(2.2 * p, 1.5 * p, 0.25 * p);
   }
 
   dispose(): void {
     this.model?.dispose();
     this.env.dispose();
+    for (const d of this.disposables) d.dispose();
     window.removeEventListener('pointermove', this.onMove);
     window.removeEventListener('pointerup', this.onUp);
   }
