@@ -90,6 +90,7 @@ export class RacerProgress {
     car.nitro = nitro;
     car.blink = RESPAWN_BLINK;
     car.boostTime = 0;
+    car.draft = car.draftPeak = car.slingshot = 0;
     this.lastS = toS;
   }
 }

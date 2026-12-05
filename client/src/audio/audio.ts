@@ -442,7 +442,8 @@ export class AudioEngine {
     e.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.05);
   }
 
-  loops(drift: number, nitro: boolean, speed: number): void {
+  /** `draft`: 0-1 slipstream strength (an airy swell on the wind loop). */
+  loops(drift: number, nitro: boolean, speed: number, draft = 0): void {
     if (!this.ctx || !this.screech || !this.whoosh || !this.wind) return;
     const t = this.ctx.currentTime;
     this.screech.gain.gain.setTargetAtTime(drift * 0.16, t, 0.04);
@@ -450,8 +451,8 @@ export class AudioEngine {
     this.whoosh.gain.gain.setTargetAtTime(nitro ? 0.22 : 0, t, 0.08);
     this.whoosh.filter.frequency.setTargetAtTime(nitro ? 2600 : 800, t, 0.25);
     const w = Math.max(0, speed - 15) / 50;
-    this.wind.gain.gain.setTargetAtTime(Math.min(0.12, w * 0.12), t, 0.1);
-    this.wind.filter.frequency.setTargetAtTime(300 + w * 900, t, 0.1);
+    this.wind.gain.gain.setTargetAtTime(Math.min(0.12, w * 0.12) + draft * 0.1, t, 0.1);
+    this.wind.filter.frequency.setTargetAtTime(300 + w * 900 + draft * 1400, t, 0.1);
   }
 
   // ---- One-shots ----------------------------------------------------------
@@ -524,6 +525,17 @@ export class AudioEngine {
   }
   trick(): void {
     [660, 880, 1100, 1320].forEach((f, i) => this.tone('triangle', f, f, 0.12, 0.1, i * 0.06));
+  }
+  /** Pulled out of a slipstream. */
+  slingshot(): void {
+    this.burst('bandpass', 1600, 0.45, 0.22, 0.7);
+    this.tone('sawtooth', 160, 620, 0.4, 0.06);
+  }
+  /** Nitro for attacking (overtake, close pass, bump): a quick rising chime, brighter for a close pass. */
+  nitroBonus(close: boolean): void {
+    const f = close ? 990 : 784;
+    this.tone('triangle', f, f * 1.5, 0.16, 0.11);
+    this.tone('sine', f * 1.5, f * 2, 0.22, 0.08, 0.07);
   }
   driftBoost(): void {
     this.tone('sawtooth', 300, 700, 0.25, 0.07);

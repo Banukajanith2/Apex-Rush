@@ -285,6 +285,13 @@ export class RaceScreen {
       case 'left':
         this.hud.toast(`${s.racers[e.racer]!.config.name} left the race`, 'warn');
         break;
+      case 'nitroBonus':
+        if (e.racer === li && local && !local.finished) {
+          a.nitroBonus(e.kind === 'closePass');
+          const what = e.kind === 'overtake' ? 'OVERTAKE' : e.kind === 'closePass' ? 'CLOSE PASS' : 'BUMP';
+          this.hud.toast(`${what}  +${e.amount} NITRO`, 'good');
+        }
+        break;
       case 'coin':
         if (e.racer === li) {
           a.coin();
@@ -397,7 +404,7 @@ export class RaceScreen {
     const str = this.frameStrength[rc.focus]!;
     if (!rc.paused) {
       const sliding = !fr.car.airborne && (fr.car.drifting || Math.abs(fr.car.slip) > 0.15) && fr.car.v > 12 ? 1 : 0;
-      a.loops(sliding, fr.car.nitroActive, fr.car.v);
+      a.loops(sliding, fr.car.nitroActive, fr.car.v, fr.car.draft * fr.car.towPower);
       if (fr.car.nitroActive && !this.wasNitro) a.nitroStart();
       // Brake squeal on a hard stop at speed, once per press.
       const braking = fr.input.brake > 0.5 && fr.car.v > 18 && !fr.car.airborne;
@@ -410,6 +417,7 @@ export class RaceScreen {
       if (ev & (CarEvent.LAND_GOOD | CarEvent.LAND_BAD)) a.thud(str);
       if (ev & CarEvent.BOOST_PAD) a.boost();
       if (ev & CarEvent.DRIFT_BOOST) a.driftBoost();
+      if (ev & CarEvent.SLINGSHOT) a.slingshot();
       if (ev & CarEvent.FELL) a.fall();
       if (local && rc.focus === s.localIndex && !local.finished) {
         if (ev & CarEvent.TRICK_DONE) {

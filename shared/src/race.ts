@@ -1,13 +1,32 @@
 import { BotDriver } from './bot.js';
 import { CarEvent, createCarState, copyCarState, placeCar, type CarState } from './car.js';
 import { carStats, copyStats, type CarId, type CarStats } from './cars.js';
-import { CAR_HALF_WIDTH, CAR_LENGTH, COIN_NITRO, COUNTDOWN_TIME, LAUNCH_WINDOW, SIM_DT } from './constants.js';
+import {
+  BUMP_NITRO,
+  BUMP_NITRO_MIN_DV,
+  CAR_HALF_WIDTH,
+  CAR_LENGTH,
+  CLOSE_PASS_NITRO,
+  COIN_NITRO,
+  COUNTDOWN_TIME,
+  DRAFT_LATERAL,
+  DRAFT_MIN_SPEED,
+  DRAFT_RANGE,
+  LAUNCH_WINDOW,
+  MAX_NITRO,
+  NEAR_MISS_GAP,
+  OVERTAKE_NITRO,
+  PASS_COOLDOWN,
+  SIM_DT,
+} from './constants.js';
 import { copyInput, createInput, quantizeInput, type Input } from './input.js';
 import { clamp, loopDelta, wrapS } from './math.js';
 import { RacerProgress, driveTick, DriveResult } from './progress.js';
 import { Rng } from './rng.js';
 import { getTrackDef } from './tracks/index.js';
 import { buildTrack, type TimeOfDay, type Track } from './track/track.js';
+
+export type NitroBonusKind = 'overtake' | 'closePass' | 'bump';
 
 export type RaceMode = 'campaign' | 'quick' | 'timetrial' | 'attract' | 'multiplayer';
 export type RacePhase = 'countdown' | 'racing' | 'finished';
@@ -86,6 +105,8 @@ export type RaceEvent =
   | { type: 'reset'; racer: number }
   /** Multiplayer: a player left mid-race. */
   | { type: 'left'; racer: number }
+  /** Nitro for attacking: passing `other`, passing it very close, or bumping into it from behind. */
+  | { type: 'nitroBonus'; racer: number; other: number; kind: NitroBonusKind; /** Tank units added. */ amount: number }
   | { type: 'raceOver' };
 
 /** The race state machine: countdown, racing, finished; validation and ranking. */
@@ -213,9 +234,11 @@ export class LocalRaceSession implements RaceSession {
     }
     this.raceTime += dt;
     this.applyRubberBand();
+    this.updateDrafts();
     for (const r of this.racers) this.tickRacer(r, dt);
     if (this.config.mode === 'multiplayer') this.softNudge();
     else this.collide();
+    this.checkPasses();
     this.rank();
     if (this.finishGrace >= 0 && this.autoClose) {
       this.finishGrace += dt;
@@ -226,6 +249,93 @@ export class LocalRaceSession implements RaceSession {
       } else {
         const allDone = this.racers.every((r) => r.finished);
         if (allDone || this.finishGrace > 6) this.finishRace();
+      }
+    }
+  }
+
+  /** A car this client simulates (not a remote player's), still racing. */
+  private simulates(r: Racer): boolean {
+    return r.config.kind !== 'remote' && !r.finished;
+  }
+
+  /** Another car that still counts on track: not retired, gone, falling or blinking back in. */
+  private present(r: Racer): boolean {
+    const c = r.car;
+    return !r.left && !(r.finished && (r.config.kind === 'bot' || r.config.netBot)) && !c.falling && c.blink <= 0;
+  }
+
+  /**
+   * Slipstream: each car this client simulates looks for a car ahead within DRAFT_RANGE and roughly in its lane;
+   * the closer and the more centred, the stronger. Remote cars are seen where this client shows them, so it works
+   * online without extra messages. stepCar turns the target into speed, nitro and the slingshot.
+   */
+  private updateDrafts(): void {
+    const L = this.track.length;
+    for (const a of this.racers) {
+      if (a.config.kind === 'remote') continue;
+      const ca = a.car;
+      ca.draftTarget = 0;
+      if (a.finished || ca.falling || ca.airborne || ca.v < DRAFT_MIN_SPEED) continue;
+      for (const b of this.racers) {
+        if (b === a || !this.present(b)) continue;
+        const cb = b.car;
+        if (cb.v < DRAFT_MIN_SPEED || cb.airborne || Math.abs(ca.y - cb.y) > 1.4) continue;
+        const gap = loopDelta(ca.s, cb.s, L);
+        if (gap < CAR_LENGTH || gap > DRAFT_RANGE) continue;
+        const off = Math.abs(cb.d - ca.d) / DRAFT_LATERAL;
+        if (off >= 1) continue;
+        const near = 1 - (gap - CAR_LENGTH) / (DRAFT_RANGE - CAR_LENGTH);
+        const strength = (0.45 + 0.55 * near) * (1 - off * off);
+        if (strength > ca.draftTarget) {
+          ca.draftTarget = strength;
+          ca.draftSpeed = cb.v;
+          ca.draftGap = gap;
+          ca.draftD = cb.d;
+        }
+      }
+    }
+  }
+
+  /** Per ordered pair (a * n + b): which side of b car a was on last tick (-1 behind, 1 ahead, 0 unknown). */
+  private passSide = new Int8Array(0);
+  /** Per ordered pair: race time of a's last pass or bump bonus on b. */
+  private bonusAt = new Float64Array(0);
+
+  /** `seconds` of nitro for this car (tank units depend on the car: see DRAFT_NITRO_PER_S). */
+  private awardNitro(r: Racer, other: Racer, kind: NitroBonusKind, seconds: number): void {
+    const k = r.index * this.racers.length + other.index;
+    if (this.raceTime - this.bonusAt[k]! < PASS_COOLDOWN) return;
+    this.bonusAt[k] = this.raceTime;
+    const amount = Math.round((seconds * MAX_NITRO) / r.stats.nitroSeconds);
+    r.car.nitro = Math.min(MAX_NITRO, r.car.nitro + amount);
+    this.events.push({ type: 'nitroBonus', racer: r.index, other: other.index, kind, amount });
+  }
+
+  /** Overtakes: a car this client simulates moved from behind another car to ahead of it. Closer passes pay more. */
+  private checkPasses(): void {
+    const rs = this.racers;
+    const n = rs.length;
+    if (this.passSide.length !== n * n) {
+      this.passSide = new Int8Array(n * n);
+      this.bonusAt = new Float64Array(n * n).fill(-1e9);
+    }
+    for (const a of rs) {
+      for (const b of rs) {
+        if (b === a) continue;
+        const k = a.index * n + b.index;
+        if (!this.simulates(a) || !this.present(a) || !this.present(b) || b.finished) {
+          this.passSide[k] = 0;
+          continue;
+        }
+        const ahead = a.progress.unwrapped - b.progress.unwrapped;
+        const side = ahead >= 0 ? 1 : -1;
+        const was = this.passSide[k]!;
+        this.passSide[k] = side;
+        // Only a real pass: from just behind to just ahead (not a lap's worth of wrap or a respawn jump).
+        if (was !== -1 || side !== 1 || ahead > 12 || a.car.v < DRAFT_MIN_SPEED) continue;
+        const sideGap = Math.abs(b.car.d - a.car.d) - CAR_HALF_WIDTH * 2;
+        const close = sideGap < NEAR_MISS_GAP && Math.abs(a.car.y - b.car.y) < 1.4;
+        this.awardNitro(a, b, close ? 'closePass' : 'overtake', close ? CLOSE_PASS_NITRO : OVERTAKE_NITRO);
       }
     }
   }
@@ -452,6 +562,7 @@ export class LocalRaceSession implements RaceSession {
             const dv = Math.max(0, ca.v - cb.v);
             ca.v -= dv * (fresh ? 0.6 : 0.2);
             if (fresh) strength = dv;
+            if (fresh && dv > BUMP_NITRO_MIN_DV && this.present(b)) this.awardNitro(a, b, 'bump', BUMP_NITRO);
           }
         } else if (fresh) {
           // Hit from behind: a shove forward and a little twitch.
@@ -510,6 +621,7 @@ export class LocalRaceSession implements RaceSession {
         } else {
           // Rear-end.
           const [rear, front, wr, wf] = ds > 0 ? [ca, cb, wa, wb] : [cb, ca, wb, wa];
+          const [rearR, frontR] = ds > 0 ? [a, b] : [b, a];
           rear.s = wrapS(rear.s - px * wr, L);
           front.s = wrapS(front.s + px * wf, L);
           const dv = rear.v - front.v;
@@ -519,6 +631,8 @@ export class LocalRaceSession implements RaceSession {
             front.yawOffset += (dd >= 0 === (front === cb) ? 1 : -1) * Math.min(0.3, dv * 0.015) * wf;
           }
           strength = Math.max(0, dv);
+          // Attacking pays: the car that ran into the one ahead gets a little nitro.
+          if (dv > BUMP_NITRO_MIN_DV && this.simulates(rearR)) this.awardNitro(rearR, frontR, 'bump', BUMP_NITRO);
         }
         for (const c of [ca, cb]) {
           c.events |= CarEvent.BUMP;

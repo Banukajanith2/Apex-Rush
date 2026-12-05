@@ -318,3 +318,114 @@ describe('campaign and economy', () => {
     expect(payout(o, 7).stars).toBe(0);
   });
 });
+
+describe('slipstream and nitro for attacking', () => {
+  // The player's car and a 'remote' car whose state the test writes, so the leader goes exactly where we want.
+  // The player is held on the centre line (this tests the race rules, not steering).
+  function duel(): { s: LocalRaceSession; me: LocalRaceSession['racers'][number]; other: LocalRaceSession['racers'][number] } {
+    const s = new LocalRaceSession({
+      mode: 'quick', trackId: 'skyline', reversed: false, laps: 3, timeOfDay: 'day', hazardDensity: 0, seed: 1, rubberBand: 0, coins: false,
+      racers: [
+        { id: 'me', name: 'Me', carId: 'rookie', color: 1, kind: 'human' },
+        { id: 'other', name: 'Other', carId: 'rookie', color: 2, kind: 'remote' },
+      ],
+    });
+    while (s.phase === 'countdown') s.tick(SIM_DT);
+    return { s, me: s.racers[0]!, other: s.racers[1]! };
+  }
+  const throttle = createInput();
+  throttle.throttle = 1;
+  function drive(s: LocalRaceSession, me: LocalRaceSession['racers'][number], move: () => void, ticks: number): number {
+    let flags = 0;
+    for (let t = 0; t < ticks; t++) {
+      me.car.d = 0;
+      me.car.yawOffset = 0;
+      move();
+      s.setInput(0, throttle);
+      s.tick(SIM_DT);
+      flags |= me.car.events;
+    }
+    return flags;
+  }
+
+  it('a car in the slipstream goes faster than its top speed and gains nitro; off to the side it does not', () => {
+    const top = carStats('rookie').topSpeed;
+    for (const offset of [0, 2.4]) {
+      const { s, me, other } = duel();
+      me.car.v = top;
+      me.car.nitro = 0;
+      drive(s, me, () => {
+        other.car.s = (me.car.s + 12) % s.track.length;
+        other.car.d = offset;
+        other.car.v = top;
+      }, 180);
+      if (offset === 0) {
+        expect(me.car.draft).toBeGreaterThan(0.8);
+        expect(me.car.v).toBeGreaterThan(top * 1.03);
+        expect(me.car.nitro).toBeGreaterThan(6);
+      } else {
+        expect(me.car.draft).toBe(0);
+        expect(me.car.v).toBeLessThanOrEqual(top + 0.01);
+      }
+    }
+  });
+
+  it('pulling out of the slipstream fires the slingshot', () => {
+    const { s, me, other } = duel();
+    me.car.v = 40;
+    drive(s, me, () => {
+      other.car.s = (me.car.s + 10) % s.track.length;
+      other.car.d = 0;
+      other.car.v = 40;
+    }, 120);
+    // We pull out of its wake gradually, the way a driver does (here the car ahead drifts a lane over in 0.6 s).
+    let d = 0;
+    const flags = drive(s, me, () => {
+      other.car.s = (me.car.s + 10) % s.track.length;
+      other.car.d = d = Math.min(3.5, d + 0.1);
+    }, 40);
+    expect(flags & CarEvent.SLINGSHOT).toBeTruthy();
+    expect(me.car.slingshot).toBeGreaterThan(0);
+    // Once: the fading draft does not fire it again.
+    let fired = 0;
+    for (let t = 0; t < 30; t++) {
+      drive(s, me, () => { other.car.s = (me.car.s + 10) % s.track.length; other.car.d = 3.5; }, 1);
+      if (me.car.events & CarEvent.SLINGSHOT) fired++;
+    }
+    expect(fired).toBe(0);
+  });
+
+  it('passing a car pays nitro once; swapping straight back does not pay again', () => {
+    const { s, me, other } = duel();
+    me.car.v = 40;
+    me.car.nitro = 0;
+    let gap = 15;
+    const ahead = (): void => {
+      other.car.s = (me.car.s + gap) % s.track.length;
+      other.car.d = 3.5; // a lane over: an ordinary overtake
+      other.car.v = 30;
+    };
+    const bonuses = (): string[] =>
+      s.drainEvents().flatMap((e) => (e.type === 'nitroBonus' ? [`${e.kind}:${e.amount}`] : []));
+    drive(s, me, () => { ahead(); gap -= 0.4; }, 60); // 15 m behind -> 9 m ahead
+    expect(bonuses()).toEqual(['overtake:10']);
+    expect(me.car.nitro).toBeGreaterThanOrEqual(10);
+    // It gets back in front and we pass it again within PASS_COOLDOWN: no second bonus.
+    gap = 6;
+    drive(s, me, () => { ahead(); gap -= 0.4; }, 40);
+    expect(bonuses()).toEqual([]);
+  });
+
+  it('a pass with the cars side by side and almost touching is a close pass', () => {
+    const { s, me, other } = duel();
+    me.car.v = 40;
+    let gap = 8;
+    drive(s, me, () => {
+      other.car.s = (me.car.s + gap) % s.track.length;
+      other.car.d = 2.6; // sides 0.5 m apart
+      other.car.v = 30;
+      gap -= 0.4;
+    }, 40);
+    expect(s.drainEvents().filter((e) => e.type === 'nitroBonus').map((e) => (e.type === 'nitroBonus' ? e.kind : ''))).toEqual(['closePass']);
+  });
+});

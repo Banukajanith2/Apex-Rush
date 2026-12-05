@@ -14,6 +14,7 @@ An arcade street racer on elevated highways in the sky, built for the browser wi
 - **Garage** with 6 cars to buy and paint, each with its own stats
 - **Multiplayer** for 3 players, peer to peer in the browser: share a 4-letter room code or an invite link, bots fill empty places
 - Drifting, nitro, jumps, air tricks, wall scrapes, falling off the track and car-to-car collisions
+- Slipstream: tuck in behind a car to tow along and fill your nitro, then pull out for a slingshot. Overtakes, close passes and bumps earn nitro too
 - Music and sound effects
 
 ![Race](docs/screenshots/race.png)

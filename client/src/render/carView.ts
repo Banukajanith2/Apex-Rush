@@ -17,6 +17,9 @@ export function interpCar(a: CarState, b: CarState, alpha: number, L: number, ou
   out.slip = a.slip + (b.slip - a.slip) * alpha;
   out.steerVis = a.steerVis + (b.steerVis - a.steerVis) * alpha;
   out.latAcc = a.latAcc + (b.latAcc - a.latAcc) * alpha;
+  out.draft = a.draft + (b.draft - a.draft) * alpha;
+  out.slingshot = b.slingshot;
+  out.towPower = b.towPower;
   out.trick = b.trick;
   out.trickDir = b.trickDir;
   out.trickT = b.trick === a.trick && b.trickT >= a.trickT ? a.trickT + (b.trickT - a.trickT) * alpha : b.trickT;

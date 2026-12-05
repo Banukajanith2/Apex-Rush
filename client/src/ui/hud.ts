@@ -1,4 +1,4 @@
-import { createSample, sampleTrack, SPEEDO_SCALE, type Racer, type RaceSession, type Track } from '@apex/shared';
+import { createSample, sampleTrack, SLINGSHOT_TIME, SPEEDO_SCALE, type Racer, type RaceSession, type Track } from '@apex/shared';
 import { fmtTime, h, hexColor, ordinal, svgEl } from './dom';
 import { ICONS } from './icons';
 
@@ -23,6 +23,10 @@ export class Hud {
   private readonly speed: HTMLElement;
   private readonly nitroCells: HTMLElement[] = [];
   private readonly gauge: HTMLElement;
+  /** Slipstream chip above the speedometer: fills with the draft, reads SLINGSHOT while that lasts. */
+  private readonly draftChip: HTMLElement;
+  private readonly draftFill: HTMLElement;
+  private readonly draftLabel: HTMLElement;
   private readonly lapNow: HTMLElement;
   private readonly bestEl: HTMLElement;
   private lastCells = -1;
@@ -111,7 +115,11 @@ export class Hud {
     // Draw the player on top.
     [...this.dots].sort((a, b) => (a.classList.contains('map-me') ? 1 : 0) - (b.classList.contains('map-me') ? 1 : 0)).forEach((d) => map.append(d));
 
+    this.draftFill = h('i');
+    this.draftLabel = h('span', null, 'Slipstream');
+    this.draftChip = h('div', { class: 'hud-draft' }, this.draftLabel, h('b', null, this.draftFill));
     this.gauge = h('div', { class: 'hud-gauge' },
+      this.draftChip,
       h('div', { class: 'gauge-main' }, cells, h('div', { class: 'hud-speed' }, this.speed, h('span', { class: 'hud-unit' }, 'KM/H'))),
       h('div', { class: 'gauge-sub' }, h('span', { class: 'label' }, 'Best lap'), this.bestEl),
     );
@@ -207,6 +215,14 @@ export class Hud {
       this.lastCells = on;
     }
     this.gauge.classList.toggle('active', viewR.car.nitroActive);
+    const c = viewR.car;
+    const sling = c.slingshot > 0;
+    const tow = sling ? c.slingshot / SLINGSHOT_TIME : c.draft;
+    this.draftChip.classList.toggle('on', c.draft > 0.12 || sling);
+    this.draftChip.classList.toggle('sling', sling);
+    this.draftFill.style.transform = `scaleX(${Math.min(1, tow).toFixed(3)})`;
+    const label = sling ? 'Slingshot' : 'Slipstream';
+    if (this.draftLabel.textContent !== label) this.draftLabel.textContent = label;
     this.gauge.classList.toggle('full', n >= 99);
     if (local) this.coins.textContent = String(local.coins);
     if (this.showFps) {

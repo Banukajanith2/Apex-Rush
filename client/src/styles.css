@@ -172,6 +172,15 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .gauge-sub { display: flex; align-items: center; gap: 10px; padding: 3px 26px 3px 22px; min-width: 250px; justify-content: flex-end;
   background: linear-gradient(90deg, rgba(20, 30, 37, 0.7), rgba(30, 44, 53, 0.9)); clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 100%); font: 700 italic 18px var(--font-display); font-variant-numeric: tabular-nums; }
 .gauge-sub .label { font-style: normal; font-size: 11px; }
+/* Slipstream chip, above the speedometer: fades in while drafting, turns amber for the slingshot. */
+.hud-draft { display: flex; align-items: center; gap: 10px; margin-right: 26px; padding: 3px 12px 3px 14px; font: 700 13px var(--font-display);
+  letter-spacing: 0.18em; text-transform: uppercase; color: var(--ice); background: rgba(14, 22, 28, 0.78);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); opacity: 0; transform: translateY(6px);
+  transition: opacity 0.25s, transform 0.25s, color 0.2s; }
+.hud-draft.on { opacity: 1; transform: none; }
+.hud-draft b { position: relative; width: 70px; height: 4px; background: rgba(143, 230, 255, 0.18); overflow: hidden; }
+.hud-draft i { position: absolute; inset: 0; background: currentColor; transform-origin: 0 50%; transform: scaleX(0); box-shadow: 0 0 6px currentColor; }
+.hud-draft.sling { color: var(--accent); }
 
 /* Centre messages. */
 .hud-center { position: absolute; left: 0; right: 0; top: 30%; display: flex; justify-content: center; }

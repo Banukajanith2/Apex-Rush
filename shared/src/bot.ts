@@ -19,6 +19,9 @@ export class BotDriver {
   private nitroHold = false;
   private trickArmed = false;
   private driftHold = 0;
+  /** Overtaking: seconds left on the passing line, and that line's lateral offset. */
+  private passTime = 0;
+  private passD = 0;
 
   constructor(
     public skill: number,
@@ -61,6 +64,16 @@ export class BotDriver {
       this.wobbleTime = this.rng.range(1.2, 3.2);
     }
     target += this.wobble;
+
+    // Slipstream: tuck in behind the car ahead, then pull out beside it to pass instead of running into it.
+    // Skilled bots pull out earlier (cleaner, with more of the slingshot); weak ones leave it late.
+    if (this.passTime > 0) this.passTime -= dt;
+    if (car.draftTarget > 0 && this.passTime <= 0 && car.draftGap < 5 + 7 * skill) {
+      const side = car.draftD > 0 || (car.draftD === 0 && this.laneBias < 0) ? -1 : 1; // the side with more road
+      this.passD = car.draftD + side * 3.2;
+      this.passTime = 2.2;
+    }
+    if (this.passTime > 0) target = this.passD;
 
     // Hazard avoidance.
     const hz = track.hazards;

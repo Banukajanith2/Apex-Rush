@@ -18,6 +18,8 @@ export const CarEvent = {
   LOOP_ASSIST: 512,
   TRICK_START: 1024,
   BUMP: 2048,
+  /** Pulled out of a slipstream: the slingshot started. */
+  SLINGSHOT: 4096,
 } as const;
 
 export const TrickKind = { NONE: 0, SPIN: 1, ROLL: 2 } as const;
@@ -66,6 +68,20 @@ export interface CarState {
   steerVis: number;
   /** Lateral acceleration felt this step, for camera roll and body lean. */
   latAcc: number;
+  /** Slipstream wanted this step, 0-1 (set by the race session from the cars ahead). */
+  draftTarget: number;
+  /** The car being drafted: its speed (towing target, m/s), the gap to it (m) and its lateral offset. */
+  draftSpeed: number;
+  draftGap: number;
+  draftD: number;
+  /** Slipstream felt, 0-1: builds towards draftTarget over DRAFT_BUILD seconds. */
+  draft: number;
+  /** Strongest draft of the current tow (a gradual pull-out lowers `draft` before the car is out). */
+  draftPeak: number;
+  /** Seconds of slingshot left after pulling out of a slipstream. */
+  slingshot: number;
+  /** Strength of the current draft and slingshot, 0-1: smaller for a car faster than the one it follows. */
+  towPower: number;
   /** Events raised during the last step (CarEvent bits). */
   events: number;
   /** Magnitude for the strongest event (impact speed, air time...). */
@@ -79,7 +95,7 @@ export function createCarState(): CarState {
     airborne: false, airTime: 0, falling: false, fallTime: 0,
     boostTime: 0, slowTime: 0, hazardCooldown: 0,
     trick: 0, trickDir: 1, trickT: 0, pendingTricks: 0, tricksLanded: 0, trickHeld: false, resetHeld: false,
-    lastPad: -1, slip: 0, fallS: 0, blink: 0, steerVis: 0, latAcc: 0, events: 0, eventStrength: 0,
+    lastPad: -1, slip: 0, fallS: 0, blink: 0, steerVis: 0, latAcc: 0, draftTarget: 0, draftSpeed: 0, draftGap: 0, draftD: 0, draft: 0, draftPeak: 0, slingshot: 0, towPower: 1, events: 0, eventStrength: 0,
   };
 }
 
@@ -149,9 +165,33 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
   if (c.blink > 0) c.blink = Math.max(0, c.blink - dt);
   c.steerVis += (input.steer - c.steerVis) * Math.min(1, 10 * dt);
 
+  // ---- Slipstream ------------------------------------------------------------
+  // The race session sets draftTarget from the car ahead. The draft builds over DRAFT_BUILD and drops quickly;
+  // dropping out of a strong draft (pulling out to pass, or the car ahead getting away) starts the slingshot.
+  const draftTarget = c.falling || c.airborne ? 0 : c.draftTarget;
+  // Kept through the slingshot: it is as strong as the draft that started it.
+  if (draftTarget > 0) c.towPower = clamp(1 - (stats.topSpeed - c.draftSpeed) / K.DRAFT_FASTER_SPAN, K.DRAFT_FASTER_MIN, 1);
+  if (draftTarget >= c.draft) c.draft = Math.min(draftTarget, c.draft + dt / K.DRAFT_BUILD);
+  else c.draft = Math.max(draftTarget, c.draft - dt / 0.2);
+  if (draftTarget >= 0.05) c.draftPeak = Math.max(c.draftPeak, c.draft);
+  else {
+    // Out of the wake: a tow that got past half strength ends in a slingshot.
+    if (c.draftPeak > 0.5 && !c.falling) {
+      c.slingshot = K.SLINGSHOT_TIME;
+      c.events |= CarEvent.SLINGSHOT;
+    }
+    c.draftPeak = 0;
+  }
+  if (c.slingshot > 0) c.slingshot = c.falling ? 0 : Math.max(0, c.slingshot - dt);
+  // Extra top speed, m/s: the draft or the fading slingshot, whichever is bigger.
+  const tow = Math.max(c.draft * K.DRAFT_SPEED, (c.slingshot / K.SLINGSHOT_TIME) * K.SLINGSHOT_SPEED) * c.towPower;
+  if (c.draft > 0) c.nitro += ((K.DRAFT_NITRO_PER_S * K.MAX_NITRO) / stats.nitroSeconds) * c.draft * c.towPower * dt;
+
   // ---- Longitudinal ------------------------------------------------------
-  let top = stats.topSpeed;
-  let acc = stats.accel;
+  // Towing: in the draft of a faster car, our base becomes its speed (up to DRAFT_TOW_MAX over our own top).
+  const towBase = c.draft > 0 ? Math.max(0, Math.min(c.draftSpeed, stats.topSpeed * (1 + K.DRAFT_TOW_MAX)) - stats.topSpeed) * c.draft : 0;
+  let top = stats.topSpeed + towBase + tow;
+  let acc = stats.accel + (tow / K.DRAFT_SPEED) * K.DRAFT_ACCEL;
   if (c.slowTime > 0) top *= 0.72;
   if (c.boostTime > 0) {
     top += K.BOOST_SPEED;

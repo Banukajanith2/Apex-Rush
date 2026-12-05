@@ -28,6 +28,24 @@ The original spec said there would be none. Players asked for them: side swipes 
 weighted by mass. In **multiplayer** this is replaced by a soft sideways nudge that each client applies to its own car only (see
 below), because a hard hit between two players' cars can't be resolved the same way on both screens at network latency.
 
+### Slipstream and nitro for attacking
+With identical cars and identical pickups, the car behind had no way to gain on a straight, so a gap stayed a gap.
+Now a car within 26 m behind another, roughly in its lane, builds up a draft over a second: +3.2 m/s top speed and
+some nitro. In the wake of a faster car it is towed up to that car's speed, at most 15% over its own top speed.
+Pulling out after a strong tow fires a slingshot (+4.5 m/s, fading over 1.5 s). Overtakes, close passes and bumps
+into the car ahead pay nitro, once per pair of cars per 4 s.
+- **Fixed m/s, not percentages.** A percentage of top speed gave faster cars more from every draft.
+- **Nitro in seconds, not tank units.** The Bruiser burns its tank 40% slower, so the same units were worth more to it.
+- **Less tow for a car already faster than the one it follows** (down to 25% at 3 m/s faster). Skill gains time in
+  corners and speed gains it on straights, so the car closing in on a straight is usually the faster one.
+  Without this rule, the slipstream mostly helped faster cars.
+- **Bots use the same rule** and pull out to pass instead of running into the car ahead.
+
+Measured with bots: lead changes between equal cars went from 2.4 to 3.8 per race. In a duel between a skilled
+Rookie and an equally quick average Bruiser, the Rookie won 20 of 72 races with the slipstream and 24 of 72
+without, which is within the noise. The slipstream makes close racing closer, but it does not make a slower car
+beat a faster one. That needs balanced car stats.
+
 ## Rendering
 
 ### Procedural cars instead of glTF models
