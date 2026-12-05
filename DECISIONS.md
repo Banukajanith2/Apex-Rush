@@ -1,0 +1,77 @@
+# Design decisions
+
+Why Apex Rush is built the way it is. Each entry: what was chosen, what it replaced, and why.
+
+## Simulation
+
+### Spline-rail car model instead of raycast-vehicle physics
+A car is a point on the track spline: distance `s`, lateral offset `d`, height `y` and a heading relative to the road
+(`yawOffset`). `stepCar` in `shared/src/car.ts` is a pure function of (state, input, track, dt) at a fixed 60 Hz.
+
+- **Robust:** a car cannot tunnel through a barrier, flip on a kerb or get stuck in geometry. Loops, jumps and gaps are track
+  features with known entry and exit, not collision puzzles.
+- **Easy to network:** the state is a handful of numbers. A remote car is `{ s, d, v, y, yawOffset, flags }`, small enough to send
+  at 20 Hz, and two clients simulating the same inputs get the same result (no physics engine, seeded RNG only).
+- **Cost:** no emergent physics (a car can't tumble). Falling off the track is a scripted fall with a respawn.
+
+### Free heading instead of a car that follows the road
+The first version pulled the car along the road, which players read as "the car steers itself". Steering now sets a yaw rate,
+the road's curvature turns the heading relative to the road, and a car with no input goes straight and runs wide. Bots steer the
+same way (road-rate feed-forward plus a heading controller).
+
+### Respawn at the fall point
+Falling off respawns the car where it fell, standing still (moved back if that spot is a gap, loop or kicker). R still goes back to
+the last checkpoint. Sending a player back to the checkpoint on every fall felt too harsh.
+
+### Car-to-car collisions in singleplayer
+The original spec said there would be none. Players asked for them: side swipes push cars apart and kick headings, rear-end hits trade speed
+weighted by mass. In **multiplayer** this is replaced by a soft sideways nudge that each client applies to its own car only (see
+below), because a hard hit between two players' cars can't be resolved the same way on both screens at network latency.
+
+## Rendering
+
+### Procedural cars instead of glTF models
+Cars are lofted from cross-sections in code (`client/src/render/carFactory.ts`), with liveries drawn on a canvas. No model files to
+license or download, about 10 draw calls per car, and each car's look is tunable in code.
+
+### Auto graphics quality
+Measured in December 2026: an RTX 3050 laptop GPU holds 144 fps on High, but the same laptop's Intel UHD runs High at ~26 fps
+(4x MSAA on the half-float buffer is most of the cost) and Low at 60. "Auto" (the default) times the menu scene and steps down
+until it fits 60 fps. A page cannot choose the GPU: Chrome and Edge on Windows ignore `powerPreference`, so Settings shows the
+GPU in use and how to switch the browser to the dedicated GPU in Windows.
+
+## Audio
+
+### Loudness gains applied at playback, files untouched
+The supplied music and effects varied by about 30 LU. Rather than re-encoding (no ffmpeg in the toolchain, and re-encoding loses
+quality), `client/e2e/loudness.mjs` measures each file's integrated loudness in Chromium and writes per-file gains to
+`client/src/audio/gains.json`, which the audio engine applies.
+
+## Hosting
+
+### GitHub Pages from a `gh-pages` branch
+`npm run deploy` builds with `vite build --mode pages` (base path `/Apex-Rush/`) and publishes `client/dist` to the `gh-pages`
+branch. Free static hosting, no CI setup. The base path is chosen by Vite mode, not an environment variable, because Git Bash on
+Windows rewrites `/Apex-Rush/` into a Windows path.
+
+## Multiplayer (Phase 2)
+
+### Host browser as authority, no game server
+The player who creates a room runs the authoritative `LocalRaceSession` (countdown, checkpoints, laps, ranking). Guests run a
+`NetworkRaceSession` with the same `RaceSession` interface. Each player simulates their own car and sends its state; the host
+checks it and relays it. Hosting stays free: the whole game is static files.
+
+### No Quick Match
+A public matchmaker that pairs strangers needs a server to hold the queue. Players join by a 4-letter room code or an invite link
+instead.
+
+### Cheating is accepted
+The host decides results and every player reports their own car, so a modified client can cheat. This is a game for friends, and
+preventing it would need a trusted server.
+
+### Soft contact only in multiplayer
+See "Car-to-car collisions" above.
+
+### Multiplayer pays like a quick race
+Coins stay personal (each player's own save), so they need no syncing. A multiplayer finish pays the same as a quick race on that
+track for the same place.
