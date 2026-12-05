@@ -123,7 +123,7 @@ export class RaceController {
     this.world.update(this.time, this.camera.position, this.local ? { coins: this.local.coinTaken, bottles: this.local.bottleTaken, boxes: this.local.boxTaken } : null);
     // Motion blur: grows with speed, more on nitro and in a slipstream; plus a sideways smear while the camera turns.
     const tow = Math.max(fr.car.draft, fr.car.slingshot / SLINGSHOT_TIME) * fr.car.towPower;
-    const blurTarget = this.chase.orbit ? 0 : THREE.MathUtils.smoothstep(fv.state.v, 24, 66) * 0.95 + (fr.car.nitroActive ? 0.6 : 0) + tow * 0.3;
+    const blurTarget = this.chase.orbit ? 0 : THREE.MathUtils.smoothstep(fv.state.v, 28, 66) * 0.72 + (fr.car.nitroActive ? 0.83 : 0) + tow * 0.3;
     this.renderer.speedBlur += (blurTarget - this.renderer.speedBlur) * Math.min(1, dt * 4);
     this.camera.getWorldDirection(_fwd);
     const yaw = Math.atan2(_fwd.x, _fwd.z);

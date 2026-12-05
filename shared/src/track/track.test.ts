@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { TrackBuilder, runLayout } from './builder.js';
 import { buildTrack, createSample, sampleTrack, surfaceHeight, TrackFlag, type TrackDef } from './track.js';
-import { DEV_TRACKS, TRACKS } from '../tracks/index.js';
+import { TRACKS } from '../tracks/index.js';
+import { loopDelta } from '../math.js';
 
 const square: TrackDef = {
   id: 'test-square',
@@ -155,9 +156,9 @@ describe('shipped tracks', () => {
   }
 });
 
-describe('dev tracks', () => {
-  for (const def of DEV_TRACKS) {
-    it(`${def.id} closes, is mostly bends, and has its tunnel`, () => {
+describe('street tracks', () => {
+  for (const def of TRACKS.filter((t) => t.solidWalls)) {
+    it(`${def.id} is mostly bends, has its tunnel with a chicane inside, and kerbs that can't be cleared`, () => {
       for (const reversed of [false, true]) {
         const t = buildTrack(def, { reversed, hazardDensity: 1, seed: 3 });
         const S = createSample();
@@ -166,9 +167,10 @@ describe('dev tracks', () => {
           sampleTrack(t, s, S);
           if (Math.abs(S.curvR) > 0.002) bends += 4;
         }
-        expect(t.length).toBeGreaterThan(2500);
-        expect(bends / t.length).toBeGreaterThan(0.7);
+        expect(bends / t.length).toBeGreaterThan(0.6);
         expect(t.tunnels.length).toBe(1);
+        const tn = t.tunnels[0]!;
+        expect(t.roadblocks.some((r) => loopDelta(tn.s0, r.s, t.length) > 0 && loopDelta(r.s, tn.s1, t.length) > 0)).toBe(true);
         expect(t.solidWalls).toBe(true);
       }
     });

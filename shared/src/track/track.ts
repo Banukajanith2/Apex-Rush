@@ -23,8 +23,6 @@ export interface TrackDef {
   layout: Layout;
   /** Buildings line the road: the barriers can't be cleared, a steep fast hit scrapes like any other. */
   solidWalls?: boolean;
-  /** Not in the menus yet: only the F3 dev suite lists it. */
-  devOnly?: boolean;
 }
 
 export interface Jump {
@@ -351,6 +349,7 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
   const boosts: BoostPad[] = [];
   const coins: Coin[] = [];
   const hazardSpots: Hazard[] = [];
+  const chicanes: number[] = [];
   const tutorial: { s: number; key: string }[] = [];
   const side = reversed ? -1 : 1;
   const range = (d0: number, d1: number): Range => {
@@ -389,6 +388,10 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
       }
       case 'hazard':
         hazardSpots.push({ s: distToS(fd(f.dist)), d: f.d * side });
+        break;
+      case 'chicane':
+        // The first row in driving order: reversed, that is the author's second row.
+        chicanes.push(distToS(fd(reversed ? f.dist + ROADBLOCK.stagger : f.dist)));
         break;
       case 'tutorial':
         if (!reversed) tutorial.push({ s: distToS(fd(f.dist)), key: f.key });
@@ -473,7 +476,7 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
     tutorial,
   };
   // 6) Side routes and pickups, placed on the finished frames in driving order (reversed layouts get their own).
-  placeSideRoutes(track, hazardSpots, density > 0);
+  placeSideRoutes(track, hazardSpots, density > 0, chicanes);
   for (let i = 0; i < count; i++) {
     for (const j of jumps) {
       if (j.d0 === undefined) continue;
@@ -522,7 +525,7 @@ function arcTime(height: number, length: number): number {
  * - rows of mystery boxes at three points per lap (used only when catch-up items are on);
  * - with hazards on: two roadblock chicanes per lap (one side closed, then the other ROADBLOCK.stagger metres on).
  */
-function placeSideRoutes(track: Track, hazards: Hazard[], roadblocks: boolean): void {
+function placeSideRoutes(track: Track, hazards: Hazard[], roadblocks: boolean, chicanes: number[] = []): void {
   const L = track.length;
   const S = createSample();
   const bottles = track.bottles;
@@ -570,6 +573,16 @@ function placeSideRoutes(track: Track, hazards: Hazard[], roadblocks: boolean): 
   // Roadblock chicanes: from 38% and 72% of the lap, the next straight with room to weave through.
   if (roadblocks) {
     let first = 1;
+    // Authored chicanes first (they may sit in a tunnel or a bend the generator would skip).
+    for (const s of chicanes) {
+      for (const [k, side] of [[0, first], [1, -first]] as const) {
+        const at = wrapS(s + k * ROADBLOCK.stagger, L);
+        const w = sampleTrack(track, at, S).width / 2;
+        track.roadblocks.push(side > 0 ? { s: at, d0: ROADBLOCK.gap / 2, d1: w } : { s: at, d0: -w, d1: -ROADBLOCK.gap / 2 });
+      }
+      used.push({ s0: s - 60, s1: s + ROADBLOCK.stagger + 40 });
+      first = -first;
+    }
     for (const f of [0.3, 0.68]) {
       for (let s = f * L; s < f * L + 900; s += 5) {
         if (blocked(s - 60, s + ROADBLOCK.stagger + 40, 0.005, 40)) continue;

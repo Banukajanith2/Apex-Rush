@@ -28,7 +28,8 @@ export type AuthorFeature =
   | { type: 'coins'; d0: number; d1: number; lat0: number; lat1: number; spacing: number }
   | { type: 'hazard'; dist: number; d: number }
   | { type: 'tutorial'; dist: number; key: string }
-  | { type: 'tunnel'; d0: number; d1: number };
+  | { type: 'tunnel'; d0: number; d1: number }
+  | { type: 'chicane'; dist: number };
 
 export interface CurveOpts {
   /** Bank magnitude in degrees (applied into the turn). */
@@ -184,6 +185,12 @@ export class TrackBuilder {
     const d0 = this.dist;
     this.straight(len, PointFlag.GAP);
     this.features.push({ type: 'gap', d0, d1: this.dist });
+    return this;
+  }
+
+  /** A concrete roadblock chicane starting `ahead` m on (two staggered rows; only placed when hazards are on). */
+  chicane(ahead = 0): this {
+    this.features.push({ type: 'chicane', dist: this.dist + ahead });
     return this;
   }
 

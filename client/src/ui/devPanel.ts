@@ -1,4 +1,4 @@
-import { ALL_TRACKS, CARS, PAINTS, type CarId, type Difficulty, type TimeOfDay } from '@apex/shared';
+import { CARS, TRACKS, PAINTS, type CarId, type Difficulty, type TimeOfDay } from '@apex/shared';
 import type * as THREE from 'three';
 import type { AudioEngine, SampleName } from '../audio/audio';
 import type { RaceScreen } from '../game/raceScreen';
@@ -79,7 +79,7 @@ export class DevPanel {
       h('div', { class: 'dev-head' }, h('b', null, 'DEV TEST SUITE'), h('span', null, 'F3 to close')),
       h('div', { class: 'dev-sec' },
         h('h4', null, 'Test race'),
-        select('Track', ALL_TRACKS.map((t) => [t.id, t.name]), o.trackId, (v) => (o.trackId = v)),
+        select('Track', TRACKS.map((t) => [t.id, t.name]), o.trackId, (v) => (o.trackId = v)),
         select('Time of day', [['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']], o.timeOfDay, (v) => (o.timeOfDay = v as TimeOfDay)),
         select('Car', CARS.map((c) => [c.id, c.name]), o.carId, (v) => (o.carId = v as CarId)),
         select('Paint', PAINTS.map((p) => [String(p.hex), p.name]), String(o.color), (v) => (o.color = Number(v))),
