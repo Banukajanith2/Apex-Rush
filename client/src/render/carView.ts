@@ -14,6 +14,7 @@ export function interpCar(a: CarState, b: CarState, alpha: number, L: number, ou
   out.v = a.v + (b.v - a.v) * alpha;
   out.vy = a.vy + (b.vy - a.vy) * alpha;
   out.yawOffset = a.yawOffset + (b.yawOffset - a.yawOffset) * alpha;
+  out.slip = a.slip + (b.slip - a.slip) * alpha;
   out.steerVis = a.steerVis + (b.steerVis - a.steerVis) * alpha;
   out.latAcc = a.latAcc + (b.latAcc - a.latAcc) * alpha;
   out.trick = b.trick;
@@ -66,7 +67,7 @@ export class CarView {
     _m.makeBasis(_r, _u, _b);
     _q.setFromRotationMatrix(_m);
     // Heading relative to the rail.
-    _qa.setFromAxisAngle(AY, -st.yawOffset);
+    _qa.setFromAxisAngle(AY, -(st.yawOffset + st.slip));
     _q.multiply(_qa);
     // Nose follows the flight path in the air.
     const targetPitch = st.airborne && !st.falling ? Math.atan2(st.vy, Math.max(st.v, 8)) * 0.55 : 0;

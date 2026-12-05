@@ -16,7 +16,7 @@ export const SKYLINE: TrackDef = {
     b.coins(20, 110, 4);
     b.curve(55, 170, { bank: 6 });
     b.hazard(40, -4).hazard(80, 4);
-    b.coins(30, 80, -5, 5, 8);
+    b.coins(30, 80, -5, 5, 15);
     b.straight(140);
     b.curve(-35, 150, { bank: 4 });
     b.tutorial('jump', 5);
@@ -32,7 +32,7 @@ export const SKYLINE: TrackDef = {
     b.climb(200, 24);
     b.curve(75, 180, { bank: 6 });
     b.hazard(30, 0).hazard(70, -5).hazard(110, 5);
-    b.coins(20, 120, -6, 6, 8);
+    b.coins(20, 120, -6, 6, 15);
     b.straight(140);
     b.curve(-45, 130, { bank: 6 });
     b.straight(80);
@@ -46,7 +46,7 @@ export const SKYLINE: TrackDef = {
     b.coins(20, 140, 0);
     b.curve(60, 210, { bank: 5 });
     b.flex();
-    b.coins(20, 120, -4, 4, 8);
+    b.coins(20, 120, -4, 4, 15);
     b.curve(95, 170, { bank: 7 });
     b.straight(110);
   },
@@ -64,7 +64,7 @@ export const NEON: TrackDef = {
     b.straight(170);
     b.curve(120, 105, { bank: 20 });
     b.hazard(30, 4).hazard(60, -4);
-    b.coins(20, 100, -5, 5, 8);
+    b.coins(20, 100, -5, 5, 15);
     b.straight(130);
     b.curve(-40, 140, { bank: 10 });
     b.straight(210);
@@ -77,7 +77,7 @@ export const NEON: TrackDef = {
     b.flex();
     b.curve(180, 100, { bank: 22 });
     b.hazard(40, 5).hazard(80, -5).hazard(120, 0);
-    b.coins(30, 150, -5, 5, 8);
+    b.coins(30, 150, -5, 5, 15);
     b.straight(150);
     b.ramp(50, 3.4);
     b.straight(130);
@@ -89,7 +89,7 @@ export const NEON: TrackDef = {
     b.curve(90, 120, { bank: 18 });
     b.flex();
     b.hazard(30, -5).hazard(70, 5);
-    b.coins(20, 100, 4, -4, 8);
+    b.coins(20, 100, 4, -4, 15);
     b.curve(90, 130, { bank: 18 });
     b.straight(120);
   },
@@ -116,7 +116,7 @@ export const SUNSET: TrackDef = {
     b.curve(-40, 120, { bank: 8 });
     b.setWidth(13).open(true);
     b.hazard(50, -3).hazard(110, 3).hazard(170, -2);
-    b.coins(30, 170, 3, -3, 9);
+    b.coins(30, 170, 3, -3, 15);
     b.straight(230);
     b.open(false).setWidth(18);
     b.climb(190, -42);
@@ -134,7 +134,7 @@ export const SUNSET: TrackDef = {
     b.climb(160, -34);
     b.curve(-40, 150, { bank: 6 });
     b.hazard(30, 5).hazard(60, -5);
-    b.coins(20, 110, -5, 5, 8);
+    b.coins(20, 110, -5, 5, 15);
     b.straight(120);
     b.curve(110, 150, { bank: 8 });
     b.flex();

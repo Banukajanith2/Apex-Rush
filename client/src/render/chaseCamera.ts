@@ -9,18 +9,38 @@ const _look = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
 const _side = new THREE.Vector3();
 
-/** Spring-damped chase camera: speed FOV, bend roll, landing shake, cinematic side angle on big air. */
+interface Rig {
+  dist: number;
+  height: number;
+  lookAhead: number;
+  lookUp: number;
+}
+
+const RIGS: Record<CameraMode, Rig> = {
+  chase: { dist: 7.4, height: 2.9, lookAhead: 6, lookUp: 0.7 },
+  far: { dist: 10.5, height: 4.2, lookAhead: 8, lookUp: 0.8 },
+  hood: { dist: -0.5, height: 1.3, lookAhead: 30, lookUp: 1.1 },
+};
+
+/**
+ * Chase camera. The follow distance is fixed (only the viewing direction is smoothed), so the car
+ * stays the same size on screen at any speed, including nitro. Speed reads through a modest FOV
+ * change, slight roll in bends, landing shake and a side angle on big air.
+ */
 export class ChaseCamera {
   mode: CameraMode = 'chase';
-  private readonly pos = new THREE.Vector3();
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly fwd = new THREE.Vector3(0, 0, -1);
-  private fov = 64;
+  private fov = 62;
   private roll = 0;
   private shake = 0;
   private cine = 0;
+  private lift = 0;
   private initialized = false;
-  baseFov = 64;
+  baseFov = 62;
+  /** Finish / menu cinematic: orbit around the car. */
+  orbit = false;
+  private orbitAngle = 0;
 
   constructor(readonly camera: THREE.PerspectiveCamera) {}
 
@@ -35,64 +55,62 @@ export class ChaseCamera {
   update(view: CarView, dt: number, speed: number, nitro: boolean): void {
     const st = view.state;
     const k = (rate: number): number => 1 - Math.exp(-rate * dt);
-    // Track-ish forward: mostly the rail tangent, partly the car's heading so drifts read as sideways.
     const f = view.frame;
-    _fwd.set(f.tx, f.ty, f.tz).lerp(view.forward, st.trick ? 0 : 0.25).normalize();
-    this.fwd.lerp(_fwd, this.initialized ? k(7) : 1).normalize();
-    this.up.lerp(view.up, this.initialized ? k(5) : 1).normalize();
-
+    // Direction: mostly the road, partly the car's heading, smoothed so turns swing gently.
+    _fwd.set(f.tx, f.ty, f.tz).lerp(view.forward, st.trick ? 0 : 0.35).normalize();
+    if (!this.initialized) {
+      this.fwd.copy(_fwd);
+      this.up.copy(view.up);
+    } else {
+      this.fwd.lerp(_fwd, k(8)).normalize();
+      this.up.lerp(view.up, k(6)).normalize();
+    }
     const big = st.airborne && !st.falling && (st.y > 3.5 || st.trick !== 0);
     this.cine += ((big ? 1 : 0) - this.cine) * k(big ? 2.2 : 3);
+    // Smooth vertical follow so jumps and crests do not jolt the view.
+    this.lift += ((st.airborne ? Math.min(st.y, 4) * 0.25 : 0) - this.lift) * k(3);
 
-    let dist = 7.2 + speed * 0.025;
-    let height = 2.6;
-    let lookAhead = 6;
-    if (this.mode === 'far') {
-      dist = 11 + speed * 0.03;
-      height = 4.2;
-      lookAhead = 8;
-    }
-    if (this.mode === 'hood') {
-      dist = -0.6;
-      height = 1.35;
-      lookAhead = 30;
-    }
+    const rig = RIGS[this.mode];
     _side.crossVectors(this.fwd, this.up).normalize();
-    _target
-      .copy(view.position)
-      .addScaledVector(this.fwd, -dist * (1 - this.cine * 0.35))
-      .addScaledVector(this.up, height + this.cine * 1.5)
-      .addScaledVector(_side, this.cine * 5.5);
-    if (st.falling) {
-      // Stay up on the track and watch the car drop.
-      _target.copy(this.pos);
-    }
-    if (!this.initialized || this.mode === 'hood') {
-      this.pos.copy(_target);
-      this.initialized = true;
+    if (this.orbit) {
+      this.orbitAngle += dt * 0.35;
+      const a = this.orbitAngle;
+      _target
+        .copy(view.position)
+        .addScaledVector(this.fwd, Math.cos(a) * 8)
+        .addScaledVector(_side, Math.sin(a) * 8)
+        .addScaledVector(this.up, 2.4);
     } else {
-      this.pos.lerp(_target, k(this.mode === 'far' ? 6 : 9));
+      _target
+        .copy(view.position)
+        .addScaledVector(this.fwd, -rig.dist * (1 - this.cine * 0.25))
+        .addScaledVector(this.up, rig.height + this.cine * 1.2 - this.lift)
+        .addScaledVector(_side, this.cine * 4.5);
     }
-    _look.copy(view.position).addScaledVector(this.up, this.mode === 'hood' ? 1.1 : 1.1).addScaledVector(this.fwd, lookAhead);
-    if (st.falling) _look.copy(view.position);
-
     const cam = this.camera;
-    cam.position.copy(this.pos);
+    if (st.falling) {
+      // Stay up by the track and watch the car drop.
+      _look.copy(view.position);
+    } else {
+      cam.position.copy(_target);
+      _look.copy(view.position).addScaledVector(this.up, rig.lookUp).addScaledVector(this.fwd, this.orbit ? 0 : rig.lookAhead);
+    }
+    this.initialized = true;
     if (this.shake > 0.001) {
-      const a = this.shake * 0.35;
+      const a = this.shake * 0.3;
       cam.position.x += (Math.random() - 0.5) * a;
       cam.position.y += (Math.random() - 0.5) * a;
       cam.position.z += (Math.random() - 0.5) * a;
-      this.shake *= Math.exp(-dt * 7);
+      this.shake *= Math.exp(-dt * 8);
     }
     cam.up.copy(this.up);
     cam.lookAt(_look);
-    const targetRoll = this.mode === 'hood' ? 0 : THREE.MathUtils.clamp(-st.latAcc * 0.0035, -0.07, 0.07);
+    const targetRoll = this.mode === 'hood' || this.orbit ? 0 : THREE.MathUtils.clamp(-st.latAcc * 0.003, -0.06, 0.06);
     this.roll += (targetRoll - this.roll) * k(3);
     cam.rotateZ(this.roll);
 
-    const targetFov = this.baseFov + Math.min(speed, 70) * 0.26 + (nitro ? 9 : 0) + this.cine * 6;
-    this.fov += (targetFov - this.fov) * k(nitro ? 6 : 3);
+    const targetFov = this.baseFov + Math.min(Math.max(speed, 0), 60) * 0.12 + (nitro ? 4 : 0) + this.cine * 4;
+    this.fov += (targetFov - this.fov) * k(3);
     if (Math.abs(cam.fov - this.fov) > 0.01) {
       cam.fov = this.fov;
       cam.updateProjectionMatrix();

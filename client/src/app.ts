@@ -1,31 +1,32 @@
-import { SPEEDO_SCALE, type RaceConfig, type TimeOfDay } from '@apex/shared';
+import type { RaceConfig, TimeOfDay } from '@apex/shared';
 import { GameRenderer } from './render/renderer';
 import { ProceduralCarFactory, type CarFactory } from './render/carFactory';
 import { HumanController, Keyboard } from './input/keyboard';
-import { RaceController } from './game/raceController';
 import { CAMERA_MODES } from './render/chaseCamera';
+import { AudioEngine } from './audio/audio';
+import { RaceScreen } from './game/raceScreen';
 
-/** Top-level game: owns the renderer, input and the current mode. */
+/** Top-level game: owns the renderer, input, audio and the current mode. */
 export class App {
   readonly renderer: GameRenderer;
   readonly keyboard = new Keyboard();
   readonly human: HumanController;
   readonly factory: CarFactory = new ProceduralCarFactory();
-  race: RaceController | null = null;
+  readonly audio = new AudioEngine();
+  race: RaceScreen | null = null;
   private last = 0;
-  private hud!: HTMLElement;
 
   constructor(canvas: HTMLCanvasElement, readonly ui: HTMLElement) {
     this.renderer = new GameRenderer(canvas);
     this.human = new HumanController(this.keyboard);
     const q = new URLSearchParams(location.search).get('quality');
     this.renderer.setQuality(q === 'low' || q === 'medium' ? q : 'high');
+    const unlock = (): void => this.audio.unlock();
+    window.addEventListener('keydown', unlock);
+    window.addEventListener('pointerdown', unlock);
   }
 
   start(): void {
-    this.hud = document.createElement('div');
-    this.hud.style.cssText = 'position:absolute;left:16px;top:12px;font:600 16px var(--font-text);text-shadow:0 1px 3px #000a;white-space:pre';
-    this.ui.appendChild(this.hud);
     this.startDevRace();
     requestAnimationFrame((t) => this.loop(t));
   }
@@ -51,31 +52,37 @@ export class App {
       ],
     };
     this.race?.dispose();
-    this.race = new RaceController(cfg, this.renderer, this.factory, this.human, this.keyboard);
+    this.human.reset();
     this.human.autoAccelerate = p.has('auto');
+    this.race = new RaceScreen(
+      { config: cfg, title: 'QUICK RACE', subtitle: cfg.trackId },
+      {
+        renderer: this.renderer,
+        factory: this.factory,
+        human: this.human,
+        keyboard: this.keyboard,
+        audio: this.audio,
+        ui: this.ui,
+        cameraMode: 'chase',
+        showFps: p.has('fps'),
+        trailColor: 0xff3d7f,
+      },
+    );
   }
 
   private loop(t: number): void {
     const dt = this.last ? (t - this.last) / 1000 : 1 / 60;
     this.last = t;
     const kb = this.keyboard;
-    if (kb.consume('KeyC') && this.race) {
-      const c = this.race.chase;
-      c.mode = CAMERA_MODES[(CAMERA_MODES.indexOf(c.mode) + 1) % CAMERA_MODES.length]!;
-      c.snap();
-    }
-    if (kb.consume('Escape') && this.race) this.race.paused = !this.race.paused;
-    if (kb.consume('F8')) this.startDevRace();
     if (this.race) {
-      this.race.frame(dt);
-      const r = this.race.local;
-      const s = this.race.session;
-      if (r) {
-        const cd = s.phase === 'countdown' ? `  COUNTDOWN ${Math.ceil(s.countdown)}` : '';
-        this.hud.textContent =
-          `${Math.round(Math.max(0, r.car.v) * SPEEDO_SCALE)} km/h   POS ${r.position}/3   LAP ${Math.min(r.progress.lap + 1, s.config.laps)}/${s.config.laps}   NITRO ${Math.round(r.car.nitro)}   COINS ${r.coins}${cd}\n` +
-          `W/S throttle/brake  A/D steer  Space drift  Shift nitro  T trick  R reset  C camera  Esc pause  F8 restart`;
+      if (kb.consume('KeyC')) {
+        const c = this.race.rc.chase;
+        c.mode = CAMERA_MODES[(CAMERA_MODES.indexOf(c.mode) + 1) % CAMERA_MODES.length]!;
+        c.snap();
       }
+      if (kb.consume('Escape')) this.race.setPaused(!this.race.rc.paused);
+      if (kb.consume('F8')) this.startDevRace();
+      this.race.frame(dt);
     }
     requestAnimationFrame((tt) => this.loop(tt));
   }

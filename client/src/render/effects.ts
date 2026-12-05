@@ -1,0 +1,160 @@
+import * as THREE from 'three';
+import { CarEvent, type Racer } from '@apex/shared';
+import { ParticleSystem, SpeedLines, TrailRibbon, type ParticleSpec } from './particles';
+import type { CarView } from './carView';
+import type { ChaseCamera } from './chaseCamera';
+
+const spec = (o: Partial<Omit<ParticleSpec, 'color'>> & { color: number }): ParticleSpec => ({
+  life: 0.8, size0: 0.5, size1: 1.5, alpha: 0.8, gravity: 0, drag: 1.5, ...o, color: new THREE.Color(o.color),
+});
+
+const SMOKE = spec({ color: 0xe8e6f0, life: 0.9, size0: 0.8, size1: 3.4, alpha: 0.35, gravity: -1.2, drag: 2.5 });
+const DUST = spec({ color: 0xd8c8b0, life: 0.7, size0: 1, size1: 4, alpha: 0.45, gravity: 1, drag: 3 });
+const SPARK = spec({ color: 0xffc070, life: 0.35, size0: 0.22, size1: 0.05, alpha: 1, gravity: 14, drag: 1 });
+const FLAME_HOT = spec({ color: 0x9fdcff, life: 0.16, size0: 0.55, size1: 0.15, alpha: 0.9, drag: 4 });
+const FLAME = spec({ color: 0xff7a2a, life: 0.24, size0: 0.6, size1: 0.2, alpha: 0.8, drag: 3 });
+const SPARKLE = spec({ color: 0xffe27a, life: 0.5, size0: 0.35, size1: 0.05, alpha: 1, gravity: -2, drag: 2.5 });
+const BOOST = spec({ color: 0x52f2ff, life: 0.35, size0: 0.5, size1: 0.1, alpha: 0.9, drag: 2 });
+
+const _v = new THREE.Vector3();
+const _w = new THREE.Vector3();
+const _side = new THREE.Vector3();
+const _back = new THREE.Vector3();
+
+export class Effects {
+  readonly smoke = new ParticleSystem(900, false);
+  readonly glow = new ParticleSystem(1400, true);
+  readonly speedLines = new SpeedLines(56);
+  private readonly trails: TrailRibbon[][] = [];
+  private density = 1;
+
+  constructor(scene: THREE.Scene, private readonly camera: THREE.PerspectiveCamera, views: CarView[], racers: readonly Racer[], trailColor: number) {
+    scene.add(this.smoke.points, this.glow.points);
+    camera.add(this.speedLines.lines);
+    if (!camera.parent) scene.add(camera);
+    views.forEach((_, i) => {
+      const color = new THREE.Color(racers[i]!.config.kind === 'human' ? trailColor : racers[i]!.config.color).multiplyScalar(0.9);
+      const pair = [new TrailRibbon(220, color), new TrailRibbon(220, color)];
+      for (const t of pair) scene.add(t.mesh);
+      this.trails.push(pair);
+    });
+  }
+
+  setDensity(d: number): void {
+    this.density = d;
+  }
+
+  private chance(p: number): boolean {
+    return Math.random() < p * this.density;
+  }
+
+  /** Call per frame with each car's accumulated events since the last frame. */
+  update(dt: number, views: CarView[], focus: number, chase: ChaseCamera, events: ArrayLike<number>, strengths: ArrayLike<number>): void {
+    const h = window.innerHeight;
+    this.smoke.setScale(h, this.camera.fov);
+    this.glow.setScale(h, this.camera.fov);
+    for (let i = 0; i < views.length; i++) {
+      const view = views[i]!;
+      const st = view.state;
+      const ev = events[i]!;
+      const strength = strengths[i]!;
+      if (!view.model.root.visible && st.blink <= 0) continue;
+      const m = view.model.root.matrixWorld;
+      view.model.root.updateMatrixWorld();
+      _side.setFromMatrixColumn(m, 0).normalize();
+      _back.copy(view.forward).negate();
+      const isFocus = i === focus;
+
+      // Drift smoke and glowing trails from the rear wheels.
+      const grounded = !st.airborne;
+      const sliding = grounded && (st.drifting || Math.abs(st.slip) > 0.15) && st.v > 12;
+      view.model.rearContacts.forEach((c, k) => {
+        const trail = this.trails[i]![k]!;
+        if (sliding) {
+          _v.copy(c).applyMatrix4(m);
+          _w.copy(view.up).multiplyScalar(0.03);
+          trail.add(_v.add(_w), _side, 0.18, st.drifting ? 1 : 0.5);
+          if (this.chance(0.6)) {
+            this.smoke.emit(_v.x, _v.y + 0.2, _v.z, _back.x * 3 + (Math.random() - 0.5) * 2, 1 + Math.random(), _back.z * 3 + (Math.random() - 0.5) * 2, SMOKE);
+          }
+        } else {
+          trail.break();
+        }
+      });
+      for (const t of this.trails[i]!) t.update(dt);
+
+      // Nitro flames.
+      if (st.nitroActive || st.boostTime > 0.3) {
+        for (const e of view.model.exhausts) {
+          _v.copy(e).applyMatrix4(m);
+          const n = st.nitroActive ? 2 : 1;
+          for (let k = 0; k < n; k++) {
+            if (!this.chance(0.9)) continue;
+            const sp = 4 + Math.random() * 4;
+            this.glow.emit(_v.x, _v.y, _v.z, _back.x * sp, _back.y * sp + 0.5, _back.z * sp, k === 0 ? FLAME_HOT : st.nitroActive ? FLAME : BOOST);
+          }
+        }
+      }
+
+      // Wall and hazard sparks.
+      if (ev & (CarEvent.WALL | CarEvent.HAZARD | CarEvent.BUMP)) {
+        const side = st.d > 0 ? 1 : -1;
+        _v.copy(view.position).addScaledVector(_side, side * 1).addScaledVector(view.up, 0.4);
+        const n = Math.min(26, 6 + strength * 2);
+        for (let k = 0; k < n; k++) {
+          if (!this.chance(1)) continue;
+          this.glow.emit(
+            _v.x, _v.y, _v.z,
+            _back.x * 6 + (Math.random() - 0.5) * 8 + view.forward.x * st.v * 0.6,
+            Math.random() * 6,
+            _back.z * 6 + (Math.random() - 0.5) * 8 + view.forward.z * st.v * 0.6,
+            SPARK,
+          );
+        }
+        if (isFocus) chase.addShake(Math.min(0.5, strength * 0.05 + (ev & CarEvent.HAZARD ? 0.4 : 0)));
+      }
+
+      // Landing dust and shake.
+      if (ev & (CarEvent.LAND_GOOD | CarEvent.LAND_BAD)) {
+        for (let k = 0; k < 18; k++) {
+          if (!this.chance(1)) continue;
+          const a = Math.random() * Math.PI * 2;
+          this.smoke.emit(view.position.x, view.position.y + 0.3, view.position.z, Math.cos(a) * 6, 1.5, Math.sin(a) * 6, DUST);
+        }
+        if (isFocus) chase.addShake(Math.min(0.9, 0.2 + strength * 0.04 + (ev & CarEvent.LAND_BAD ? 0.4 : 0)));
+      }
+      if (ev & CarEvent.BOOST_PAD) {
+        for (let k = 0; k < 24; k++) {
+          const a = Math.random() * Math.PI * 2;
+          this.glow.emit(view.position.x, view.position.y + 0.5, view.position.z, Math.cos(a) * 5, Math.random() * 3, Math.sin(a) * 5, BOOST);
+        }
+      }
+      if (ev & CarEvent.TRICK_DONE) {
+        for (let k = 0; k < 30; k++) {
+          const a = Math.random() * Math.PI * 2;
+          this.glow.emit(view.position.x, view.position.y + 1, view.position.z, Math.cos(a) * 7, Math.random() * 5, Math.sin(a) * 7, SPARKLE);
+        }
+      }
+    }
+    this.smoke.update(dt);
+    this.glow.update(dt);
+    const fv = views[focus]!;
+    const sp = Math.max(0, fv.state.v);
+    this.speedLines.update(dt, sp, Math.max(0, (sp - 38) / 20) + (fv.state.nitroActive ? 0.6 : 0));
+  }
+
+  coinSparkle(pos: THREE.Vector3): void {
+    for (let k = 0; k < 14; k++) {
+      const a = Math.random() * Math.PI * 2;
+      this.glow.emit(pos.x, pos.y, pos.z, Math.cos(a) * 4, Math.random() * 4, Math.sin(a) * 4, SPARKLE);
+    }
+  }
+
+  dispose(): void {
+    this.smoke.dispose();
+    this.glow.dispose();
+    this.speedLines.dispose();
+    this.speedLines.lines.removeFromParent();
+    for (const p of this.trails) for (const t of p) t.dispose();
+  }
+}

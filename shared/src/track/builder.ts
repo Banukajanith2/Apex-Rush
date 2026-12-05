@@ -191,7 +191,7 @@ export class TrackBuilder {
     return this;
   }
 
-  coins(ahead: number, len: number, lat0: number, lat1 = lat0, spacing = 7): this {
+  coins(ahead: number, len: number, lat0: number, lat1 = lat0, spacing = 13): this {
     this.features.push({ type: 'coins', d0: this.dist + ahead, d1: this.dist + ahead + len, lat0, lat1, spacing });
     return this;
   }

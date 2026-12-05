@@ -1,9 +1,9 @@
 import { BotDriver } from './bot.js';
-import { createCarState, copyCarState, placeCar, type CarState } from './car.js';
+import { CarEvent, createCarState, copyCarState, placeCar, type CarState } from './car.js';
 import { carStats, copyStats, type CarId, type CarStats } from './cars.js';
-import { COIN_NITRO, COUNTDOWN_TIME, LAUNCH_WINDOW, SIM_DT } from './constants.js';
+import { CAR_HALF_WIDTH, CAR_LENGTH, COIN_NITRO, COUNTDOWN_TIME, LAUNCH_WINDOW, SIM_DT } from './constants.js';
 import { copyInput, createInput, quantizeInput, type Input } from './input.js';
-import { clamp, loopDelta } from './math.js';
+import { clamp, loopDelta, wrapS } from './math.js';
 import { RacerProgress, driveTick, DriveResult } from './progress.js';
 import { Rng } from './rng.js';
 import { getTrackDef } from './tracks/index.js';
@@ -199,11 +199,12 @@ export class LocalRaceSession implements RaceSession {
     this.raceTime += dt;
     this.applyRubberBand();
     for (const r of this.racers) this.tickRacer(r, dt);
+    this.collide();
     this.rank();
     if (this.finishGrace >= 0) {
       this.finishGrace += dt;
       const allDone = this.racers.every((r) => r.finished);
-      if (allDone || this.finishGrace > 9) this.finishRace();
+      if (allDone || this.finishGrace > 6) this.finishRace();
     }
   }
 
@@ -296,6 +297,64 @@ export class LocalRaceSession implements RaceSession {
         }
       } else {
         this.events.push({ type: 'lap', racer: r.index, lap: p.lap + 1, time: lapTime });
+      }
+    }
+  }
+
+  /** Car-to-car contact: side swipes push apart, rear-end hits trade speed and kick the front car. */
+  private collide(): void {
+    const rs = this.racers;
+    const L = this.track.length;
+    for (let i = 0; i < rs.length; i++) {
+      const a = rs[i]!;
+      for (let j = i + 1; j < rs.length; j++) {
+        const b = rs[j]!;
+        const ca = a.car;
+        const cb = b.car;
+        if (a.config.kind === 'remote' && b.config.kind === 'remote') continue;
+        if (ca.falling || cb.falling || ca.blink > 0 || cb.blink > 0 || Math.abs(ca.y - cb.y) > 1.4) continue;
+        const ds = loopDelta(ca.s, cb.s, L);
+        const dd = cb.d - ca.d;
+        const px = CAR_LENGTH - Math.abs(ds);
+        const pd = CAR_HALF_WIDTH * 2 - Math.abs(dd);
+        if (px <= 0 || pd <= 0) continue;
+        const ma = a.stats.mass;
+        const mb = b.stats.mass;
+        const wa = mb / (ma + mb);
+        const wb = ma / (ma + mb);
+        let strength: number;
+        if (pd / (CAR_HALF_WIDTH * 2) < px / CAR_LENGTH) {
+          // Side swipe.
+          const dir = dd >= 0 ? 1 : -1;
+          ca.d -= dir * pd * wa;
+          cb.d += dir * pd * wb;
+          const closing = Math.max(0, (ca.vd - cb.vd) * dir);
+          ca.yawOffset -= dir * (0.05 + closing * 0.02) * wa;
+          cb.yawOffset += dir * (0.05 + closing * 0.02) * wb;
+          ca.v *= 1 - 0.02 * wa;
+          cb.v *= 1 - 0.02 * wb;
+          strength = 2 + closing;
+        } else {
+          // Rear-end.
+          const [rear, front, wr, wf] = ds > 0 ? [ca, cb, wa, wb] : [cb, ca, wb, wa];
+          rear.s = wrapS(rear.s - px * wr, L);
+          front.s = wrapS(front.s + px * wf, L);
+          const dv = rear.v - front.v;
+          if (dv > 0) {
+            rear.v -= dv * 0.9 * wr;
+            front.v += dv * 0.9 * wf;
+            front.yawOffset += (dd >= 0 === (front === cb) ? 1 : -1) * Math.min(0.3, dv * 0.015) * wf;
+          }
+          strength = Math.max(0, dv);
+        }
+        for (const c of [ca, cb]) {
+          c.events |= CarEvent.BUMP;
+          c.eventStrength = Math.max(c.eventStrength, strength);
+        }
+        a.pendingEvents |= CarEvent.BUMP;
+        b.pendingEvents |= CarEvent.BUMP;
+        a.pendingStrength = Math.max(a.pendingStrength, strength);
+        b.pendingStrength = Math.max(b.pendingStrength, strength);
       }
     }
   }

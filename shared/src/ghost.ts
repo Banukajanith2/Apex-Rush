@@ -84,6 +84,11 @@ export class GhostPlayer {
     return this.frames.length / 2;
   }
 
+  /** Distance driven since this ghost's lap started. */
+  get distance(): number {
+    return this.progress.unwrapped - this.data.progress.lap * this.track.length;
+  }
+
   get done(): boolean {
     return this.i >= this.frameCount;
   }

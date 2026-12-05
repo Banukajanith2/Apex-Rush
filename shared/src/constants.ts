@@ -8,12 +8,6 @@ export const GRAVITY = 24;
 export const CAR_HALF_WIDTH = 1.05;
 export const CAR_LENGTH = 4.4;
 
-/** Fraction of v^2 * curvature that pushes the car outward in bends. */
-export const CENTRIFUGAL_K = 0.5;
-/** Banked surface: how strongly gravity pulls the car toward the low side. */
-export const BANK_GRAVITY_K = 0.6;
-/** Lateral grip (damping of sideways velocity), 1/s. */
-export const LATERAL_GRIP = 4.2;
 
 export const BRAKE_DECEL = 32;
 export const REVERSE_MAX = 9;
@@ -44,3 +38,7 @@ export const MAX_NITRO = 100;
 
 /** Speedometer scale: m/s to the displayed km/h (arcade exaggeration). */
 export const SPEEDO_SCALE = 4.4;
+
+/** Hitting a wall steeper than this heading (sin of angle) above OVER_RAIL_SPEED sends the car over the rail. */
+export const OVER_RAIL_ANGLE = 0.3;
+export const OVER_RAIL_SPEED = 24;

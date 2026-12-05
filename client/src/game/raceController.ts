@@ -24,6 +24,7 @@ export class RaceController {
   readonly chase: ChaseCamera;
   private acc = 0;
   time = 0;
+  alpha = 0;
   paused = false;
   /** Which racer the camera follows. */
   focus: number;
@@ -70,6 +71,7 @@ export class RaceController {
       this.time += dt;
     }
     const alpha = this.paused ? 1 : this.acc / SIM_DT;
+    this.alpha = alpha;
     const s = this.session;
     for (let i = 0; i < this.views.length; i++) {
       const r = s.racers[i]!;

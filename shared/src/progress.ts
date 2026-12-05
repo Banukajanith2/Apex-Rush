@@ -82,16 +82,37 @@ export class RacerProgress {
     }
   }
 
-  /** Move the car back to the last checkpoint. */
-  resetCar(car: CarState): void {
+  /** Put the car back on the road at `toS`, standing still, and keep the bookkeeping consistent. */
+  resetCar(car: CarState, toS: number): void {
     const nitro = car.nitro;
-    placeCar(car, this.respawnS, 0, 18);
+    this.unwrapped += loopDelta(car.s, toS, this.track.length);
+    placeCar(car, toS, 0, 0);
     car.nitro = nitro;
     car.blink = RESPAWN_BLINK;
     car.boostTime = 0;
-    this.lastS = this.respawnS;
-    this.unwrapped = this.respawnUnwrapped;
+    this.lastS = toS;
   }
+}
+
+/**
+ * Where a car that fell at `s` comes back: the same spot, unless that is mid-feature
+ * (gap, kicker, loop), in which case the run-up before it.
+ */
+export function safeRespawnS(track: Track, s: number): number {
+  const L = track.length;
+  for (const g of track.gaps) {
+    const into = loopDelta(g.s0, s, L);
+    if (into > -40 && into < g.s1 - g.s0 + 15) return wrapS(g.s0 - 110, L);
+  }
+  for (const l of track.loops) {
+    const into = loopDelta(l.s0, s, L);
+    if (into > -10 && into < l.s1 - l.s0 + 10) return wrapS(l.s0 - 90, L);
+  }
+  for (const j of track.jumps) {
+    const into = loopDelta(j.s - j.length, s, L);
+    if (into > -5 && into < j.length + 40) return wrapS(j.s - j.length - 15, L);
+  }
+  return s;
 }
 
 export const DriveResult = { NONE: 0, RESET: 1 } as const;
@@ -104,8 +125,11 @@ export function driveTick(car: CarState, progress: RacerProgress, input: Input, 
   let result: number = DriveResult.NONE;
   const resetPressed = input.reset && !car.resetHeld;
   car.resetHeld = input.reset;
-  if (resetPressed || (car.falling && car.fallTime > FALL_RESPAWN_TIME)) {
-    progress.resetCar(car);
+  if (resetPressed) {
+    progress.resetCar(car, progress.respawnS);
+    result = DriveResult.RESET;
+  } else if (car.falling && car.fallTime > FALL_RESPAWN_TIME) {
+    progress.resetCar(car, safeRespawnS(track, car.fallS));
     result = DriveResult.RESET;
   }
   stepCar(car, input, track, stats, dt);

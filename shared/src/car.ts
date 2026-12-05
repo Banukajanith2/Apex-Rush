@@ -17,6 +17,7 @@ export const CarEvent = {
   DRIFT_BOOST: 256,
   LOOP_ASSIST: 512,
   TRICK_START: 1024,
+  BUMP: 2048,
 } as const;
 
 export const TrickKind = { NONE: 0, SPIN: 1, ROLL: 2 } as const;
@@ -55,6 +56,10 @@ export interface CarState {
   trickHeld: boolean;
   resetHeld: boolean;
   lastPad: number;
+  /** Visual body slip angle while drifting. */
+  slip: number;
+  /** Track s where the car left the road (respawn point after a fall). */
+  fallS: number;
   /** Seconds of respawn blink remaining (visual only). */
   blink: number;
   /** Smoothed steer for visuals (wheel angle, body roll). */
@@ -74,7 +79,7 @@ export function createCarState(): CarState {
     airborne: false, airTime: 0, falling: false, fallTime: 0,
     boostTime: 0, slowTime: 0, hazardCooldown: 0,
     trick: 0, trickDir: 1, trickT: 0, pendingTricks: 0, tricksLanded: 0, trickHeld: false, resetHeld: false,
-    lastPad: -1, blink: 0, steerVis: 0, latAcc: 0, events: 0, eventStrength: 0,
+    lastPad: -1, slip: 0, fallS: 0, blink: 0, steerVis: 0, latAcc: 0, events: 0, eventStrength: 0,
   };
 }
 
@@ -103,6 +108,22 @@ export function placeCar(c: CarState, s: number, d: number, v = 0): void {
   c.slowTime = 0;
   c.lastPad = -1;
   c.nitroActive = false;
+  c.slip = 0;
+}
+
+/** Max heading change rate (rad/s) at speed v: tighter at low speed, wider at high speed. */
+export function maxYawRate(v: number, stats: CarStats): number {
+  return stats.handling * Math.min(2.4, v / (20 + v * 0.55));
+}
+
+function startFall(c: CarState, hop: number): void {
+  c.falling = true;
+  c.airborne = true;
+  c.drifting = false;
+  c.fallS = c.s;
+  c.fallTime = 0;
+  c.vy = Math.max(Math.min(c.vy, 0), hop);
+  c.events |= CarEvent.FELL;
 }
 
 const S = createSample();
@@ -164,56 +185,62 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
     c.v -= c.v * 0.01 * dt;
   }
 
-  // ---- Lateral -----------------------------------------------------------
+  // ---- Heading and lateral motion --------------------------------------------
+  // No steering assist: yawOffset is the car's heading relative to the road. With no input the car
+  // keeps its world heading, so in a bend the road turns away beneath it and it drifts to the outside.
   const av = Math.abs(c.v);
-  let latAcc = 0;
-  if (!c.airborne) {
-    const authority = (12 + av * 0.3) * stats.handling;
+  const inLoopNow = (S.flags & TrackFlag.LOOP) !== 0;
+  let denom = clamp(1 - S.curvR * c.d, 0.6, 1.4);
+  let yawRate = 0;
+  if (!c.falling) {
     let steerEff = input.steer;
-    let centK = K.CENTRIFUGAL_K;
-    let grip = K.LATERAL_GRIP;
-    if (c.drifting) {
-      // Drifting tightens the line: less outward push, extra pull to the inside.
-      steerEff = c.driftDir * 0.5 + input.steer * 0.65;
-      centK *= 0.5;
-      grip *= 0.55;
+    let rate = maxYawRate(av, stats);
+    if (c.airborne) rate *= 0.35;
+    else if (c.drifting) {
+      // Drifting tightens the line: the car rotates further into the bend.
+      steerEff = clamp(input.steer + c.driftDir * 0.35, -1.3, 1.3);
+      rate *= 1.3;
     }
-    const speedSteer = Math.min(1, av / 6);
-    const steerAcc = steerEff * authority * speedSteer * (c.v < 0 ? -1 : 1);
-    const centrifugal = -centK * c.v * c.v * S.curvR;
-    const bankPull = -K.GRAVITY * S.ry * K.BANK_GRAVITY_K;
-    latAcc = steerAcc + centrifugal + bankPull;
-    c.vd += latAcc * dt;
-    c.vd -= c.vd * Math.min(1, grip * dt);
-  } else if (!c.falling) {
-    c.vd += input.steer * 3 * dt;
-    c.vd -= c.vd * 0.4 * dt;
+    yawRate = steerEff * rate * (c.v < 0 ? -1 : 1);
+    const roadRate = (S.curvR * c.v) / denom;
+    c.yawOffset += (yawRate - roadRate) * dt;
+    c.yawOffset = clamp(c.yawOffset, -1.3, 1.3);
   }
-  c.latAcc = latAcc;
-  c.d += c.vd * dt;
+  if (inLoopNow && !c.airborne) {
+    // Loops are on rails (auto-assist): hold the line through them.
+    c.yawOffset *= 1 - Math.min(1, 6 * dt);
+  }
+  c.latAcc = c.v * yawRate;
+  const prevD = c.d;
+  if (!inLoopNow || c.airborne) c.d += c.v * Math.sin(c.yawOffset) * dt;
+  c.vd = (c.d - prevD) / dt;
+  // Slip angle is visual only (drift pose).
+  const slipTarget = c.drifting ? c.driftDir * 0.42 + input.steer * 0.1 : 0;
+  c.slip += (slipTarget - c.slip) * Math.min(1, 7 * dt);
 
-  // ---- Progress along the rail (inside line is shorter) -------------------
-  const denom = clamp(1 - S.curvR * c.d, 0.6, 1.4);
-  c.s = wrapS(c.s + (c.v / denom) * dt, L);
+  // ---- Progress along the track (inside line is shorter) -----------------
+  denom = clamp(1 - S.curvR * c.d, 0.6, 1.4);
+  c.s = wrapS(c.s + ((c.v * Math.cos(c.yawOffset)) / denom) * dt, L);
   sampleTrack(track, c.s, S);
 
-  // ---- Edges -------------------------------------------------------------
+  // ---- Edges: scrape along the wall, or go over the rail when hit steep and fast ----
   const halfW = S.width / 2 - K.CAR_HALF_WIDTH;
   if (!c.falling && Math.abs(c.d) > halfW) {
-    if (S.flags & TrackFlag.OPEN_EDGE && !c.airborne) {
-      c.falling = true;
-      c.airborne = true;
-      c.drifting = false;
-      c.vy = Math.min(c.vy, 0);
+    const side = Math.sign(c.d);
+    const into = side * Math.sin(c.yawOffset); // > 0 when heading into the wall
+    const overRail = !c.airborne && into > K.OVER_RAIL_ANGLE && c.v > K.OVER_RAIL_SPEED;
+    if ((S.flags & TrackFlag.OPEN_EDGE && !c.airborne) || overRail) {
+      startFall(c, overRail ? 3.5 : 0);
     } else if (!c.airborne || c.y < 1.5) {
-      const impact = Math.abs(c.vd);
-      c.d = Math.sign(c.d) * halfW;
-      const loss = Math.min(0.22, impact * 0.018) / stats.mass;
-      c.v *= 1 - loss - 0.25 * dt;
-      c.vd = -Math.sign(c.d) * Math.min(impact * 0.3, 3);
+      const impact = c.v * Math.max(0, into);
+      c.d = side * halfW;
+      const loss = Math.min(0.35, Math.max(0, into) * 1.1) / stats.mass;
+      c.v *= 1 - loss - 0.2 * dt;
+      // Bounce off: heading reflects away from the wall.
+      if (into > 0) c.yawOffset = -c.yawOffset * 0.3;
       c.events |= CarEvent.WALL;
       c.eventStrength = Math.max(c.eventStrength, impact);
-      if (c.drifting && impact > 6) c.drifting = false;
+      if (c.drifting && impact > 5) c.drifting = false;
     }
   }
 
@@ -260,24 +287,12 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
     c.y += c.vy * dt;
     c.airTime += dt;
     if (!c.falling) c.nitro += K.AIR_NITRO_PER_S * dt;
-    if (!c.falling && surface === -Infinity && c.y < -2.5) c.falling = true;
+    if (!c.falling && surface === -Infinity && c.y < -2.5) startFall(c, 0);
     if (c.falling) {
       c.fallTime += dt;
-      if (c.fallTime < dt * 1.5) c.events |= CarEvent.FELL;
     } else if (c.y <= surface) {
       land(c, surface);
     }
-  }
-
-  // ---- Heading -----------------------------------------------------------
-  if (!c.airborne) {
-    let target = Math.atan2(c.vd, Math.max(av, 6));
-    if (c.drifting) target += c.driftDir * 0.48 + input.steer * 0.12;
-    if (c.v < 0) target = -target;
-    c.yawOffset += (target - c.yawOffset) * Math.min(1, 8 * dt);
-  } else if (!c.falling) {
-    c.yawOffset += input.steer * 1.4 * dt;
-    c.yawOffset = clamp(c.yawOffset, -1.2, 1.2);
   }
 
   // ---- Drift -------------------------------------------------------------
@@ -341,7 +356,7 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
       const h = hz[i]!;
       if (Math.abs(loopDelta(h.s, c.s, L)) < 1.8 && Math.abs(c.d - h.d) < 1.6) {
         c.v *= 1 - 0.38 / stats.mass;
-        c.vd += (c.d >= h.d ? 1 : -1) * 7;
+        c.yawOffset += (c.d >= h.d ? 1 : -1) * 0.22;
         c.hazardCooldown = 0.6;
         c.slowTime = Math.max(c.slowTime, 0.3);
         c.events |= CarEvent.HAZARD;
@@ -379,5 +394,4 @@ function land(c: CarState, surface: number): void {
   c.trick = TrickKind.NONE;
   c.trickT = 0;
   c.pendingTricks = 0;
-  c.yawOffset *= 0.3;
 }

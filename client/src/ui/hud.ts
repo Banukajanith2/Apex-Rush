@@ -1,0 +1,206 @@
+import { createSample, sampleTrack, SPEEDO_SCALE, type Racer, type RaceSession, type Track } from '@apex/shared';
+import { fmtTime, h, hexColor, ordinal, svgEl } from './dom';
+import { ICONS } from './icons';
+
+export interface HudOptions {
+  title: string;
+  subtitle: string;
+  showCoins: boolean;
+  showPosition: boolean;
+}
+
+const S = createSample();
+
+export class Hud {
+  readonly root: HTMLElement;
+  private readonly pos: HTMLElement;
+  private readonly posOf: HTMLElement;
+  private readonly lap: HTMLElement;
+  private readonly time: HTMLElement;
+  private readonly best: HTMLElement;
+  private readonly speed: HTMLElement;
+  private readonly nitroFill: HTMLElement;
+  private readonly nitroBox: HTMLElement;
+  private readonly coins: HTMLElement;
+  private readonly markers: HTMLElement[] = [];
+  private readonly dots: SVGCircleElement[] = [];
+  private readonly center: HTMLElement;
+  private readonly toasts: HTMLElement;
+  private readonly prompt: HTMLElement;
+  private readonly fps: HTMLElement;
+  private readonly mapScale: { minX: number; minZ: number; k: number };
+  private lastPos = 0;
+  private fpsAcc = 0;
+  private fpsN = 0;
+  showFps = false;
+
+  constructor(private readonly session: RaceSession, opts: HudOptions) {
+    const s = session;
+    const track = s.track;
+    const bar = h('div', { class: 'hud-progress' }, h('div', { class: 'hud-progress-track' }));
+    for (let l = 1; l < s.config.laps; l++) bar.firstElementChild!.append(h('i', { class: 'lap-tick', style: `left:${(l / s.config.laps) * 100}%` }));
+    s.racers.forEach((r) => {
+      const m = h('div', { class: `hud-marker${r.config.kind === 'human' ? ' me' : ''}`, style: `--c:${hexColor(r.config.color)}` });
+      this.markers.push(m);
+      bar.firstElementChild!.append(m);
+    });
+    bar.firstElementChild!.append(h('i', { class: 'finish-flag' }, svgEl(ICONS.flag)));
+
+    this.pos = h('span', { class: 'hud-pos-n' }, '1');
+    this.posOf = h('span', { class: 'hud-pos-of' }, `/${s.racers.length}`);
+    this.coins = h('span', null, '0');
+    this.lap = h('div', { class: 'hud-lap' });
+    this.time = h('div', { class: 'hud-time' });
+    this.best = h('div', { class: 'hud-best' });
+    this.speed = h('div', { class: 'hud-speed-n' }, '0');
+    this.nitroFill = h('div', { class: 'hud-nitro-fill' });
+    this.nitroBox = h('div', { class: 'hud-nitro' }, this.nitroFill, h('span', { class: 'hud-nitro-label' }, svgEl(ICONS.bolt), 'NITRO'));
+    this.center = h('div', { class: 'hud-center' });
+    this.toasts = h('div', { class: 'hud-toasts' });
+    this.prompt = h('div', { class: 'hud-prompt' });
+    this.fps = h('div', { class: 'hud-fps' });
+
+    // Minimap.
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    const pts: [number, number][] = [];
+    for (let d = 0; d < track.length; d += 12) {
+      sampleTrack(track, d, S);
+      pts.push([S.px, S.pz]);
+      minX = Math.min(minX, S.px); maxX = Math.max(maxX, S.px);
+      minZ = Math.min(minZ, S.pz); maxZ = Math.max(maxZ, S.pz);
+    }
+    const k = 150 / Math.max(maxX - minX, maxZ - minZ);
+    this.mapScale = { minX: minX - (150 / k - (maxX - minX)) / 2, minZ: minZ - (150 / k - (maxZ - minZ)) / 2, k };
+    const path = pts.map(([x, z], i) => `${i ? 'L' : 'M'}${this.mx(x).toFixed(1)} ${this.mz(z).toFixed(1)}`).join(' ') + 'Z';
+    const NS = 'http://www.w3.org/2000/svg';
+    const map = document.createElementNS(NS, 'svg');
+    map.setAttribute('viewBox', '-8 -8 166 166');
+    map.setAttribute('class', 'hud-map');
+    map.innerHTML = `<path d="${path}" class="map-outline"/><path d="${path}" class="map-road"/>`;
+    sampleTrack(track, 0, S);
+    const start = document.createElementNS(NS, 'rect');
+    start.setAttribute('x', String(this.mx(S.px) - 3));
+    start.setAttribute('y', String(this.mz(S.pz) - 3));
+    start.setAttribute('width', '6');
+    start.setAttribute('height', '6');
+    start.setAttribute('class', 'map-start');
+    map.append(start);
+    s.racers.forEach((r) => {
+      const c = document.createElementNS(NS, 'circle');
+      c.setAttribute('r', r.config.kind === 'human' ? '5.5' : '4.5');
+      c.setAttribute('fill', hexColor(r.config.color));
+      c.setAttribute('class', r.config.kind === 'human' ? 'map-me' : 'map-dot');
+      this.dots.push(c);
+    });
+    // Draw the player on top.
+    [...this.dots].sort((a, b) => (a.classList.contains('map-me') ? 1 : 0) - (b.classList.contains('map-me') ? 1 : 0)).forEach((d) => map.append(d));
+
+    this.root = h(
+      'div',
+      { class: 'hud' },
+      h('div', { class: 'hud-top' },
+        opts.showPosition ? h('div', { class: 'hud-pos panel' }, this.pos, this.posOf) : h('div'),
+        h('div', { class: 'hud-title' }, h('div', { class: 'hud-level' }, opts.title), h('div', { class: 'hud-sub' }, opts.subtitle), bar),
+        h('div', { class: 'hud-right panel' }, this.lap, this.time, this.best),
+      ),
+      opts.showCoins ? h('div', { class: 'hud-coins panel' }, svgEl(ICONS.coin, 'coin'), this.coins) : null,
+      this.center,
+      this.toasts,
+      this.prompt,
+      h('div', { class: 'hud-bottom' },
+        h('div', { class: 'hud-map-wrap panel' }, map),
+        h('div', { class: 'hud-gauge panel' }, h('div', { class: 'hud-speed' }, this.speed, h('span', { class: 'hud-unit' }, 'KM/H')), this.nitroBox),
+      ),
+      this.fps,
+    );
+  }
+
+  private mx(x: number): number {
+    return (x - this.mapScale.minX) * this.mapScale.k;
+  }
+  private mz(z: number): number {
+    return (z - this.mapScale.minZ) * this.mapScale.k;
+  }
+
+  update(dt: number, local: Racer | null, focusCar: Racer, bestLap: number, ghostDelta: number | null): void {
+    const s = this.session;
+    const L = s.track.length;
+    const total = s.config.laps * L;
+    const viewR = local ?? focusCar;
+    s.racers.forEach((r, i) => {
+      const p = Math.max(0, Math.min(1, r.progress.unwrapped / total));
+      this.markers[i]!.style.left = `${p * 100}%`;
+      sampleTrack(s.track, r.car.s, S);
+      this.dots[i]!.setAttribute('cx', this.mx(S.px).toFixed(1));
+      this.dots[i]!.setAttribute('cy', this.mz(S.pz).toFixed(1));
+    });
+    if (viewR.position !== this.lastPos) {
+      this.pos.textContent = ordinal(viewR.position).replace(/[A-Z]+$/, '');
+      this.pos.dataset.suffix = ordinal(viewR.position).replace(/^\d+/, '');
+      this.pos.parentElement?.classList.remove('bump');
+      void this.pos.parentElement?.offsetWidth;
+      this.pos.parentElement?.classList.add('bump');
+      this.lastPos = viewR.position;
+    }
+    const lapN = Math.min(viewR.progress.lap + 1, s.config.laps);
+    this.lap.innerHTML = `LAP <b>${lapN}</b>/${s.config.laps}`;
+    const t = s.phase === 'countdown' ? 0 : viewR.finished ? viewR.finishTime : s.raceTime;
+    this.time.textContent = fmtTime(t);
+    const cur = s.phase === 'countdown' ? 0 : s.raceTime - viewR.lapStartTime;
+    if (ghostDelta !== null) {
+      this.best.innerHTML = `<span class="${ghostDelta <= 0 ? 'ahead' : 'behind'}">${ghostDelta <= 0 ? '-' : '+'}${Math.abs(ghostDelta).toFixed(2)}</span> vs ghost`;
+    } else {
+      this.best.textContent = isFinite(bestLap) ? `BEST ${fmtTime(bestLap)}` : `LAP ${fmtTime(cur)}`;
+    }
+    this.speed.textContent = String(Math.round(Math.max(0, viewR.car.v) * SPEEDO_SCALE));
+    const n = viewR.car.nitro;
+    this.nitroFill.style.transform = `scaleX(${n / 100})`;
+    this.nitroBox.classList.toggle('active', viewR.car.nitroActive);
+    this.nitroBox.classList.toggle('full', n >= 99);
+    if (local) this.coins.textContent = String(local.coins);
+    if (this.showFps) {
+      this.fpsAcc += dt;
+      this.fpsN++;
+      if (this.fpsAcc > 0.5) {
+        this.fps.textContent = `${Math.round(this.fpsN / this.fpsAcc)} FPS`;
+        this.fpsAcc = 0;
+        this.fpsN = 0;
+      }
+    }
+    this.fps.style.display = this.showFps ? '' : 'none';
+  }
+
+  countdown(text: string, go = false): void {
+    const el = h('div', { class: `hud-count${go ? ' go' : ''}` }, text);
+    this.center.replaceChildren(el);
+    setTimeout(() => el.remove(), 900);
+  }
+
+  toast(text: string, kind: 'good' | 'info' | 'warn' = 'info'): void {
+    const el = h('div', { class: `hud-toast ${kind}` }, text);
+    this.toasts.prepend(el);
+    while (this.toasts.children.length > 3) this.toasts.lastElementChild!.remove();
+    setTimeout(() => el.classList.add('out'), 1600);
+    setTimeout(() => el.remove(), 2100);
+  }
+
+  /** Tutorial prompt with key caps, e.g. promptKeys(['A','D'], 'Steer'). */
+  showPrompt(keys: string[], text: string): void {
+    this.prompt.replaceChildren(h('div', { class: 'prompt-box' }, h('div', { class: 'keys' }, keys.map((k) => h('kbd', null, k))), h('div', null, text)));
+    this.prompt.classList.add('show');
+  }
+
+  hidePrompt(): void {
+    this.prompt.classList.remove('show');
+  }
+
+  banner(title: string, sub = ''): void {
+    this.center.replaceChildren(h('div', { class: 'hud-banner' }, h('div', { class: 'big' }, title), sub ? h('div', { class: 'small' }, sub) : null));
+  }
+
+  clearCenter(): void {
+    this.center.replaceChildren();
+  }
+
+  setTrackTitle(_t: Track): void {}
+}

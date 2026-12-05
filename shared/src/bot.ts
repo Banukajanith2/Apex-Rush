@@ -1,6 +1,6 @@
-import type { CarState } from './car.js';
+import { maxYawRate, type CarState } from './car.js';
 import type { CarStats } from './cars.js';
-import { CAR_HALF_WIDTH, CENTRIFUGAL_K } from './constants.js';
+import { CAR_HALF_WIDTH } from './constants.js';
 import type { Input } from './input.js';
 import { clamp, loopDelta } from './math.js';
 import { Rng } from './rng.js';
@@ -75,11 +75,14 @@ export class BotDriver {
     }
     target = clamp(target, -halfW, halfW);
 
-    // Steering: feed-forward against the outward push plus PD on the line.
-    const authority = (12 + v * 0.3) * stats.handling;
-    const ff = (CENTRIFUGAL_K * car.v * car.v * S.curvR) / authority;
-    let steer = ff + (target - car.d) * 0.22 - car.vd * 0.16;
-    if (car.drifting) steer = (steer - car.driftDir * 0.5) / 0.65;
+    // Steering: follow the road's turn rate (feed-forward) and steer the heading toward the line.
+    const rate = maxYawRate(Math.abs(car.v), stats) * (car.drifting ? 1.3 : 1);
+    const denom = Math.max(0.6, Math.min(1.4, 1 - S.curvR * car.d));
+    const roadRate = (S.curvR * car.v) / denom;
+    const wantHeading = clamp((target - car.d) * 0.05, -0.22, 0.22);
+    const needRate = roadRate + (wantHeading - car.yawOffset) * (2 + skill * 1.5);
+    let steer = needRate / Math.max(rate, 0.05);
+    if (car.drifting) steer -= car.driftDir * 0.35;
     out.steer = clamp(steer, -1, 1);
 
     out.throttle = 1;
@@ -97,7 +100,7 @@ export class BotDriver {
     if (skill > 0.35 && sharp && !car.drifting && this.rng.chance(skill * 0.05)) this.driftHold = 1.2 + skill;
     if (car.drifting && (Math.sign(kAhead) !== car.driftDir || Math.abs(kAhead) < 0.004)) this.driftHold = 0;
     out.drift = this.driftHold > 0 && (car.drifting || sharp);
-    if (out.drift && !car.drifting) out.steer = Math.sign(kAhead) || 1;
+    if (out.drift && !car.drifting && Math.abs(out.steer) < 0.35) out.steer = (Math.sign(kAhead) || 1) * 0.4;
 
     // Tricks on big jumps.
     if (car.airborne && !car.falling && car.airTime < 0.05 && car.vy > 6) {

@@ -4,6 +4,7 @@ import { carStats } from './cars.js';
 import { SIM_DT } from './constants.js';
 import { createInput, decodeFrame, encodeFrame, quantizeInput } from './input.js';
 import { LocalRaceSession, type RaceConfig } from './race.js';
+import { BotDriver } from './bot.js';
 import { GhostPlayer, GhostRecorder, fromBase64, toBase64 } from './ghost.js';
 import { RacerProgress, driveTick } from './progress.js';
 import { buildTrack, createSample, sampleTrack } from './track/track.js';
@@ -42,12 +43,12 @@ describe('car step', () => {
     expect(c.d).toBeLessThan(-0.5);
   });
 
-  it('hits the soft wall instead of leaving a closed edge', () => {
+  it('scrapes along the wall on a shallow hit', () => {
     const c = createCarState();
     placeCar(c, 20, 0, 40);
+    c.yawOffset = 0.12;
     const inp = createInput();
     inp.throttle = 1;
-    inp.steer = 1;
     let wall = false;
     for (let i = 0; i < 120; i++) {
       stepCar(c, inp, sky, carStats('rookie'), SIM_DT);
@@ -56,6 +57,60 @@ describe('car step', () => {
     expect(wall).toBe(true);
     expect(c.falling).toBe(false);
     expect(Math.abs(c.d)).toBeLessThan(9);
+  });
+
+  it('goes over the rail on a steep, fast hit', () => {
+    const c = createCarState();
+    placeCar(c, 20, 0, 40);
+    c.yawOffset = 0.6;
+    const inp = createInput();
+    inp.throttle = 1;
+    let fell = false;
+    for (let i = 0; i < 60; i++) {
+      stepCar(c, inp, sky, carStats('rookie'), SIM_DT);
+      if (c.events & CarEvent.FELL) fell = true;
+    }
+    expect(fell).toBe(true);
+    expect(c.falling).toBe(true);
+  });
+
+  it('keeps its heading with no input: no steering assist', () => {
+    const S = createSample();
+    let bendS = 0;
+    for (let s = 0; s < sky.length; s++) {
+      sampleTrack(sky, s, S);
+      if (S.curvR > 1 / 200) { bendS = s; break; }
+    }
+    const c = createCarState();
+    placeCar(c, bendS, 0, 30);
+    const inp = createInput();
+    inp.throttle = 1;
+    let hit = false;
+    for (let i = 0; i < 60 * 6 && !hit; i++) {
+      stepCar(c, inp, sky, carStats('rookie'), SIM_DT);
+      if (c.events & (CarEvent.WALL | CarEvent.FELL)) hit = true;
+    }
+    expect(hit).toBe(true);
+  });
+
+  it('respawns where it fell, standing still', () => {
+    const c = createCarState();
+    placeCar(c, 600, 0, 40);
+    c.yawOffset = 0.7;
+    const inp = createInput();
+    inp.throttle = 1;
+    const progress = new RacerProgress(sky);
+    progress.init(c.s);
+    let fellAt = -1;
+    let respawned = false;
+    for (let i = 0; i < 60 * 4 && !respawned; i++) {
+      const res = driveTick(c, progress, inp, sky, carStats('rookie'), SIM_DT);
+      if (c.falling && fellAt < 0) fellAt = c.fallS;
+      if (res === 1) respawned = true;
+    }
+    expect(respawned).toBe(true);
+    expect(Math.abs(c.s - fellAt)).toBeLessThan(60);
+    expect(c.d).toBeCloseTo(0, 1);
   });
 
   it('launches off a kicker and lands', () => {
@@ -210,19 +265,17 @@ describe('ghost', () => {
     const s = new LocalRaceSession(cfg);
     const rec = new GhostRecorder();
     const inp = createInput();
+    const driver = new BotDriver(0.6, 5);
     let lapEnd: { s: number; d: number; v: number } | null = null;
     let ghost = null;
     let t = 0;
     while (!s.over && t++ < 60 * 200) {
-      // A scripted, wobbly driver with resets and nitro.
-      inp.throttle = 1;
-      inp.steer = Math.sin(t * 0.013) * 0.7;
-      inp.nitro = t % 600 < 90;
-      inp.drift = t % 400 > 330;
-      inp.trick = t % 50 === 0;
+      // A bot drives the "human" car, plus a reset and some tricks.
+      const r = s.racers[0]!;
+      driver.update(r.car, s.track, r.stats, SIM_DT, inp);
+      inp.trick = inp.trick || t % 50 === 0;
       inp.reset = t === 2500;
       s.setInput(0, inp);
-      const r = s.racers[0]!;
       if (rec.recording) rec.push(r.input);
       s.tick(SIM_DT);
       for (const e of s.drainEvents()) {
