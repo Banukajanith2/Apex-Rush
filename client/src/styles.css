@@ -158,6 +158,21 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 
 /* Speed and nitro (bottom right). */
 .hud-gauge { position: absolute; right: 0; bottom: 18px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+/* Nitro kick: a short jolt of the whole gauge, the digits flash hot white-amber and settle. */
+.hud-gauge.kick { animation: gaugeKick 0.42s cubic-bezier(0.3, 0.7, 0.4, 1); }
+.hud .hud-gauge.kick .hud-speed-n { animation: digitsKick 0.6s ease-out; }
+@keyframes gaugeKick {
+  0% { transform: translate(0, 0) scale(1); }
+  12% { transform: translate(-7px, 3px) scale(1.06); }
+  26% { transform: translate(5px, -2px) scale(1.04); }
+  42% { transform: translate(-3px, 1px) scale(1.02); }
+  60% { transform: translate(2px, 0) scale(1.01); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+@keyframes digitsKick {
+  0% { color: #fff; text-shadow: 0 0 18px rgba(255, 178, 26, 0.95), 0 0 4px #fff; }
+  100% { text-shadow: none; }
+}
 .gauge-main { display: flex; align-items: center; gap: 18px; padding: 8px 26px 8px 30px; min-width: 430px;
   background: linear-gradient(90deg, rgba(20, 30, 37, 0.7), rgba(30, 44, 53, 0.92)); clip-path: polygon(22px 0, 100% 0, 100% 100%, 0 100%); }
 .gauge-main::before { content: ''; position: absolute; left: 22px; right: 0; top: 0; height: 1px; background: var(--edge); }

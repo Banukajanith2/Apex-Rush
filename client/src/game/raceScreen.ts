@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import {
   CarEvent,
+  createSample,
   GhostPlayer,
+  loopDelta,
+  sampleTrack,
+  TrackFlag,
   GhostRecorder,
   type CarId,
   type GhostData,
@@ -95,6 +99,7 @@ const TUTORIAL: Record<string, [string[], string]> = {
 const _p = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _d = new THREE.Vector3();
+const _ts = createSample();
 
 export class RaceScreen {
   readonly rc: RaceController;
@@ -119,6 +124,11 @@ export class RaceScreen {
   private finishedLocal = false;
   private resultSent = false;
   private wasNitro = false;
+  /** Pass-by whooshes: the focused car's s last frame, and how far inside a tunnel the sound is (0..1). */
+  private passS: number | null = null;
+  private tunnelMix = 0;
+  /** Time of the last whoosh per side (left, centre, right): dense streets would otherwise hiss continuously. */
+  private readonly passAt = [0, 0, 0];
   private wasBraking = false;
   onResult: ((r: RaceResult) => void) | null = null;
 
@@ -425,8 +435,31 @@ export class RaceScreen {
     const str = this.frameStrength[rc.focus]!;
     if (!rc.paused) {
       const sliding = !fr.car.airborne && (fr.car.drifting || Math.abs(fr.car.slip) > 0.15) && fr.car.v > 12 ? 1 : 0;
-      a.loops(sliding, fr.car.nitroActive, fr.car.v, fr.car.draft * fr.car.towPower);
-      if (fr.car.nitroActive && !this.wasNitro) a.nitroStart();
+      const track = s.track;
+      const inTunnel = (sampleTrack(track, fr.car.s, _ts).flags & TrackFlag.TUNNEL) !== 0;
+      this.tunnelMix += ((inTunnel ? 1 : 0) - this.tunnelMix) * Math.min(1, dt * 5);
+      a.loops(sliding, fr.car.nitroActive, fr.car.v, fr.car.draft * fr.car.towPower, this.tunnelMix);
+      // Whoosh past lamp posts, trees, signs, gantries, pylons and tunnel mouths.
+      if (this.passS !== null && !fr.car.falling) {
+        const moved = loopDelta(this.passS, fr.car.s, track.length);
+        if (moved > 0 && moved < 40) {
+          for (const p of rc.world.passBys) {
+            const ahead = loopDelta(this.passS, p.s, track.length);
+            if (ahead <= 0 || ahead > moved) continue;
+            const off = p.d === 0 ? 0 : p.d - fr.car.d;
+            const side = p.d === 0 ? 1 : off < 0 ? 0 : 2;
+            if (rc.time - this.passAt[side]! < (p.size >= 1 ? 0.05 : 0.14)) continue;
+            this.passAt[side] = rc.time;
+            const near = 1 / (1 + Math.max(0, Math.abs(off) - 1.5) / 3);
+            a.passBy(p.size, off / 6, fr.car.v, near);
+          }
+        }
+      }
+      this.passS = fr.car.s;
+      if (fr.car.nitroActive && !this.wasNitro) {
+        a.nitroStart();
+        if (rc.focus === s.localIndex) this.hud.nitroKick();
+      }
       // Brake squeal on a hard stop at speed, once per press.
       const braking = fr.input.brake > 0.5 && fr.car.v > 18 && !fr.car.airborne;
       if (braking !== this.wasBraking) a.brake(braking, fr.car.v);

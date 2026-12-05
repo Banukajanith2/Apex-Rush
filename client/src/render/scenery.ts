@@ -7,6 +7,13 @@ import { concreteTexture, coneTexture, facadeTextures, signTexture, softDotTextu
 const S = createSample();
 type Disp = { dispose(): void }[];
 
+/** A roadside object the car can whoosh past: track position, lateral offset (0 = spans the road), loudness class. */
+export interface PassBy {
+  s: number;
+  d: number;
+  size: number;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Noise
 // ---------------------------------------------------------------------------------------------
@@ -271,13 +278,14 @@ export function addPiers(scene: THREE.Scene, track: Track, theme: ThemeStyle, gr
 }
 
 /** Street lights on the barrier crests (alternating sides) with glowing heads after dusk. */
-export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, disp: Disp): void {
+export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, disp: Disp, pass: PassBy[] = []): void {
   const spots: { s: number; side: number }[] = [];
   let side = 1;
   for (let s = 18; s < track.length - 10; s += 34) {
     sampleTrack(track, s, S);
     if (S.flags & (TrackFlag.LOOP | TrackFlag.GAP | TrackFlag.OPEN_EDGE | TrackFlag.RAMP) || S.uy < 0.95 || inRange(track, track.loops, s, 25)) continue;
     spots.push({ s, side });
+    pass.push({ s, d: side * (S.width / 2 + 0.36), size: 0 });
     side = -side;
   }
   const pole = new THREE.CylinderGeometry(0.09, 0.14, 9, 8).translate(0, 4.5 + 0.9, 0);
@@ -332,7 +340,7 @@ export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sk
 }
 
 /** Overhead sign gantries at checkpoints, and the start/finish gantry with a light bar. */
-export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, trackName: string, disp: Disp): void {
+export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, trackName: string, disp: Disp, pass: PassBy[] = []): void {
   const steel = new THREE.MeshStandardMaterial({ color: theme.steel, metalness: 0.8, roughness: 0.42 });
   disp.push(steel);
   const basis = new THREE.Matrix4();
@@ -344,6 +352,7 @@ export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle,
     scene.add(obj);
   };
   const gantry = (s: number, lines: string[], start: boolean): void => {
+    pass.push({ s, d: 0, size: 1 });
     sampleTrack(track, s, S);
     const hw = S.width / 2 + 0.36;
     const H = start ? 8.2 : 7.2;
@@ -390,7 +399,7 @@ export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle,
 }
 
 /** Cable-stayed pylons on the longest straight: two A-frame towers with fanned stays. */
-export function addPylons(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, disp: Disp): THREE.Vector3[] {
+export function addPylons(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, disp: Disp, pass: PassBy[] = []): THREE.Vector3[] {
   // Find straight runs.
   const runs: { s: number; len: number }[] = [];
   let start = -1;
@@ -413,6 +422,7 @@ export function addPylons(scene: THREE.Scene, track: Track, theme: ThemeStyle, s
     if (run.len < 160) continue;
     const towers = run.len > 320 ? [run.s + run.len * 0.3, run.s + run.len * 0.7] : [run.s + run.len / 2];
     for (const ts of towers) {
+      pass.push({ s: ts, d: 0, size: 1.5 });
       sampleTrack(track, ts, S);
       const hw = S.width / 2 + 1.6;
       const H = 46;

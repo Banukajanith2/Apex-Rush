@@ -149,6 +149,14 @@ export class Hud {
   }
 
   /** Online: show the ping to the host (ms), or 'host' for the host. Colour by quality. */
+  /** Nitro fired: the speedometer jolts and the digits flash (restarts if it fires again mid-animation). */
+  nitroKick(): void {
+    const g = this.gauge;
+    g.classList.remove('kick');
+    void g.offsetWidth;
+    g.classList.add('kick');
+  }
+
   setNet(ping: number | null | 'host'): void {
     const el = this.net;
     el.hidden = false;

@@ -23,7 +23,7 @@ import {
   TILE_TUNNEL_CEIL,
   TILE_TUNNEL_WALL,
 } from './cityTextures';
-import { addTowers } from './scenery';
+import { addTowers, type PassBy } from './scenery';
 import { softDotTexture } from './textures';
 
 /**
@@ -298,7 +298,7 @@ export interface Downtown {
   dispose(): void;
 }
 
-export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, quality: QualityProfile): Downtown {
+export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, quality: QualityProfile, pass: PassBy[] = []): Downtown {
   const disp: { dispose(): void }[] = [];
   const S = createSample();
   const rng = new Rng(Math.round(track.length) * 31 + 5);
@@ -515,6 +515,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   const lightMats: THREE.Matrix4[] = [];
   const tunnelGeo = new CityGeo();
   for (const t of tunnels) {
+    pass.push({ s: t.s0, d: 0, size: 2 }, { s: t.s1 % L, d: 0, size: 2 });
     const design = 4; // art deco limestone
     const fd = FACADES[design]!;
     const H = 9 * fd.mh;
@@ -788,6 +789,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       const hw = hwAt(s);
       const m = at(s, side * (hw + 0.75));
       lampMats.push(m);
+      pass.push({ s, d: side * (hw + 0.75), size: 0 });
       glow.push(v3(0, 4.35, 0).applyMatrix4(m));
       pools.push(at(s, side * (hw - 1.2), 0.03));
     }
@@ -918,6 +920,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         if (roll < 0.34 && free(s, side, 2.5)) {
           take(s, side, 2.5);
           trees.push(at(s, side * (hw + 2.0), KERB_H, rng.range(0, 6.28), rng.range(0.85, 1.15)));
+          pass.push({ s, d: side * (hw + 2.0), size: 0.5 });
         } else if (roll < 0.52 && free(s, side, 0.6)) {
           take(s, side, 0.6);
           bins.push(at(s, side * (hw + 0.75)));

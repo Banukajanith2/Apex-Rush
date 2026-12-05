@@ -5,9 +5,10 @@ import { SKIES, THEMES, type SkyStyle, type ThemeStyle } from './themes';
 import { createLighting, createSky, skyEnvironment, type Lighting } from './sky';
 import { buildTrackVisual, type TrackVisual } from './trackMesh';
 import { coinTextures, nitroBottleTexture, roadblockTexture } from './textures';
-import { addBeacons, addGantries, addLamps, addMesas, addPeaks, addPiers, addPylons, addTowers, hazardModel } from './scenery';
+import { addBeacons, addGantries, addLamps, addMesas, addPeaks, addPiers, addPylons, addTowers, hazardModel, type PassBy } from './scenery';
 import type { QualityProfile } from './renderer';
 import { buildDowntown, type Downtown } from './downtown';
+import { addRoadDetail } from './roadDetail';
 
 const _S = createSample();
 const _m = new THREE.Matrix4();
@@ -40,6 +41,8 @@ export interface World {
   lighting: Lighting;
   trackVisual: TrackVisual;
   coins: THREE.InstancedMesh;
+  /** Roadside objects for pass-by whooshes, sorted by s. */
+  passBys: PassBy[];
   update(time: number, cameraPos: THREE.Vector3, taken: PickupsTaken | null): void;
   dispose(): void;
 }
@@ -107,16 +110,18 @@ export function buildWorld(
   const trackVisual = buildTrackVisual(track, theme, sky);
   scene.add(trackVisual.group);
   disposables.push(trackVisual);
+  addRoadDetail(scene, track, theme, sky, disposables);
 
+  const passBys: PassBy[] = [];
   if (!street) {
     addPiers(scene, track, theme, groundY, disposables);
-    addLamps(scene, track, theme, sky, disposables);
+    addLamps(scene, track, theme, sky, disposables, passBys);
   }
-  addGantries(scene, track, theme, sky, track.name, disposables);
-  const beacons: THREE.Vector3[] = street ? [] : addPylons(scene, track, theme, sky, disposables);
+  addGantries(scene, track, theme, sky, track.name, disposables, passBys);
+  const beacons: THREE.Vector3[] = street ? [] : addPylons(scene, track, theme, sky, disposables, passBys);
   let downtown: Downtown | null = null;
   if (street) {
-    downtown = buildDowntown(scene, track, theme, sky, quality);
+    downtown = buildDowntown(scene, track, theme, sky, quality, passBys);
     disposables.push(downtown);
     beacons.push(...downtown.roofs);
   }
@@ -271,6 +276,7 @@ export function buildWorld(
     lighting,
     trackVisual,
     coins,
+    passBys: passBys.sort((a, b) => a.s - b.s),
     update(time: number, cameraPos: THREE.Vector3, taken: PickupsTaken | null) {
       trackVisual.update(time);
       skyRig.update(time, cameraPos);

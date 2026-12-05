@@ -443,7 +443,39 @@ export class AudioEngine {
   }
 
   /** `draft`: 0-1 slipstream strength (an airy swell on the wind loop). */
-  loops(drift: number, nitro: boolean, speed: number, draft = 0): void {
+  /**
+   * Passing a roadside object (Burnout-style pass-by): a band-passed noise swell that sweeps down in pitch as it goes
+   * by, panned to its side. `size` 0 = post or lamp, 1 = gantry or pylon, 2 = tunnel mouth; `near` 0..1 = how close.
+   */
+  passBy(size: number, pan: number, speed: number, near: number): void {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const k = Math.min(1, Math.max(0, (speed - 22) / 40));
+    const vol = k * (0.05 + size * 0.05) * (0.35 + near * 0.65);
+    if (vol < 0.004) return;
+    const t = ctx.currentTime;
+    const dur = 0.16 + size * 0.14 + (1 - k) * 0.08;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 1.4 - size * 0.35;
+    const f0 = (size >= 2 ? 900 : 1700 + k * 1300) * (0.9 + Math.random() * 0.2);
+    // Doppler: pitch high on the approach, falling as it passes.
+    f.frequency.setValueAtTime(f0, t);
+    f.frequency.exponentialRampToValueAtTime(f0 * 0.45, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.3);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    src.connect(f).connect(g).connect(p).connect(this.raceBus);
+    src.start(t, Math.random() * 1.5);
+    src.stop(t + dur + 0.02);
+  }
+
+  loops(drift: number, nitro: boolean, speed: number, draft = 0, tunnel = 0): void {
     if (!this.ctx || !this.screech || !this.whoosh || !this.wind) return;
     const t = this.ctx.currentTime;
     this.screech.gain.gain.setTargetAtTime(drift * 0.16, t, 0.04);
@@ -451,8 +483,9 @@ export class AudioEngine {
     this.whoosh.gain.gain.setTargetAtTime(nitro ? 0.22 : 0, t, 0.08);
     this.whoosh.filter.frequency.setTargetAtTime(nitro ? 2600 : 800, t, 0.25);
     const w = Math.max(0, speed - 15) / 50;
-    this.wind.gain.gain.setTargetAtTime(Math.min(0.12, w * 0.12) + draft * 0.1, t, 0.1);
-    this.wind.filter.frequency.setTargetAtTime(300 + w * 900 + draft * 1400, t, 0.1);
+    // In a tunnel the rush of air is louder and boomier, the walls close by.
+    this.wind.gain.gain.setTargetAtTime(Math.min(0.12, w * 0.12) * (1 + tunnel * 1.4) + draft * 0.1, t, 0.1);
+    this.wind.filter.frequency.setTargetAtTime((300 + w * 900) * (1 - tunnel * 0.4) + draft * 1400, t, 0.1);
   }
 
   // ---- One-shots ----------------------------------------------------------
