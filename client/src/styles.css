@@ -192,7 +192,13 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .mm-foot { position: absolute; left: 0; right: 0; bottom: 0; height: 44px; display: flex; align-items: center; gap: 26px; padding: 0 6vw; font: 600 13px var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim);
   background: linear-gradient(90deg, rgba(14, 22, 28, 0.92), rgba(14, 22, 28, 0.55)); border-top: 1px solid var(--line); }
 .mm-foot kbd { font-size: 12px; }
-.mm-ver { margin-left: auto; color: var(--ink-faint); }
+.mm-credit { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--ink-faint); }
+.mm-credit a { color: var(--ink-dim); text-decoration: none; transition: color 0.15s, background 0.15s; }
+.mm-author { padding: 3px 8px; margin-left: -4px; clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); color: var(--ink) !important; }
+.mm-author:hover, .mm-author:focus-visible { color: var(--accent-ink) !important; background: var(--accent); outline: none; }
+.mm-gh { display: flex; }
+.mm-gh svg { width: 18px; height: 18px; }
+.mm-gh:hover, .mm-gh:focus-visible { color: var(--accent) !important; outline: none; }
 
 /* Title screen (first load): centred title over a blurred scene, morphing into the menu on the first key or click. */
 .mm-veil { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: rgba(6, 10, 13, 0.38);
