@@ -50,6 +50,7 @@ export class RaceController {
       });
       this.world.scene.add(model.root);
       this.views.push(new CarView(model, this.session.track));
+      if (config.timeOfDay === 'night' && (r.config.kind === 'human' || renderer.profile.shadowSize > 0)) addHeadlights(model.root);
     }
     this.focus = Math.max(0, this.session.localIndex);
     renderer.setView(this.world.scene, this.camera, this.world.sky.grade);
@@ -80,6 +81,14 @@ export class RaceController {
       const v = this.views[i]!;
       v.braking = r.input.brake > 0;
       v.update(r.prev, r.car, alpha, this.paused ? 0 : dt, this.time);
+      // Finished bots coast to a stop (shared race logic), fade to a ghost and leave the track.
+      if (r.finished && r.config.kind === 'bot') {
+        if (r.finishedFor > 1.2 && !v.retiring) {
+          v.retiring = true;
+          v.model.setGhost(true);
+        }
+        v.hidden = r.finishedFor > 3.5;
+      }
     }
     const fv = this.views[this.focus]!;
     const fr = s.racers[this.focus]!;
@@ -111,4 +120,16 @@ export class RaceController {
     for (const v of this.views) v.model.dispose();
     this.world.dispose();
   }
+}
+
+/**
+ * Night headlights: one shadowless spotlight per car, aimed down the road. Bright enough to read the road ahead, with a
+ * short reach (it fades out after ~45 m), so night racing stays harder than day.
+ */
+function addHeadlights(root: THREE.Object3D): void {
+  const light = new THREE.SpotLight(0xe8f0ff, 450, 46, 0.42, 0.6, 1);
+  // Cars face -z; the light sits at the nose, the target well ahead and down on the road.
+  light.position.set(0, 0.75, -2.1);
+  light.target.position.set(0, 0, -26);
+  root.add(light, light.target);
 }

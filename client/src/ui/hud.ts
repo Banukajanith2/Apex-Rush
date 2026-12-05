@@ -29,6 +29,8 @@ export class Hud {
   private readonly dots: SVGCircleElement[] = [];
   private readonly center: HTMLElement;
   private readonly toasts: HTMLElement;
+  /** Left-side cards for opponents who crossed the line before the player. */
+  private readonly finishers = h('div', { class: 'hud-finishers' });
   private readonly prompt: HTMLElement;
   private readonly fps: HTMLElement;
   private readonly mapScale: { minX: number; minZ: number; k: number };
@@ -118,6 +120,7 @@ export class Hud {
         opts.showCoins ? h('div', { class: 'hud-coins panel' }, svgEl(ICONS.coin, 'coin'), this.coins) : null,
       ),
       this.center,
+      this.finishers,
       this.toasts,
       this.prompt,
       h('div', { class: 'hud-map-box' },
@@ -148,6 +151,8 @@ export class Hud {
       sampleTrack(s.track, r.car.s, S);
       this.dots[i]!.setAttribute('cx', this.mx(S.px).toFixed(1));
       this.dots[i]!.setAttribute('cy', this.mz(S.pz).toFixed(1));
+      // Finished bots leave the track (see RaceController): drop them from the map too.
+      this.dots[i]!.style.display = r.finished && r.config.kind === 'bot' && r.finishedFor > 3.5 ? 'none' : '';
     });
     if (viewR.position !== this.lastPos) {
       this.pos.textContent = ordinal(viewR.position).replace(/[A-Z]+$/, '');
@@ -203,6 +208,16 @@ export class Hud {
     while (this.toasts.children.length > 3) this.toasts.lastElementChild!.remove();
     setTimeout(() => el.classList.add('out'), 1600);
     setTimeout(() => el.remove(), 2100);
+  }
+
+  /** An opponent finished: name, place and time stay on the left until the race ends. */
+  finisher(name: string, color: number, position: number, time: number): void {
+    this.finishers.append(
+      h('div', { class: 'hud-fin panel', style: `--c:${hexColor(color)}` },
+        h('div', { class: 'hud-fin-top' }, h('i', { class: 'hud-fin-dot' }), h('span', { class: 'hud-fin-name' }, name), h('span', { class: 'hud-fin-pos' }, `${ordinal(position)} place`)),
+        h('div', { class: 'hud-fin-time' }, fmtTime(time)),
+      ),
+    );
   }
 
   /** Tutorial prompt with key caps, e.g. promptKeys(['A','D'], 'Steer'). */

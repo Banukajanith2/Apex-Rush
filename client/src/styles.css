@@ -60,6 +60,13 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .hud-pos.bump .hud-pos-n { animation: bump 0.35s ease-out; }
 .hud-pos-n { font: 800 italic 60px/1 var(--font-display); }
 .hud-pos-n::after { content: attr(data-suffix); font-size: 22px; margin-left: 2px; vertical-align: top; color: var(--ink-dim); }
+.hud-finishers { position: absolute; top: 132px; left: 22px; display: flex; flex-direction: column; gap: 8px; }
+.hud-fin { min-width: 220px; padding: 9px 18px 10px 16px; border-left: 3px solid var(--c, var(--accent)); animation: finIn 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.hud-fin-top { display: flex; align-items: center; gap: 8px; font: 800 italic 20px/1 var(--font-display); text-transform: uppercase; letter-spacing: 0.02em; }
+.hud-fin-dot { width: 10px; height: 10px; background: var(--c, var(--accent)); transform: rotate(45deg); flex: none; }
+.hud-fin-pos { margin-left: auto; padding-left: 14px; color: var(--accent); }
+.hud-fin-time { margin: 5px 0 0 18px; font: 700 italic 17px/1 var(--font-display); letter-spacing: 0.06em; color: var(--ink-dim); }
+@keyframes finIn { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
 .hud-pos-of { font: 700 italic 26px var(--font-display); color: var(--ink-dim); align-self: flex-end; margin-bottom: 6px; }
 
 /* Lap and time (top centre, trapezoid). */

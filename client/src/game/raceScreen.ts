@@ -176,6 +176,11 @@ export class RaceScreen {
         break;
       case 'lap':
       case 'finish':
+        // An opponent crossing the line before you gets a card on the left: name, place, time.
+        if (e.type === 'finish' && e.racer !== li && local && !local.finished && s.config.mode !== 'timetrial') {
+          const r = s.racers[e.racer]!;
+          this.hud.finisher(r.config.name, r.config.color, e.position, e.time);
+        }
         if (e.racer === li && local) {
           this.lapDone(e.type === 'lap' ? e.time : local.lapTimes[local.lapTimes.length - 1]!);
           if (e.type === 'lap') {
@@ -286,7 +291,9 @@ export class RaceScreen {
       const isLocal = i === s.localIndex;
       const dist = isLocal ? 0 : v.position.distanceTo(cam.position);
       const pan = isLocal ? 0 : camRight.dot(_d.copy(v.position).sub(cam.position).normalize()) * 0.8;
-      a.engine(i, rc.paused ? 0 : r.car.v, rc.paused ? 0 : r.input.throttle, r.car.nitroActive, dist, pan, r.car.airborne);
+      // A retired (hidden) bot is silent.
+      const silent = rc.paused || v.hidden;
+      a.engine(i, silent ? 0 : r.car.v, silent ? 0 : r.input.throttle, r.car.nitroActive, v.hidden ? 1e4 : dist, pan, r.car.airborne);
     });
     const fr = s.racers[rc.focus]!;
     const ev = this.frameEvents[rc.focus]!;

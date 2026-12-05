@@ -52,6 +52,8 @@ export interface Racer {
   progress: RacerProgress;
   bot: BotDriver | null;
   finished: boolean;
+  /** Seconds since this racer crossed the line (0 while racing). Finished bots coast to a stop and retire. */
+  finishedFor: number;
   /** Seconds from GO. */
   finishTime: number;
   estimated: boolean;
@@ -152,6 +154,7 @@ export class LocalRaceSession implements RaceSession {
         progress,
         bot,
         finished: false,
+        finishedFor: 0,
         finishTime: 0,
         estimated: false,
         position: i + 1,
@@ -264,6 +267,17 @@ export class LocalRaceSession implements RaceSession {
       return;
     }
     if (r.bot) r.bot.update(r.car, this.track, r.stats, dt, r.input);
+    if (r.finished) {
+      r.finishedFor += dt;
+      // A bot that has finished lifts off and coasts to a stop instead of lapping the field (the client fades it out).
+      if (r.config.kind === 'bot') {
+        r.input.throttle *= Math.max(0, 1 - r.finishedFor / 1.5);
+        r.input.nitro = false;
+        r.input.drift = false;
+        // Brake only while still rolling: at a standstill the brake input means reverse.
+        r.input.brake = r.finishedFor > 1.5 && r.car.v > 1 ? 0.6 : 0;
+      }
+    }
     const res = driveTick(r.car, r.progress, r.input, this.track, r.stats, dt);
     if (res === DriveResult.RESET) this.events.push({ type: 'reset', racer: r.index });
     r.pendingEvents |= r.car.events;
@@ -313,6 +327,8 @@ export class LocalRaceSession implements RaceSession {
         const cb = b.car;
         if (a.config.kind === 'remote' && b.config.kind === 'remote') continue;
         if (ca.falling || cb.falling || ca.blink > 0 || cb.blink > 0 || Math.abs(ca.y - cb.y) > 1.4) continue;
+        // Finished bots are retiring: they no longer block anyone.
+        if ((a.finished && a.config.kind === 'bot') || (b.finished && b.config.kind === 'bot')) continue;
         const ds = loopDelta(ca.s, cb.s, L);
         const dd = cb.d - ca.d;
         const px = CAR_LENGTH - Math.abs(ds);

@@ -54,6 +54,8 @@ export class CarView {
   private pitch = 0;
   braking = false;
   hidden = false;
+  /** A finished bot on its way out: drawn as a translucent ghost, then hidden. */
+  retiring = false;
 
   constructor(readonly model: CarModel, private readonly track: Track) {}
 
