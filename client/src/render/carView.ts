@@ -1,0 +1,112 @@
+import * as THREE from 'three';
+import { createCarState, createSample, loopDelta, sampleTrack, TrickKind, wrapS, type CarState, type Track, type TrackSample } from '@apex/shared';
+import type { CarModel } from './carFactory';
+
+const easeTrick = (t: number): number => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+
+/** Interpolate the render-relevant fields of two car states. */
+export function interpCar(a: CarState, b: CarState, alpha: number, L: number, out: CarState): CarState {
+  out.s = wrapS(a.s + loopDelta(a.s, b.s, L) * alpha, L);
+  // A reset teleports the car: do not smear across it.
+  if (Math.abs(loopDelta(a.s, b.s, L)) > 30) out.s = b.s;
+  out.d = a.d + (b.d - a.d) * alpha;
+  out.y = a.y + (b.y - a.y) * alpha;
+  out.v = a.v + (b.v - a.v) * alpha;
+  out.vy = a.vy + (b.vy - a.vy) * alpha;
+  out.yawOffset = a.yawOffset + (b.yawOffset - a.yawOffset) * alpha;
+  out.steerVis = a.steerVis + (b.steerVis - a.steerVis) * alpha;
+  out.latAcc = a.latAcc + (b.latAcc - a.latAcc) * alpha;
+  out.trick = b.trick;
+  out.trickDir = b.trickDir;
+  out.trickT = b.trick === a.trick && b.trickT >= a.trickT ? a.trickT + (b.trickT - a.trickT) * alpha : b.trickT;
+  out.airborne = b.airborne;
+  out.falling = b.falling;
+  out.fallTime = b.fallTime;
+  out.nitroActive = b.nitroActive;
+  out.drifting = b.drifting;
+  out.driftDir = b.driftDir;
+  out.blink = b.blink;
+  out.boostTime = b.boostTime;
+  out.nitro = b.nitro;
+  return out;
+}
+
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _qa = new THREE.Quaternion();
+const _r = new THREE.Vector3();
+const _u = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const AX = new THREE.Vector3(1, 0, 0);
+const AY = new THREE.Vector3(0, 1, 0);
+const AZ = new THREE.Vector3(0, 0, 1);
+
+export class CarView {
+  readonly state: CarState = createCarState();
+  readonly frame: TrackSample = createSample();
+  /** World-space forward of the car body (after yaw). */
+  readonly forward = new THREE.Vector3();
+  readonly up = new THREE.Vector3(0, 1, 0);
+  readonly position = new THREE.Vector3();
+  private wheelSpin = 0;
+  private lean = 0;
+  private pitch = 0;
+  braking = false;
+  hidden = false;
+
+  constructor(readonly model: CarModel, private readonly track: Track) {}
+
+  update(prev: CarState, cur: CarState, alpha: number, dt: number, time: number): void {
+    const st = interpCar(prev, cur, alpha, this.track.length, this.state);
+    const f = sampleTrack(this.track, st.s, this.frame);
+    this.position.set(f.px + f.rx * st.d + f.ux * st.y, f.py + f.ry * st.d + f.uy * st.y, f.pz + f.rz * st.d + f.uz * st.y);
+    _r.set(f.rx, f.ry, f.rz);
+    _u.set(f.ux, f.uy, f.uz);
+    _b.set(-f.tx, -f.ty, -f.tz);
+    _m.makeBasis(_r, _u, _b);
+    _q.setFromRotationMatrix(_m);
+    // Heading relative to the rail.
+    _qa.setFromAxisAngle(AY, -st.yawOffset);
+    _q.multiply(_qa);
+    // Nose follows the flight path in the air.
+    const targetPitch = st.airborne && !st.falling ? Math.atan2(st.vy, Math.max(st.v, 8)) * 0.55 : 0;
+    this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 8);
+    _qa.setFromAxisAngle(AX, this.pitch + (st.falling ? -st.fallTime * 1.2 : 0));
+    _q.multiply(_qa);
+    // Tricks.
+    if (st.trick === TrickKind.SPIN) {
+      _qa.setFromAxisAngle(AY, -easeTrick(st.trickT) * Math.PI * 2 * st.trickDir);
+      _q.multiply(_qa);
+    } else if (st.trick === TrickKind.ROLL) {
+      _qa.setFromAxisAngle(AZ, -easeTrick(st.trickT) * Math.PI * 2 * st.trickDir);
+      _q.multiply(_qa);
+    }
+    const root = this.model.root;
+    root.position.copy(this.position);
+    root.quaternion.copy(_q);
+    this.forward.set(0, 0, -1).applyQuaternion(_q);
+    this.up.copy(_u);
+
+    // Body lean from lateral acceleration and drift.
+    const targetLean = THREE.MathUtils.clamp(st.latAcc * 0.006, -0.09, 0.09) + (st.drifting ? -st.driftDir * 0.05 : 0);
+    this.lean += (targetLean - this.lean) * Math.min(1, dt * 6);
+    this.model.body.rotation.z = st.airborne ? 0 : this.lean;
+
+    // Wheels.
+    this.wheelSpin -= (st.v * dt) / this.model.wheelRadius;
+    for (const w of this.model.wheels) w.rotation.x = this.wheelSpin;
+    for (const p of this.model.steer) p.rotation.y = -st.steerVis * 0.42;
+
+    // Lights and nitro.
+    this.model.tail.color.setRGB(this.braking ? 6 : 1.6, this.braking ? 0.3 : 0.1, this.braking ? 0.4 : 0.15);
+    for (const fl of this.model.flames) {
+      fl.visible = st.nitroActive || st.boostTime > 0.2;
+      if (fl.visible) {
+        const flick = 0.75 + Math.sin(time * 61 + fl.id) * 0.15 + Math.random() * 0.2;
+        const big = st.nitroActive ? 1.2 : 0.7;
+        fl.scale.set(big, big, flick * big * 1.3);
+      }
+    }
+    root.visible = !this.hidden && !(st.blink > 0 && Math.floor(time * 14) % 2 === 0);
+  }
+}

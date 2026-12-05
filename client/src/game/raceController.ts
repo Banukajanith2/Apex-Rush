@@ -1,0 +1,103 @@
+import * as THREE from 'three';
+import { LocalRaceSession, SIM_DT, type RaceConfig, type RaceEvent, type Racer } from '@apex/shared';
+import { buildWorld, type World } from '../render/world';
+import { CarView } from '../render/carView';
+import { ChaseCamera } from '../render/chaseCamera';
+import type { CarFactory } from '../render/carFactory';
+import type { GameRenderer } from '../render/renderer';
+import type { HumanController, Keyboard } from '../input/keyboard';
+
+export interface RaceHooks {
+  /** Called once per fixed tick after the session advanced. */
+  onTick?(rc: RaceController): void;
+  onEvent?(e: RaceEvent, rc: RaceController): void;
+  /** Called every rendered frame with interpolation done. */
+  onFrame?(rc: RaceController, dt: number): void;
+}
+
+/** Runs one race: fixed 60 Hz simulation, interpolated rendering. */
+export class RaceController {
+  readonly session: LocalRaceSession;
+  readonly world: World;
+  readonly views: CarView[] = [];
+  readonly camera: THREE.PerspectiveCamera;
+  readonly chase: ChaseCamera;
+  private acc = 0;
+  time = 0;
+  paused = false;
+  /** Which racer the camera follows. */
+  focus: number;
+  hooks: RaceHooks = {};
+
+  constructor(
+    config: RaceConfig,
+    private readonly renderer: GameRenderer,
+    factory: CarFactory,
+    private readonly human: HumanController | null,
+    readonly keyboard: Keyboard,
+  ) {
+    this.session = new LocalRaceSession(config);
+    this.world = buildWorld(this.session.track, config.timeOfDay, renderer.profile, renderer.renderer, config.coins);
+    this.camera = new THREE.PerspectiveCamera(64, 16 / 9, 0.3, 6000);
+    this.chase = new ChaseCamera(this.camera);
+    for (const r of this.session.racers) {
+      const model = factory.create(r.config.carId, r.config.color);
+      model.root.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) o.castShadow = renderer.profile.shadowSize > 0;
+      });
+      this.world.scene.add(model.root);
+      this.views.push(new CarView(model, this.session.track));
+    }
+    this.focus = Math.max(0, this.session.localIndex);
+    renderer.setView(this.world.scene, this.camera);
+  }
+
+  get local(): Racer | null {
+    return this.session.localIndex >= 0 ? this.session.racers[this.session.localIndex]! : null;
+  }
+
+  frame(dt: number): void {
+    dt = Math.min(dt, 0.1);
+    if (!this.paused) {
+      this.acc += dt;
+      let steps = 0;
+      while (this.acc >= SIM_DT && steps < 6) {
+        this.step();
+        this.acc -= SIM_DT;
+        steps++;
+      }
+      if (steps === 6) this.acc = 0;
+      this.time += dt;
+    }
+    const alpha = this.paused ? 1 : this.acc / SIM_DT;
+    const s = this.session;
+    for (let i = 0; i < this.views.length; i++) {
+      const r = s.racers[i]!;
+      const v = this.views[i]!;
+      v.braking = r.input.brake > 0;
+      v.update(r.prev, r.car, alpha, this.paused ? 0 : dt, this.time);
+    }
+    const fv = this.views[this.focus]!;
+    const fr = s.racers[this.focus]!;
+    this.chase.update(fv, this.paused ? 0 : dt, fv.state.v, fr.car.nitroActive);
+    this.world.lighting.follow(fv.position);
+    this.world.update(this.time, this.camera.position, this.local ? this.local.coinTaken : null);
+    this.hooks.onFrame?.(this, dt);
+    this.renderer.render(dt);
+  }
+
+  private step(): void {
+    const s = this.session;
+    if (this.human && this.local && !this.local.finished) {
+      s.setInput(s.localIndex, this.human.update(SIM_DT));
+    }
+    s.tick(SIM_DT);
+    this.hooks.onTick?.(this);
+    for (const e of s.drainEvents()) this.hooks.onEvent?.(e, this);
+  }
+
+  dispose(): void {
+    for (const v of this.views) v.model.dispose();
+    this.world.dispose();
+  }
+}

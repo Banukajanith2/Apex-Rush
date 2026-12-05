@@ -1,0 +1,23 @@
+@import '@fontsource/exo-2/700-italic.css';
+@import '@fontsource/exo-2/800-italic.css';
+@import '@fontsource/exo-2/600.css';
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/600.css';
+
+:root {
+  --font-display: 'Exo 2', system-ui, sans-serif;
+  --font-text: 'Inter', system-ui, sans-serif;
+  --ink: #f4f6ff;
+  --ink-dim: #b9c0e0;
+  --panel: rgba(16, 14, 44, 0.72);
+  --panel-solid: #16133a;
+  --line: rgba(255, 255, 255, 0.14);
+  --accent: #ff3d7f;
+  --accent-2: #36e2ff;
+  --gold: #ffc83d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a24; color: var(--ink); font-family: var(--font-text); }
+#game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+#ui { position: fixed; inset: 0; pointer-events: none; user-select: none; }
+#ui .interactive, #ui button, #ui input, #ui select { pointer-events: auto; }
