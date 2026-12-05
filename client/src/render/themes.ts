@@ -26,7 +26,7 @@ export interface ThemeStyle {
 /** Sky, light and colour grade per time of day. */
 export interface SkyStyle {
   /** Physical sky (Preetham) parameters; null = night dome. */
-  sky: { elevation: number; azimuth: number; turbidity: number; rayleigh: number; mie: number; g: number; clouds: number; exposure: number } | null;
+  sky: { elevation: number; azimuth: number; turbidity: number; rayleigh: number; mie: number; g: number; clouds: number; exposure: number; sunDisc: number } | null;
   /** Night dome colours. */
   top: number;
   horizon: number;
@@ -100,7 +100,7 @@ export const THEMES: Record<ThemeId, ThemeStyle> = {
 
 export const SKIES: Record<TimeOfDay, SkyStyle> = {
   day: {
-    sky: { elevation: 34, azimuth: 150, turbidity: 3.2, rayleigh: 1.25, mie: 0.004, g: 0.82, clouds: 0.32, exposure: 0.5 },
+    sky: { elevation: 34, azimuth: 150, turbidity: 3.2, rayleigh: 1.25, mie: 0.004, g: 0.82, clouds: 0.32, exposure: 0.5, sunDisc: 1 },
     top: 0x3d6fb5,
     horizon: 0xc9d8e6,
     fog: 0xc3d3e2,
@@ -119,13 +119,13 @@ export const SKIES: Record<TimeOfDay, SkyStyle> = {
     grade: { saturation: 0.86, contrast: 0.28, shadowTint: [-0.012, 0.004, 0.018], highTint: [0.03, 0.016, -0.012], grain: 0.028 },
   },
   dusk: {
-    sky: { elevation: 3.2, azimuth: 250, turbidity: 7.5, rayleigh: 2.6, mie: 0.007, g: 0.88, clouds: 0.25, exposure: 0.5 },
+    sky: { elevation: 3.2, azimuth: 250, turbidity: 7.5, rayleigh: 2.6, mie: 0.0042, g: 0.84, clouds: 0.25, exposure: 0.44, sunDisc: 0.3 },
     top: 0x3a3f6e,
     horizon: 0xf0a070,
     fog: 0xc99079,
     fogDensity: 0.00045,
     sun: 0xffa865,
-    sunIntensity: 2.6,
+    sunIntensity: 2.2,
     hemiSky: 0x8b8fbf,
     hemiGround: 0x6b4a3c,
     hemiIntensity: 0.7,

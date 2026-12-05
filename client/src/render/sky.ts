@@ -24,6 +24,8 @@ function physicalSky(style: SkyStyle): Sky {
   u['cloudDensity']!.value = 0.45;
   u['cloudElevation']!.value = 0.55;
   u['sunPosition']!.value.set(...sunDirection(style));
+  // Scales the sun disc (the stock uniform is an on/off float): a low dusk sun is otherwise blinding once bloom spreads it.
+  u['showSunDisc']!.value = p.sunDisc;
   // Exposure control (the stock shader bakes 0.04 in; our tone mapping runs in post).
   u['skyExposure'] = { value: p.exposure };
   sky.material.fragmentShader = sky.material.fragmentShader
