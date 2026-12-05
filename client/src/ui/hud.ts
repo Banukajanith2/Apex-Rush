@@ -100,7 +100,7 @@ export class Hud {
     map.append(start);
     s.racers.forEach((r) => {
       const c = document.createElementNS(NS, 'circle');
-      c.setAttribute('r', r.config.kind === 'human' ? '5.5' : '4.5');
+      c.setAttribute('r', r.config.kind === 'human' ? '6' : '4.5');
       c.setAttribute('fill', hexColor(r.config.color));
       c.setAttribute('class', r.config.kind === 'human' ? 'map-me' : 'map-dot');
       this.dots.push(c);

@@ -105,7 +105,8 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .map-road { fill: none; stroke: rgba(225, 235, 240, 0.82); stroke-width: 3.5; stroke-linejoin: round; }
 .map-start { fill: var(--accent); }
 .map-dot { stroke: rgba(0, 0, 0, 0.7); stroke-width: 1.5; }
-.map-me { fill: var(--accent) !important; stroke: #000; stroke-width: 1.5; }
+/* Your own dot keeps your paint colour (others match their name tag lines); a white ring marks it as yours. */
+.map-me { stroke: #fff; stroke-width: 2; paint-order: stroke; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9)); }
 
 /* Speed and nitro (bottom right). */
 .hud-gauge { position: absolute; right: 0; bottom: 18px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
