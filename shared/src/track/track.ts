@@ -430,7 +430,7 @@ function computeFrames(data: Float64Array, flags: Uint8Array, bank: Float64Array
     data[o + F_TZ] = tz;
   }
   // Start on a level frame (start lines are always on level ground).
-  let ux = 0, uy = 1, uz = 0;
+  let ux: number, uy: number, uz: number;
   {
     const tx = data[F_TX]!, ty = data[F_TY]!, tz = data[F_TZ]!;
     const d = ty;
@@ -489,9 +489,9 @@ function computeFrames(data: Float64Array, flags: Uint8Array, bank: Float64Array
     const lu = Math.hypot(ux, uy, uz) || 1;
     ux /= lu; uy /= lu; uz /= lu;
     // right = tangent x up
-    let rx = ty * uz - tz * uy;
-    let ry = tz * ux - tx * uz;
-    let rz = tx * uy - ty * ux;
+    const rx = ty * uz - tz * uy;
+    const ry = tz * ux - tx * uz;
+    const rz = tx * uy - ty * ux;
     // Apply bank: positive roll lowers the right edge.
     const b = bank[i]!;
     const cb = Math.cos(b), sb = Math.sin(b);
@@ -499,7 +499,6 @@ function computeFrames(data: Float64Array, flags: Uint8Array, bank: Float64Array
     const brx = rx * cb - ux * sb, bry = ry * cb - uy * sb, brz = rz * cb - uz * sb;
     data[o + F_UX] = bux; data[o + F_UY] = buy; data[o + F_UZ] = buz;
     data[o + F_RX] = brx; data[o + F_RY] = bry; data[o + F_RZ] = brz;
-    rx = brx; ry = bry; rz = brz;
     ptx = tx; pty = ty; ptz = tz;
   }
   // Curvature from tangent derivative, then smoothed.

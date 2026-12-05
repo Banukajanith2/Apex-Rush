@@ -224,7 +224,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
       const s = p.s + i;
       pr.push({ s, f: sampleTrack(track, s, createSample()), open: false, solidNext: i < 6 });
     }
-    stripOpen(pads, pr, (r) => [p.d - p.w / 2, 0.05, p.d + p.w / 2, 0.05], 6, true);
+    stripOpen(pads, pr, (_r) => [p.d - p.w / 2, 0.05, p.d + p.w / 2, 0.05], 6, true);
   }
   if (track.boosts.length) {
     const g = pads.build();
