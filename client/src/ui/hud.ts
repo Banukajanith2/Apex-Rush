@@ -64,7 +64,8 @@ export class Hud {
     this.speed = h('div', { class: 'hud-speed-n' }, '0');
     const cells = h('div', { class: 'nitro-cells' });
     for (let i = 0; i < 18; i++) {
-      const c = h('i');
+      // --i staggers the ignition sweep at GO (styles.css, .hud.unroll .nitro-cells i).
+      const c = h('i', { style: `--i:${i}` });
       this.nitroCells.push(c);
       cells.append(c);
     }
@@ -162,8 +163,7 @@ export class Hud {
   update(dt: number, local: Racer | null, focusCar: Racer, bestLap: number, ghostDelta: number | null): void {
     const s = this.session;
     if (this.rolled && s.phase !== 'countdown') {
-      // GO: every panel opens like a scroll (a thin line first, then it unrolls up and down); the minimap's two bars
-      // arrive as one line and part with the map unrolling between them.
+      // GO: the top panels fly in from off screen, the speedometer runs an ignition sweep, and the minimap unrolls.
       this.rolled = false;
       this.root.classList.replace('rolled', 'unroll');
     }
