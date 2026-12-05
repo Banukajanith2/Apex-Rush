@@ -106,6 +106,10 @@ test('three players race and every screen shows the same results', async ({ brow
     else expect(s.coins).toBeGreaterThan(0);
     await p.getByRole('button', { name: 'Back to lobby' }).click();
   }
+  // With online records configured, each player's result reaches the database (one write per race, >= 45 s apart).
+  for (const p of [H, g1.page, g2.page]) {
+    await p.waitForFunction(() => (window as unknown as { __apex: { save: { mp: { pending: unknown[]; uid: string | null } } } }).__apex.save.mp.pending.length === 0, null, { timeout: 90_000 });
+  }
   // Lobby seats now show every player's rank.
   await expect(H.locator('.seat-rank:not(.unknown)')).toHaveCount(3, { timeout: 10_000 });
   await expect(H.locator('.mp-player:not(.empty)')).toHaveCount(3);

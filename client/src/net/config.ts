@@ -36,7 +36,7 @@ function pickStrategy(): SignalingStrategy {
  * Firebase web API key for player stats (Anonymous Auth). Public by design, like the database URL: it only names the
  * project; the database rules decide what a signed-in player may write. Empty: stats are kept on this device only.
  */
-const DEFAULT_FIREBASE_API_KEY = '';
+const DEFAULT_FIREBASE_API_KEY = 'AIzaSyDobKEPRYNSIkRO985nmC3hPcsjwIJs7lU';
 
 export interface StatsConfig {
   apiKey: string;
