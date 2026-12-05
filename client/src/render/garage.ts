@@ -18,7 +18,7 @@ export class GarageScene {
   private readonly ringMat: THREE.MeshBasicMaterial;
   private readonly disposables: { dispose(): void }[] = [];
 
-  constructor(renderer: THREE.WebGLRenderer, private readonly factory: CarFactory, canvas: HTMLCanvasElement) {
+  constructor(renderer: THREE.WebGLRenderer, private readonly factory: CarFactory, private readonly canvas: HTMLCanvasElement) {
     const s = this.scene;
     s.background = new THREE.Color(0x0b0e11);
     s.fog = new THREE.Fog(0x0b0e11, 16, 38);
@@ -99,6 +99,7 @@ export class GarageScene {
   private onDown = (e: PointerEvent): void => {
     this.dragging = true;
     this.lastX = e.clientX;
+    this.canvas.style.cursor = 'grabbing';
   };
   private onMove = (e: PointerEvent): void => {
     if (!this.dragging) return;
@@ -107,6 +108,7 @@ export class GarageScene {
     this.lastX = e.clientX;
   };
   private onUp = (): void => {
+    if (this.dragging) this.canvas.style.cursor = '';
     this.dragging = false;
   };
 
