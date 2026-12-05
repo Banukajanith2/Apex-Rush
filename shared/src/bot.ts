@@ -1,0 +1,110 @@
+import type { CarState } from './car.js';
+import type { CarStats } from './cars.js';
+import { CAR_HALF_WIDTH, CENTRIFUGAL_K } from './constants.js';
+import type { Input } from './input.js';
+import { clamp, loopDelta } from './math.js';
+import { Rng } from './rng.js';
+import { createSample, sampleTrack, TrackFlag, type Track } from './track/track.js';
+
+const S = createSample();
+
+/**
+ * Computes an Input from the track ahead. Skill 0..1 scales line quality,
+ * mistake rate, nitro use and tricks. Deterministic given its seed.
+ */
+export class BotDriver {
+  private readonly rng: Rng;
+  private wobble = 0;
+  private wobbleTime = 0;
+  private nitroHold = false;
+  private trickArmed = false;
+  private driftHold = 0;
+
+  constructor(
+    public skill: number,
+    seed: number,
+    /** Preferred lane offset, -1..1, so bots do not stack on one line. */
+    public laneBias = 0,
+  ) {
+    this.rng = new Rng(seed);
+  }
+
+  update(car: CarState, track: Track, stats: CarStats, dt: number, out: Input): Input {
+    const L = track.length;
+    const v = Math.max(car.v, 5);
+    const skill = this.skill;
+
+    // Look ahead for curvature.
+    const la = 12 + v * 0.9;
+    let kAhead = 0;
+    for (let i = 1; i <= 4; i++) {
+      sampleTrack(track, car.s + (la * i) / 4, S);
+      kAhead += S.curvR;
+    }
+    kAhead /= 4;
+    let straightAhead = true;
+    for (let i = 1; i <= 6; i++) {
+      sampleTrack(track, car.s + i * 22, S);
+      if (Math.abs(S.curvR) > 0.0045 || S.flags & (TrackFlag.LOOP | TrackFlag.GAP)) straightAhead = false;
+    }
+    sampleTrack(track, car.s, S);
+    const halfW = S.width / 2 - CAR_HALF_WIDTH - 0.6;
+
+    // Ideal line: hug the inside of upcoming bends.
+    let target = clamp(kAhead * 70, -1, 1) * halfW * (0.45 + 0.4 * skill) + this.laneBias * 2.5;
+    if (S.flags & TrackFlag.OPEN_EDGE) target *= 0.4;
+
+    // Mistakes: occasional wobble, more often at low skill.
+    this.wobbleTime -= dt;
+    if (this.wobbleTime <= 0) {
+      this.wobble = this.rng.chance((1 - skill) * 0.35) ? this.rng.range(-1, 1) * halfW * 0.8 : 0;
+      this.wobbleTime = this.rng.range(1.2, 3.2);
+    }
+    target += this.wobble;
+
+    // Hazard avoidance.
+    const hz = track.hazards;
+    for (let i = 0; i < hz.length; i++) {
+      const h = hz[i]!;
+      const ahead = loopDelta(car.s, h.s, L);
+      if (ahead > 0 && ahead < 25 + v * 0.6 && Math.abs(h.d - target) < 2.8) {
+        if (this.rng.chance(0.15 + 0.85 * skill) || ahead > 20) {
+          target = h.d + (h.d > 0 || (h.d === 0 && this.laneBias < 0) ? -3.6 : 3.6);
+        }
+      }
+    }
+    target = clamp(target, -halfW, halfW);
+
+    // Steering: feed-forward against the outward push plus PD on the line.
+    const authority = (12 + v * 0.3) * stats.handling;
+    const ff = (CENTRIFUGAL_K * car.v * car.v * S.curvR) / authority;
+    let steer = ff + (target - car.d) * 0.22 - car.vd * 0.16;
+    if (car.drifting) steer = (steer - car.driftDir * 0.5) / 0.65;
+    out.steer = clamp(steer, -1, 1);
+
+    out.throttle = 1;
+    out.brake = 0;
+    out.reset = false;
+
+    // Nitro on straights.
+    if (!this.nitroHold && straightAhead && car.nitro > 45 && !car.airborne && this.rng.chance(skill * 0.06)) this.nitroHold = true;
+    if (this.nitroHold && (!straightAhead || car.nitro < 2)) this.nitroHold = false;
+    out.nitro = this.nitroHold;
+
+    // Drift through sharp bends (skilled bots only).
+    if (this.driftHold > 0) this.driftHold -= dt;
+    const sharp = Math.abs(kAhead) > 0.0085 && car.v > 28;
+    if (skill > 0.35 && sharp && !car.drifting && this.rng.chance(skill * 0.05)) this.driftHold = 1.2 + skill;
+    if (car.drifting && (Math.sign(kAhead) !== car.driftDir || Math.abs(kAhead) < 0.004)) this.driftHold = 0;
+    out.drift = this.driftHold > 0 && (car.drifting || sharp);
+    if (out.drift && !car.drifting) out.steer = Math.sign(kAhead) || 1;
+
+    // Tricks on big jumps.
+    if (car.airborne && !car.falling && car.airTime < 0.05 && car.vy > 6) {
+      this.trickArmed = this.rng.chance(skill * 0.7);
+    }
+    out.trick = this.trickArmed && car.airborne && car.airTime > 0.08 && car.trick === 0 && car.pendingTricks === 0;
+    if (!car.airborne) this.trickArmed = false;
+    return out;
+  }
+}
