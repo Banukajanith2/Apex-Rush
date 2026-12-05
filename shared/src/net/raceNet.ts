@@ -37,9 +37,16 @@ interface WorldMsg {
   order: number[];
   /** Per racer: finish time, or -1. */
   fin: number[];
+  /** Racer indices of players who left mid-race. */
+  left: number[];
   /** Final results once the race is over. */
   res: ResultEntry[] | null;
 }
+
+/** A player whose car has not been heard from this long (seconds) is dropped from the race. */
+export const PLAYER_SILENCE_DROP = 10;
+/** A guest that has not heard from the host this long (seconds) during a race treats the host as gone. */
+export const HOST_SILENCE_LOST = 8;
 
 /** Fastest a reported car may go: well above any car's top speed with nitro and boost pads. */
 const MAX_PLAUSIBLE_SPEED = 120;
@@ -100,6 +107,7 @@ export class HostRaceSession extends LocalRaceSession {
     const i = this.indexOf.get(peer);
     if (i === undefined) return;
     this.indexOf.delete(peer);
+    this.events.push({ type: 'left', racer: i });
     const r = this.racers[i]!;
     r.left = true;
     if (!r.finished) r.car.v = 0;
@@ -115,6 +123,15 @@ export class HostRaceSession extends LocalRaceSession {
 
   override tick(dt: number = SIM_DT): void {
     super.tick(dt);
+    // A player whose car went quiet (frozen tab, dead connection) stops holding the race up.
+    if (this.phase === 'racing' && this.ticks % 30 === 0) {
+      const now = this.now();
+      for (const [peer, i] of [...this.indexOf]) {
+        const l = this.latest.get(i);
+        const since = l ? now - l.t : this.raceTime;
+        if (since > PLAYER_SILENCE_DROP && !this.racers[i]!.finished) this.dropPlayer(peer);
+      }
+    }
     if (this.over && !this.results) {
       this.results = this.standings().map((r) => ({ i: r.index, t: r.finishTime, e: r.estimated }));
     }
@@ -143,6 +160,7 @@ export class HostRaceSession extends LocalRaceSession {
       ct,
       order: this.standings().map((r) => r.index),
       fin: this.racers.map((r) => (r.finished && !r.estimated ? r.finishTime : -1)),
+      left: this.racers.filter((r) => r.left).map((r) => r.index),
       res: this.results,
     };
     this.transport.send('world', msg);
@@ -192,6 +210,15 @@ export class NetworkRaceSession extends LocalRaceSession {
     });
     if (m.ph === 'countdown') this.hostCountdown = { cd: m.cd, at: this.clock.toLocal(m.t) };
     if (Array.isArray(m.order)) this.order = m.order;
+    if (Array.isArray(m.left)) {
+      for (const i of m.left) {
+        const r = this.racers[i];
+        if (r && i !== this.localIndex && !r.left) {
+          r.left = true;
+          this.events.push({ type: 'left', racer: i });
+        }
+      }
+    }
     if (Array.isArray(m.fin)) {
       m.fin.forEach((t, i) => {
         if (i !== this.localIndex && typeof t === 'number' && t >= 0) this.markFinished(i, t);
@@ -219,6 +246,11 @@ export class NetworkRaceSession extends LocalRaceSession {
       this.transport.send('fin', { t: me.finishTime } satisfies FinMsg, this.hostId);
     }
     if (me && this.ticks % SEND_EVERY === 0) this.transport.send('car', { t: this.now(), c: packCar(me.car, me.input) } satisfies CarMsg, this.hostId);
+  }
+
+  /** Seconds since the host was last heard from. */
+  hostSilence(): number {
+    return this.now() - this.lastHostMessage;
   }
 
   private sampleRemotes(): void {

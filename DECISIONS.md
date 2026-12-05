@@ -70,7 +70,37 @@ The host decides results and every player reports their own car, so a modified c
 preventing it would need a trusted server.
 
 ### Soft contact only in multiplayer
-See "Car-to-car collisions" above.
+See "Car-to-car collisions" above. A contact fires once when it starts (one bump, one sound, one camera kick), then the cars ease
+apart by at most 0.15 m per tick. Firing the effects on every tick of overlap made touching cars look like they were glitching.
+
+### Firebase signaling by default
+Trystero's default, the public Nostr relays, needs no setup, but the relays are run by volunteers and some are down at any time
+(a dead one also logs errors in the console). A free Firebase Realtime Database is more dependable and still costs nothing.
+Its rules allow reads and writes only under `__trystero__/<room>`. Nostr stays available with `?signaling=nostr`.
+
+### Star traffic through the host
+Trystero connects every player to every other (full mesh), but race traffic goes only between the host and each guest: guests
+send their car to the host, and the host broadcasts everything 20 times a second. A guest-to-guest link that fails to form
+therefore costs nothing but the ping shown beside that player's name.
+
+### Guests rejoin when the host never answers
+In testing (three browsers on one machine, Trystero 0.27), about one connection in five between two peers was dropped right
+after it opened. Both sides dial each other at once, and Trystero's identity handshake starts while one side's connection is
+still mid-negotiation without a remote description. Its fingerprint check then fails ("DTLS fingerprint missing") and the pair
+never retries. Relaxing that check inside the library would weaken its protection against a tampering signaling server, so the
+game works around it instead: a guest that hasn't heard from the host after 6 s leaves and rejoins with a new peer id, up to
+3 times. The room counts as "not found" 26 s after the first attempt.
+
+### Disconnects
+A player who leaves mid-race stops, fades off the track and ranks last (DNF). The host also drops a player it hasn't heard
+from for 10 s. Guests treat 8 s without a message from the host as a lost connection, so a crashed or frozen host doesn't
+leave them racing alone. A host leaving ends the race for everyone with a message.
+
+### Online races keep running in a background tab
+Browsers stop animation frames in hidden tabs, and the host simulates the bots and decides the results, so a host switching
+tabs would freeze the race for everyone. During an online race a timer steps the simulation (without drawing) whenever frames
+stop for more than 250 ms, catching up on the real time that passed, since timers in hidden tabs may run only once a second.
+Online races also run on real time: a slow frame catches up instead of capping its time step as solo races do.
 
 ### Multiplayer pays like a quick race
 Coins stay personal (each player's own save), so they need no syncing. A multiplayer finish pays the same as a quick race on that

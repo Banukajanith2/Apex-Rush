@@ -752,7 +752,7 @@ export function resultsScreen(ctx: MenuCtx, v: ResultsView, actions: { next?: ()
             h('i', { class: 'swatch', style: `background:${hexColor(row.color)}` }),
             h('span', { class: 'st-name' }, row.name, row.boss ? h('span', { class: 'tag boss' }, 'RIVAL') : null),
             h('span', { class: 'st-car dim' }, getCarDef(row.carId).name),
-            h('span', { class: 'st-time' }, row.estimated ? `~${fmtTime(row.time)}` : fmtTime(row.time)),
+            h('span', { class: 'st-time' }, row.left ? 'DNF' : row.estimated ? `~${fmtTime(row.time)}` : fmtTime(row.time)),
           ),
         ),
       );

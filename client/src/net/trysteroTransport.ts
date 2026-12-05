@@ -44,6 +44,7 @@ export async function openTrysteroRoom(cfg: NetConfig, name: string, onSignaling
   }
   room.onError((e) => {
     if (e.code === 'relay-failed') onSignalingError(e.message);
+    else console.warn(`Multiplayer: ${e.code}: ${e.message}`);
   });
   const self = await room.getSelf();
   return new TrysteroTransport(room, self.peerId);

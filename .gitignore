@@ -4,6 +4,8 @@ client/test-results/
 client/playwright-report/
 client/e2e/screenshots/
 *.log
+.env.local
+.env.*.local
 .DS_Store
 
 # Private working files: kept locally, never published.

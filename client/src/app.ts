@@ -60,6 +60,12 @@ export class App implements M.MenuCtx, DevHost {
   private lastSetup: RaceSetup | null = null;
   /** The online race in progress (multiplayer), with what its results screen buttons do. */
   private online: M.OnlineRace | null = null;
+  /** Online races keep running in a hidden tab (no animation frames there): see startHiddenSim. */
+  private hiddenSim = 0;
+  private lastFrameAt = 0;
+  private lastSimAt = 0;
+  /** Seconds the hidden-tab timer simulated since the last animation frame (that frame must not step them again). */
+  private simulatedSinceFrame = 0;
   private readonly autoQuality = new AutoQuality((q) => {
     this.save.settings.quality = q;
     this.persist();
@@ -289,6 +295,33 @@ export class App implements M.MenuCtx, DevHost {
     const track = getTrackDef(cfg.trackId);
     this.startRace({ config: cfg, session: o.session, net: o.net, title: 'ONLINE RACE', subtitle: `${track.name}${cfg.reversed ? ' · reversed' : ''}` });
     this.online = o;
+    this.startHiddenSim();
+  }
+
+  /**
+   * A hidden tab gets no animation frames, and an online race must not stop for everyone because one player switched
+   * tabs (the host simulates the bots and decides the results). While frames are missing, a timer steps the simulation
+   * without drawing. Hidden-tab timers can be throttled to once a second, so it catches up on the real time elapsed.
+   */
+  private startHiddenSim(): void {
+    this.stopHiddenSim();
+    this.lastSimAt = performance.now();
+    this.hiddenSim = window.setInterval(() => {
+      const now = performance.now();
+      if (!this.race || !this.online) return this.stopHiddenSim();
+      if (now - this.lastFrameAt > 250) {
+        // Everything since the last frame or the last catch-up, whichever is later.
+        const dt = (now - Math.max(this.lastSimAt, this.lastFrameAt)) / 1000;
+        this.lastSimAt = now;
+        this.race.rc.simulate(dt);
+        this.simulatedSinceFrame += dt;
+      }
+    }, 100);
+  }
+
+  private stopHiddenSim(): void {
+    clearInterval(this.hiddenSim);
+    this.hiddenSim = 0;
   }
 
   /** Online race ended from outside (the host left): tear it down without results. */
@@ -335,6 +368,7 @@ export class App implements M.MenuCtx, DevHost {
     const online = this.online;
     this.online = null;
     online?.ended();
+    this.stopHiddenSim();
     if (!this.race) return;
     this.race.dispose();
     this.race = null;
@@ -522,6 +556,7 @@ export class App implements M.MenuCtx, DevHost {
   // ---- Main loop -----------------------------------------------------------------
 
   private loop(t: number): void {
+    this.lastFrameAt = performance.now();
     const rawMs = this.last ? t - this.last : 16.7;
     const dt = Math.min(0.1, rawMs / 1000);
     this.last = t;
@@ -545,7 +580,16 @@ export class App implements M.MenuCtx, DevHost {
         c.mode = CAMERA_MODES[(CAMERA_MODES.indexOf(c.mode) + 1) % CAMERA_MODES.length]!;
       }
       if (this.dev.infiniteNitro && this.race.rc.local) this.race.rc.local.car.nitro = 999;
-      this.race.frame(dt * this.dev.timeScale);
+      if (this.online) {
+        // Online the race runs on real time: a slow or late frame first catches up without drawing
+        // (solo races cap the frame time instead, which is kinder after a hitch).
+        let owed = Math.max(0, rawMs / 1000 - this.simulatedSinceFrame);
+        if (owed > 0.1) {
+          this.race.rc.simulate(owed - 0.1);
+          owed = 0.1;
+        }
+        this.race.frame(owed);
+      } else this.race.frame(dt * this.dev.timeScale);
     } else if (this.mode === 'garage' && this.garageScene) {
       this.garageScene.update(dt, this.time);
       this.renderer.render(dt);
@@ -559,6 +603,7 @@ export class App implements M.MenuCtx, DevHost {
       this.attract.frame(dt);
       if (this.save.settings.autoQuality) this.autoQuality.sample(rawMs, this.renderer.quality);
     }
+    this.simulatedSinceFrame = 0;
     this.dev.frame();
     kb.clearPressed();
     requestAnimationFrame((tt) => this.loop(tt));

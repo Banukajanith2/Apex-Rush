@@ -33,6 +33,8 @@ export class RaceController {
   autopilot: BotDriver | null = null;
   /** Online race menu open: the car gets no input (the race can't pause). */
   inputBlocked = false;
+  /** When each departed player's car started fading (render time). */
+  private readonly leftAt = new Map<number, number>();
   private readonly neutral = createInput();
 
   makeAutopilot(): BotDriver {
@@ -91,12 +93,23 @@ export class RaceController {
       v.braking = r.input.brake > 0;
       v.update(r.prev, r.car, alpha, this.paused ? 0 : dt, this.time);
       // Finished bots coast to a stop (shared race logic), fade to a ghost and leave the track.
-      if (r.finished && r.config.kind === 'bot') {
+      // Online, bots are simulated by the host and arrive as 'remote' cars on guests (netBot).
+      if (r.finished && (r.config.kind === 'bot' || r.config.netBot)) {
         if (r.finishedFor > 1.2 && !v.retiring) {
           v.retiring = true;
           v.model.setGhost(true);
         }
         v.hidden = r.finishedFor > 3.5;
+      }
+      // A player who left mid-race fades out right away.
+      if (r.left) {
+        const at = this.leftAt.get(i) ?? this.time;
+        this.leftAt.set(i, at);
+        if (!v.retiring) {
+          v.retiring = true;
+          v.model.setGhost(true);
+        }
+        v.hidden = this.time - at > 1.5;
       }
     }
     const fv = this.views[this.focus]!;
@@ -108,6 +121,20 @@ export class RaceController {
     this.renderer.speedBlur += (blurTarget - this.renderer.speedBlur) * Math.min(1, dt * 4);
     this.hooks.onFrame?.(this, dt);
     this.renderer.render(dt);
+  }
+
+  /**
+   * Advance the simulation without drawing (a hidden tab gets no animation frames). Catches up on up to `maxSecs`
+   * of missed time, so a timer throttled to once a second still keeps an online race moving (5 s is 300 cheap steps).
+   */
+  simulate(dt: number, maxSecs = 5): void {
+    if (this.paused) return;
+    this.acc += Math.min(dt, maxSecs);
+    while (this.acc >= SIM_DT) {
+      this.step();
+      this.acc -= SIM_DT;
+    }
+    this.time += dt;
   }
 
   step(): void {

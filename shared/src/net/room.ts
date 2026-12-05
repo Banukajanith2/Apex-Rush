@@ -4,7 +4,7 @@ import type { PeerId, Transport } from './transport.js';
 export const PROTOCOL_VERSION = 1;
 export const MAX_PLAYERS = 3;
 /** A guest that has not heard from a host by then reports the room as not found. */
-export const JOIN_TIMEOUT_MS = 20_000;
+export const JOIN_TIMEOUT_MS = 26_000;
 
 /** Unambiguous letters only (no I, O): codes get read out loud and typed on phones. */
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -35,13 +35,14 @@ export interface RoomPlayer {
   self: boolean;
 }
 
-export type RoomError = 'not-found' | 'full' | 'version' | 'host-left' | 'connection';
+export type RoomError = 'not-found' | 'full' | 'version' | 'host-left' | 'lost' | 'connection';
 
 export const ROOM_ERROR_TEXT: Record<RoomError, string> = {
   'not-found': 'Could not reach that room. Check the code and that the host still has it open. If both are right, a network between you may be blocking peer-to-peer connections: try another network (a phone hotspot often works).',
   full: 'That room is full (3 players).',
   version: 'Someone in this room is on a different version of the game. Everyone should reload the page.',
   'host-left': 'The host left, so the room has closed.',
+  lost: 'Lost the connection to the host: nothing has arrived for several seconds. The host may have closed the game, or one of your networks dropped.',
   connection: 'Could not reach the matchmaking service. Check your internet connection, or try another network.',
 };
 

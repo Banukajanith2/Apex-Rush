@@ -1,0 +1,102 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+
+// Multiplayer end to end: three browser contexts (host + two guests) meet in a room over real signaling, pick cars,
+// ready up, race one lap with the autopilot driving, and must all show the same results.
+//
+// Needs the internet (signaling goes through Firebase by default; MP_SIGNALING=nostr switches it) and a real GPU:
+// three pages on SwiftShader starve each other and never get through the race. Run with `npm run e2e:mp`.
+
+const SIGNALING = process.env.MP_SIGNALING ? `&signaling=${process.env.MP_SIGNALING}` : '';
+
+test.use({
+  launchOptions: {
+    args: [
+      '--ignore-gpu-blocklist',
+      '--use-angle=d3d11',
+      '--force_high_performance_gpu',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-backgrounding-occluded-windows',
+    ],
+  },
+});
+test.setTimeout(6 * 60_000);
+
+interface Player {
+  page: Page;
+  errors: string[];
+}
+
+async function player(browser: Browser): Promise<Player> {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
+  page.on('console', (m) => {
+    // A dead public relay is not our bug (only on the Nostr strategy).
+    if (m.type() === 'error' && !/relay|websocket/i.test(m.text())) errors.push(`[console] ${m.text()}`);
+  });
+  return { page, errors };
+}
+
+async function setName(page: Page, name: string): Promise<void> {
+  const input = page.locator('.text-input').first();
+  await input.fill(name);
+  await input.dispatchEvent('change');
+}
+
+const standings = async (page: Page): Promise<string> => (await page.locator('.standings').innerText({ timeout: 300_000 })).replace(/\s+/g, ' ');
+
+test('three players race and every screen shows the same results', async ({ browser }) => {
+  const [host, g1, g2] = [await player(browser), await player(browser), await player(browser)];
+
+  // Host: title screen, Multiplayer, create a room, 1 lap.
+  const H = host.page;
+  await H.goto(`/?autopilot${SIGNALING}`);
+  await expect(H.locator('.mm-press')).toContainText('Press any key', { timeout: 60_000 });
+  await H.keyboard.press('Space');
+  await H.locator('.mm-item', { hasText: 'Multiplayer' }).click();
+  await setName(H, 'Hana');
+  await H.getByRole('button', { name: 'Create room' }).click();
+  await expect(H.locator('.mp-status.ok')).toBeVisible({ timeout: 30_000 });
+  const code = (await H.locator('.mp-code').innerText()).trim();
+  expect(code).toMatch(/^[A-Z0-9]{4}$/);
+  await H.locator('.mp-settings .seg-item', { hasText: /^1$/ }).click();
+
+  // Guests: one by invite link, one by typing the code.
+  await g1.page.goto(`/?room=${code}&autopilot${SIGNALING}`, { waitUntil: 'domcontentloaded' });
+  await setName(g1.page, 'Gus');
+  await g1.page.getByRole('button', { name: 'Join' }).click({ timeout: 60_000 });
+
+  await g2.page.goto(`/?autopilot${SIGNALING}`, { waitUntil: 'domcontentloaded' });
+  await expect(g2.page.locator('.mm-press')).toContainText('Press any key', { timeout: 60_000 });
+  await g2.page.keyboard.press('Space');
+  await g2.page.locator('.mm-item', { hasText: 'Multiplayer' }).click();
+  await setName(g2.page, 'Ivy');
+  await g2.page.locator('.text-input').nth(1).fill(code);
+  await g2.page.getByRole('button', { name: 'Join' }).click();
+
+  // Everyone sees three players; the guests ready up; the host starts.
+  for (const p of [H, g1.page, g2.page]) await expect(p.locator('.mp-player:not(.empty)')).toHaveCount(3, { timeout: 60_000 });
+  await g1.page.getByRole('button', { name: /^Ready/ }).click();
+  await g2.page.getByRole('button', { name: /^Ready/ }).click();
+  const start = H.getByRole('button', { name: 'Start race' });
+  await expect(start).toBeEnabled({ timeout: 15_000 });
+  await start.click();
+
+  // The race runs on every client; the results must agree, name for name and time for time.
+  for (const p of [H, g1.page, g2.page]) await p.waitForFunction(() => (window as unknown as { __apex: { race: unknown } }).__apex.race, null, { timeout: 15_000 });
+  const [rh, r1, r2] = await Promise.all([standings(H), standings(g1.page), standings(g2.page)]);
+  for (const name of ['Hana', 'Gus', 'Ivy']) expect(rh).toContain(name.toUpperCase()); // the results screen upper-cases names
+  expect(r1).toBe(rh);
+  expect(r2).toBe(rh);
+
+  // Everyone was paid, and the room survives the race.
+  for (const p of [H, g1.page, g2.page]) {
+    expect(await p.evaluate(() => (window as unknown as { __apex: { save: { coins: number } } }).__apex.save.coins)).toBeGreaterThan(0);
+    await p.getByRole('button', { name: 'Back to lobby' }).click();
+  }
+  await expect(H.locator('.mp-player:not(.empty)')).toHaveCount(3);
+
+  expect([...host.errors, ...g1.errors, ...g2.errors]).toEqual([]);
+});

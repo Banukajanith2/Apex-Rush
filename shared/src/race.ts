@@ -84,6 +84,8 @@ export type RaceEvent =
   | { type: 'finish'; racer: number; position: number; time: number }
   | { type: 'coin'; racer: number; coin: number }
   | { type: 'reset'; racer: number }
+  /** Multiplayer: a player left mid-race. */
+  | { type: 'left'; racer: number }
   | { type: 'raceOver' };
 
 /** The race state machine: countdown, racing, finished; validation and ranking. */
@@ -282,6 +284,7 @@ export class LocalRaceSession implements RaceSession {
 
   private tickRacer(r: Racer, dt: number): void {
     if (r.config.kind === 'remote') {
+      if (r.finished) r.finishedFor += dt;
       r.progress.update(r.car.s);
       this.afterMove(r);
       return;
@@ -421,7 +424,7 @@ export class LocalRaceSession implements RaceSession {
         if (b === a) continue;
         const cb = b.car;
         if (cb.falling || cb.blink > 0 || Math.abs(ca.y - cb.y) > 1.4) continue;
-        if (b.finished && b.config.kind === 'bot') continue;
+        if ((b.finished && b.config.kind === 'bot') || b.left) continue;
         const ds = loopDelta(ca.s, cb.s, L);
         const dd = cb.d - ca.d;
         const px = CAR_LENGTH - Math.abs(ds);
@@ -547,6 +550,8 @@ export class LocalRaceSession implements RaceSession {
   protected rank(): void {
     const arr = this.sorted;
     arr.sort((a, b) => {
+      // Players who left mid-race are always last.
+      if (a.left !== b.left) return a.left ? 1 : -1;
       if (a.finished !== b.finished) return a.finished ? -1 : 1;
       if (a.finished) return a.finishTime - b.finishTime;
       return b.progress.unwrapped - a.progress.unwrapped;

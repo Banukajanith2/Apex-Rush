@@ -12,6 +12,7 @@ An arcade street racer on elevated highways in the sky, built for the browser wi
 - **Quick Race** against bots on 3 tracks: any lap count, difficulty, time of day, forward or reverse
 - **Time Trial** against a ghost of your best lap
 - **Garage** with 6 cars to buy and paint, each with its own stats
+- **Multiplayer** for 3 players, peer to peer in the browser: share a 4-letter room code or an invite link, bots fill empty places
 - Drifting, nitro, jumps, air tricks, wall scrapes, falling off the track and car-to-car collisions
 - Music and sound effects
 
@@ -46,7 +47,69 @@ npm install
 npm run dev      # http://localhost:5180
 npm test         # simulation tests
 npm run deploy   # build and publish to GitHub Pages (gh-pages branch)
+npm run e2e      # browser smoke test (title screen to race results)
+npm run e2e:mp   # 3-player multiplayer test (needs the internet and a GPU)
 ```
+
+## Multiplayer
+
+Races run peer to peer over WebRTC with [Trystero](https://github.com/dmotz/trystero); there is no game server. The player who
+creates a room is the host: their browser runs the authoritative race (countdown, bots, results) and the others send it their
+own car's state 20 times a second. A server is only needed for *signaling*, the short exchange that lets browsers find each
+other. After that the race is direct between the players.
+
+### Signaling
+
+Two signaling strategies are built in:
+
+| Strategy | What it uses | Notes |
+| --- | --- | --- |
+| `firebase` (default) | A Firebase Realtime Database | Free tier is plenty; the default points at this project's database |
+| `nostr` | Public Nostr relays | Nothing to set up, but relays are volunteer-run and some are often down |
+
+Pick one per page load with `?signaling=nostr` (or `firebase`) in the URL, or at build time with `VITE_SIGNALING` (see below).
+Everyone in a room must use the same strategy, or they never meet. Invite links carry the `?signaling=` choice along.
+
+### Your own Firebase database
+
+1. Create a project at [console.firebase.google.com](https://console.firebase.google.com/) (no billing needed).
+2. **Build › Realtime Database › Create database**, any location, start in locked mode.
+3. In **Rules**, allow only the signaling rooms and publish:
+
+   ```json
+   {
+     "rules": {
+       ".read": false,
+       ".write": false,
+       "__trystero__": {
+         ".read": false,
+         ".write": false,
+         "$room_id": {
+           ".read": true,
+           ".write": true
+         }
+       }
+     }
+   }
+   ```
+
+4. Copy the database URL (shown at the top of the Data tab) into `client/.env.local` as `VITE_FIREBASE_URL`.
+
+The database URL is not a secret: every player's browser needs it, and the rules above are what protect the database.
+
+### TURN (optional)
+
+Most players connect directly. Some networks (strict corporate or mobile carrier NATs) block peer-to-peer connections; those
+players see "Could not reach that room". A TURN server relays their traffic. Set it in `client/.env.local`:
+
+```bash
+VITE_TURN_URLS=turn:turn.example.com:3478,turns:turn.example.com:5349
+VITE_TURN_USERNAME=user
+VITE_TURN_CREDENTIAL=secret
+```
+
+Unlike the database URL, TURN credentials end up in the built JavaScript where anyone can read them, so use a TURN service with
+short-lived or usage-limited credentials. `client/.env.example` lists every setting.
 
 ## Built with
 

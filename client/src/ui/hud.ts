@@ -168,7 +168,7 @@ export class Hud {
       this.dots[i]!.setAttribute('cx', this.mx(S.px).toFixed(1));
       this.dots[i]!.setAttribute('cy', this.mz(S.pz).toFixed(1));
       // Finished bots leave the track (see RaceController): drop them from the map too.
-      this.dots[i]!.style.display = r.finished && r.config.kind === 'bot' && r.finishedFor > 3.5 ? 'none' : '';
+      this.dots[i]!.style.display = r.left || (r.finished && (r.config.kind === 'bot' || r.config.netBot) && r.finishedFor > 3.5) ? 'none' : '';
     });
     if (viewR.position !== this.lastPos) {
       this.pos.textContent = ordinal(viewR.position).replace(/[A-Z]+$/, '');

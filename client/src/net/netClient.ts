@@ -1,4 +1,5 @@
 import {
+  HOST_SILENCE_LOST,
   HostRaceSession,
   Lobby,
   NetworkRaceSession,
@@ -18,6 +19,13 @@ import { openTrysteroRoom } from './trysteroTransport';
 /** Finding the signaling service; past this we report a connection error. */
 const SIGNALING_TIMEOUT_MS = 15_000;
 const PING_EVERY_MS = 2_000;
+/**
+ * Guests: no word from the host this long after opening the room means the WebRTC link to the host failed to form
+ * (now and then one pair in the mesh never connects through signaling, while both reach the third player). Leave and
+ * rejoin with a fresh peer id; the room's "not found" timeout (JOIN_TIMEOUT_MS) still counts from the first attempt.
+ */
+const REJOIN_AFTER_MS = 6_000;
+const MAX_REJOINS = 3;
 
 export type NetStatus = 'connecting' | 'open' | 'error';
 
@@ -41,6 +49,12 @@ export class NetClient {
   private closed = false;
   private pinging = false;
   private lastPing = 0;
+  /** When this client started opening the room (performance.now, ms). */
+  readonly openedAt = performance.now();
+  /** When the current attempt's transport opened, and how many times a guest rejoined. */
+  private attemptAt = 0;
+  private rejoins = 0;
+  private rejoining = false;
 
   private constructor(readonly code: string, readonly isHost: boolean, readonly name: string, private readonly pick: () => PlayerPick) {}
 
@@ -112,7 +126,8 @@ export class NetClient {
     }
     if (t === 'timeout') return this.fail();
     this.transport = t;
-    const s = new RoomSession(t, this.code, this.name, this.isHost, performance.now());
+    this.attemptAt = performance.now();
+    const s = new RoomSession(t, this.code, this.name, this.isHost, this.openedAt);
     this.session = s;
     const lobby = new Lobby(s, this.pick());
     this.lobby = lobby;
@@ -126,14 +141,22 @@ export class NetClient {
       lobby.refresh();
     };
     this.status = 'open';
+    clearInterval(this.timer);
     this.timer = window.setInterval(() => this.tick(), 500);
     this.changed();
   }
 
   private tick(): void {
     const s = this.session;
-    if (!s || this.closed) return;
+    if (!s || this.closed || this.rejoining) return;
+    if (!this.isHost && s.hostId === null && !s.error && this.rejoins < MAX_REJOINS && performance.now() - this.attemptAt > REJOIN_AFTER_MS) {
+      void this.rejoin();
+      return;
+    }
     s.update(performance.now());
+    // Guests: a host that went silent mid-race (crashed tab, dead network) is gone, even before WebRTC notices.
+    const race = this.race;
+    if (race instanceof NetworkRaceSession && !race.over && race.hostSilence() > HOST_SILENCE_LOST) s.fail('lost');
     const now = performance.now();
     if (!this.pinging && now - this.lastPing > PING_EVERY_MS && this.transport) {
       this.pinging = true;
@@ -146,6 +169,24 @@ export class NetClient {
         this.changed();
       });
     }
+  }
+
+  /** Guest: drop this attempt's transport and open the room again with a new peer id. */
+  private async rejoin(): Promise<void> {
+    this.rejoining = true;
+    this.rejoins++;
+    console.info(`Multiplayer: no answer from the host, rejoining room ${this.code} (${this.rejoins}/${MAX_REJOINS})`);
+    this.lobby?.leave();
+    this.lobby = null;
+    const s = this.session;
+    this.session = null;
+    this.transport = null;
+    this.pings.clear();
+    this.status = 'connecting';
+    this.changed();
+    await s?.leave();
+    this.rejoining = false;
+    if (!this.closed) await this.open();
   }
 
   private fail(): void {

@@ -149,6 +149,55 @@ describe('multiplayer race over the memory transport', () => {
   }, 60_000);
 });
 
+describe('multiplayer disconnects', () => {
+  it('a guest that goes silent mid-race is dropped and ranks last on every screen', async () => {
+    const { rooms, lobbies } = await lobbyOfThree();
+    lobbies[0]!.setSettings({ trackId: 'skyline', laps: 1 });
+    lobbies[1]!.setPick({ ready: true });
+    lobbies[2]!.setPick({ ready: true });
+    await flush();
+    let start: RaceStart | null = null;
+    lobbies[0]!.onStart = (st) => (start = st);
+    lobbies[0]!.start(5);
+    await flush();
+    let clock = 0;
+    const now = (): number => clock;
+    const sessions: LocalRaceSession[] = rooms.map((room, i) => {
+      const cfg = multiplayerConfig(start!, room.transport.selfId, i === 0);
+      return i === 0 ? new HostRaceSession(cfg, room.transport, now) : new NetworkRaceSession(cfg, room.transport, room.hostId!, now);
+    });
+    const drivers = sessions.map((_, i) => new BotDriver(0.8, 21 + i));
+    const inp = createInput();
+    // Ivy's game hangs 20 s into the race: she stops ticking and sending, without leaving the room.
+    const ivyStops = 60 * 20;
+    let ticks = 0;
+    while (!(sessions[0]!.over && sessions[1]!.over) && ticks++ < 60 * 240) {
+      clock += SIM_DT;
+      for (let i = 0; i < 3; i++) {
+        if (i === 2 && ticks > ivyStops) continue;
+        const s = sessions[i]!;
+        const me = s.racers[s.localIndex]!;
+        if (!me.finished) {
+          drivers[i]!.update(me.car, s.track, me.stats, SIM_DT, inp);
+          s.setInput(s.localIndex, inp);
+        }
+        s.tick(SIM_DT);
+        s.drainEvents();
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(sessions[0]!.over && sessions[1]!.over).toBe(true);
+    for (const s of sessions.slice(0, 2)) {
+      const order = s.standings();
+      expect(order.at(-1)!.config.name).toBe('Ivy');
+      expect(order.at(-1)!.left).toBe(true);
+    }
+    const ranking = (s: LocalRaceSession): string => s.standings().map((r) => r.config.name).join(' ');
+    expect(ranking(sessions[1]!)).toBe(ranking(sessions[0]!));
+  }, 60_000);
+});
+
 describe('multiplayer contact', () => {
   it('a side-by-side contact bumps once and separates smoothly', () => {
     const s = new Session({

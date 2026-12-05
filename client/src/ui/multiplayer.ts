@@ -100,6 +100,8 @@ export function multiplayerMenu(ctx: MenuCtx, prefillCode = ''): void {
 export function roomScreen(ctx: MenuCtx, client: NetClient): void {
   if (current !== client) leaveCurrent();
   current = client;
+  // Debug handle for tests and the console, like window.__apex.
+  (window as unknown as { __apexNet: NetClient }).__apexNet = client;
   const back = (): void => multiplayerMenu(ctx);
   const save = ctx.save;
 
@@ -251,7 +253,7 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
     errBox.hidden = !err;
     if (err) {
       errBox.replaceChildren(
-        h('h3', null, err === 'host-left' ? 'Room closed' : 'Could not connect'),
+        h('h3', null, err === 'host-left' ? 'Room closed' : err === 'lost' ? 'Connection lost' : 'Could not connect'),
         h('p', null, ROOM_ERROR_TEXT[err]),
         h('div', { class: 'mp-error-btns' },
           err === 'host-left' || err === 'full' ? null : btn(ctx, 'Retry', () => roomScreen(ctx, client.retry()), { icon: ICONS.retry, cls: 'primary', auto: true }),
@@ -266,7 +268,10 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
     const strategy = client.cfg.strategy === 'firebase' ? 'Firebase' : 'Nostr';
     const seats = lobby?.state.seats ?? [];
     const inRace = !!lobby?.state.inRace;
-    if (client.status === 'connecting' || !room) status.textContent = `Connecting to matchmaking (${strategy})…`;
+    if (!client.isHost && !room?.connected && performance.now() - client.openedAt > 8000) {
+      // Also covers the automatic rejoins (NetClient), which reopen the transport.
+      status.textContent = `Still looking for room ${client.code}… The host must have it open. Slow joins usually mean a network is blocking the connection.`;
+    } else if (client.status === 'connecting' || !room) status.textContent = `Connecting to matchmaking (${strategy})…`;
     else if (!client.isHost && !room.connected) status.textContent = `Looking for room ${client.code}…`;
     else if (inRace) status.textContent = 'A race is running. You will be in the next one.';
     else if (seats.length < MAX_PLAYERS) status.textContent = client.isHost ? 'Share the code or the link. Bots take any empty places.' : 'Connected. Get ready!';

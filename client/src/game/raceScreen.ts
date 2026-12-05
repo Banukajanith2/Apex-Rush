@@ -51,6 +51,8 @@ export interface StandingRow {
   color: number;
   time: number;
   estimated: boolean;
+  /** Online: left the race before the end (shown as DNF). */
+  left?: boolean;
   isPlayer: boolean;
   boss: boolean;
 }
@@ -280,6 +282,9 @@ export class RaceScreen {
           }
         }
         break;
+      case 'left':
+        this.hud.toast(`${s.racers[e.racer]!.config.name} left the race`, 'warn');
+        break;
       case 'coin':
         if (e.racer === li) {
           a.coin();
@@ -342,6 +347,7 @@ export class RaceScreen {
       time: r.finishTime,
       estimated: r.estimated,
       isPlayer: r.config.kind === 'human',
+      left: r.left,
       boss: !!r.config.boss,
     }));
     const boss = s.racers.find((r) => r.config.boss);
