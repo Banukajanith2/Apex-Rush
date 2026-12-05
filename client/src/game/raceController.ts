@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BotDriver, LocalRaceSession, SIM_DT, createInput, type RaceConfig, type RaceEvent, type Racer } from '@apex/shared';
+import { BotDriver, LocalRaceSession, SIM_DT, SLINGSHOT_TIME, createInput, type RaceConfig, type RaceEvent, type Racer } from '@apex/shared';
 import { buildWorld, type World } from '../render/world';
 import { CarView } from '../render/carView';
 import { ChaseCamera } from '../render/chaseCamera';
@@ -23,6 +23,7 @@ export class RaceController {
   readonly camera: THREE.PerspectiveCamera;
   readonly chase: ChaseCamera;
   private acc = 0;
+  private lastYaw: number | null = null;
   time = 0;
   alpha = 0;
   paused = false;
@@ -56,8 +57,11 @@ export class RaceController {
     this.chase = new ChaseCamera(this.camera);
     for (const r of this.session.racers) {
       const model = factory.create(r.config.carId, r.config.color);
+      const night = config.timeOfDay === 'night';
       model.root.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) o.castShadow = renderer.profile.shadowSize > 0;
+        if (!(o as THREE.Mesh).isMesh) return;
+        o.castShadow = renderer.profile.shadowSize > 0;
+        if (night) for (const m of ([] as THREE.Material[]).concat((o as THREE.Mesh).material)) dimHeadlightsOn(m);
       });
       this.world.scene.add(model.root);
       this.views.push(new CarView(model, this.session.track));
@@ -117,8 +121,21 @@ export class RaceController {
     this.chase.update(fv, this.paused ? 0 : dt, fv.state.v, fr.car.nitroActive);
     this.world.lighting.follow(fv.position);
     this.world.update(this.time, this.camera.position, this.local ? { coins: this.local.coinTaken, bottles: this.local.bottleTaken, boxes: this.local.boxTaken } : null);
-    const blurTarget = this.chase.orbit ? 0 : THREE.MathUtils.smoothstep(fv.state.v, 30, 64) * 0.8 + (fr.car.nitroActive ? 0.35 : 0);
+    // Motion blur: grows with speed, more on nitro and in a slipstream; plus a sideways smear while the camera turns.
+    const tow = Math.max(fr.car.draft, fr.car.slingshot / SLINGSHOT_TIME) * fr.car.towPower;
+    const blurTarget = this.chase.orbit ? 0 : THREE.MathUtils.smoothstep(fv.state.v, 24, 66) * 0.95 + (fr.car.nitroActive ? 0.6 : 0) + tow * 0.3;
     this.renderer.speedBlur += (blurTarget - this.renderer.speedBlur) * Math.min(1, dt * 4);
+    this.camera.getWorldDirection(_fwd);
+    const yaw = Math.atan2(_fwd.x, _fwd.z);
+    let pan = 0;
+    if (this.lastYaw !== null && dt > 0 && !this.chase.orbit) {
+      let dy = yaw - this.lastYaw;
+      if (dy > Math.PI) dy -= Math.PI * 2;
+      if (dy < -Math.PI) dy += Math.PI * 2;
+      pan = THREE.MathUtils.clamp(dy / dt, -2.5, 2.5) * 0.0011;
+    }
+    this.lastYaw = yaw;
+    this.renderer.panBlur.x += (pan - this.renderer.panBlur.x) * Math.min(1, dt * 10);
     this.hooks.onFrame?.(this, dt);
     this.renderer.render(dt);
   }
@@ -160,12 +177,39 @@ export class RaceController {
   }
 }
 
+const _fwd = new THREE.Vector3();
+const HEADLIGHT_ON_CARS = 0.12;
+const dimmed = new WeakSet<THREE.Material>();
+/**
+ * Car bodies take only a share of the headlights (spot lights): a glossy car 10 m ahead caught the full beam and
+ * bloomed into a glare block. The road and scenery keep the full light.
+ */
+function dimHeadlightsOn(m: THREE.Material): void {
+  if (dimmed.has(m) || !(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
+  dimmed.add(m);
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    prev.call(m, sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <lights_fragment_begin>',
+      THREE.ShaderChunk.lights_fragment_begin.replace(
+        'getSpotLightInfo( spotLight, geometryPosition, directLight );',
+        `getSpotLightInfo( spotLight, geometryPosition, directLight );
+		directLight.color *= ${HEADLIGHT_ON_CARS.toFixed(2)};`,
+      ),
+    );
+  };
+  const key = m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => key() + '|dimSpot';
+  m.needsUpdate = true;
+}
+
 /**
  * Night headlights: one shadowless spotlight per car, aimed down the road. Bright enough to read the road ahead, with a
  * short reach (it fades out after ~45 m), so night racing stays harder than day.
  */
 function addHeadlights(root: THREE.Object3D): void {
-  const light = new THREE.SpotLight(0xe8f0ff, 450, 46, 0.42, 0.6, 1);
+  const light = new THREE.SpotLight(0xf2eee6, 300, 44, 0.42, 0.75, 1);
   // Cars face -z; the light sits at the nose, the target well ahead and down on the road.
   light.position.set(0, 0.75, -2.1);
   light.target.position.set(0, 0, -26);

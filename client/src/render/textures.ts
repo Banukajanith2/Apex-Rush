@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 
-function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+export function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   return [c, c.getContext('2d', { willReadFrequently: true })!];
 }
 
-const hex = (n: number): string => '#' + n.toString(16).padStart(6, '0');
+export const hex = (n: number): string => '#' + n.toString(16).padStart(6, '0');
 
-function finish(c: HTMLCanvasElement, srgb = true, repeat = true): THREE.CanvasTexture {
+export function finish(c: HTMLCanvasElement, srgb = true, repeat = true): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -20,7 +20,7 @@ function finish(c: HTMLCanvasElement, srgb = true, repeat = true): THREE.CanvasT
 }
 
 /** Small deterministic PRNG so textures look the same every run. */
-function prng(seed: number): () => number {
+export function prng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -54,7 +54,7 @@ function valueNoise(w: number, h: number, cell: number, rnd: () => number): (x: 
 }
 
 /** Adds multi-scale grain to the canvas, multiplying brightness by 1 ± amount. */
-function grain(g: CanvasRenderingContext2D, w: number, h: number, amount: number, seed: number, scales: number[] = [96, 24, 6]): void {
+export function grain(g: CanvasRenderingContext2D, w: number, h: number, amount: number, seed: number, scales: number[] = [96, 24, 6]): void {
   const rnd = prng(seed);
   const layers = scales.map((s) => valueNoise(w, h, s, rnd));
   const img = g.getImageData(0, 0, w, h);

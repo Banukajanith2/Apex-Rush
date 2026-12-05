@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TrackBuilder, runLayout } from './builder.js';
 import { buildTrack, createSample, sampleTrack, surfaceHeight, TrackFlag, type TrackDef } from './track.js';
-import { TRACKS } from '../tracks/index.js';
+import { DEV_TRACKS, TRACKS } from '../tracks/index.js';
 
 const square: TrackDef = {
   id: 'test-square',
@@ -152,5 +152,25 @@ describe('shipped tracks', () => {
         });
       });
     }
+  }
+});
+
+describe('dev tracks', () => {
+  for (const def of DEV_TRACKS) {
+    it(`${def.id} closes, is mostly bends, and has its tunnel`, () => {
+      for (const reversed of [false, true]) {
+        const t = buildTrack(def, { reversed, hazardDensity: 1, seed: 3 });
+        const S = createSample();
+        let bends = 0;
+        for (let s = 0; s < t.length; s += 4) {
+          sampleTrack(t, s, S);
+          if (Math.abs(S.curvR) > 0.002) bends += 4;
+        }
+        expect(t.length).toBeGreaterThan(2500);
+        expect(bends / t.length).toBeGreaterThan(0.7);
+        expect(t.tunnels.length).toBe(1);
+        expect(t.solidWalls).toBe(true);
+      }
+    });
   }
 });

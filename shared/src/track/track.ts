@@ -8,9 +8,11 @@ export const TrackFlag = {
   LOOP: 2,
   GAP: 4,
   RAMP: 8,
+  /** Inside a tunnel (a building over the road): no lamps, gantries or side features. */
+  TUNNEL: 16,
 } as const;
 
-export type ThemeId = 'skyline' | 'neon' | 'sunset';
+export type ThemeId = 'skyline' | 'neon' | 'sunset' | 'downtown';
 export type TimeOfDay = 'day' | 'dusk' | 'night';
 
 export interface TrackDef {
@@ -19,6 +21,10 @@ export interface TrackDef {
   theme: ThemeId;
   defaultTime: TimeOfDay;
   layout: Layout;
+  /** Buildings line the road: the barriers can't be cleared, a steep fast hit scrapes like any other. */
+  solidWalls?: boolean;
+  /** Not in the menus yet: only the F3 dev suite lists it. */
+  devOnly?: boolean;
 }
 
 export interface Jump {
@@ -88,6 +94,10 @@ export interface Track {
   jumps: Jump[];
   gaps: Range[];
   loops: Range[];
+  /** Stretches that run through a building. */
+  tunnels: Range[];
+  /** See TrackDef.solidWalls. */
+  solidWalls: boolean;
   boosts: BoostPad[];
   coins: Coin[];
   /** Nitro bottles off the racing line (inside of tight bends, kicker edges, side-kicker arcs). */
@@ -337,6 +347,7 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
   const jumps: Jump[] = [];
   const gaps: Range[] = [];
   const loops: Range[] = [];
+  const tunnels: Range[] = [];
   const boosts: BoostPad[] = [];
   const coins: Coin[] = [];
   const hazardSpots: Hazard[] = [];
@@ -359,6 +370,9 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
         break;
       case 'loop':
         loops.push(range(f.d0, f.d1));
+        break;
+      case 'tunnel':
+        tunnels.push(range(f.d0, f.d1));
         break;
       case 'boost':
         boosts.push({ s: distToS(fd(f.dist)), d: f.d * side, w: f.w });
@@ -411,6 +425,10 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
       const into = loopDelta(j.s - j.length, s, length);
       if (into >= 0 && into <= j.length) fl |= TrackFlag.RAMP;
     }
+    for (const t of tunnels) {
+      const into = loopDelta(t.s0, s, length);
+      if (into >= -2 && into <= t.s1 - t.s0 + 2) fl |= TrackFlag.TUNNEL;
+    }
     flags[i] = fl;
   }
 
@@ -443,6 +461,8 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
     jumps,
     gaps,
     loops,
+    tunnels,
+    solidWalls: !!def.solidWalls,
     boosts,
     coins,
     bottles: [],
@@ -511,7 +531,7 @@ function placeSideRoutes(track: Track, hazards: Hazard[], roadblocks: boolean): 
     if (s0 < 140 || s1 > L - 140) return true; // away from the grid and the line
     for (let s = s0; s <= s1; s += 2) {
       sampleTrack(track, s, S);
-      if (S.flags & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.RAMP) || Math.abs(S.curvR) > maxCurv || !hasSurface(track, s)) return true;
+      if (S.flags & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.RAMP | TrackFlag.TUNNEL) || Math.abs(S.curvR) > maxCurv || !hasSurface(track, s)) return true;
     }
     // Keep clear of the landing zones after gaps and full-width kickers.
     for (const g of track.gaps) if (loopDelta(g.s1 + 80, s0, L) < 0 && loopDelta(g.s0 - 40, s1, L) > 0) return true;

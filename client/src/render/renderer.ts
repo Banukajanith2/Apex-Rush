@@ -27,6 +27,7 @@ uniform vec3 highTint;
 uniform float grain;
 uniform float seed;
 uniform float blur;
+uniform vec2 pan;
 
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -37,15 +38,25 @@ float hash(vec2 p) {
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   vec3 c = inputColor.rgb;
-  // Radial speed blur: stronger towards the edges, none in the centre.
-  if (blur > 0.001) {
-    vec2 dir = uv - vec2(0.5, 0.52);
-    float edge = smoothstep(0.12, 0.62, length(dir * vec2(1.2, 1.0)));
-    vec2 stepv = dir * blur * edge * 0.0045;
-    vec3 acc = c;
-    for (int i = 1; i < 8; i++) acc += texture2D(inputBuffer, uv - stepv * float(i)).rgb;
-    c = acc / 8.0;
+  // Motion blur: a zoom blur along the direction of travel (speed, nitro), plus a sideways smear while the camera
+  // turns. The middle of the screen, where the car is, stays sharp.
+  vec2 dir = uv - vec2(0.5, 0.52);
+  float edge = smoothstep(0.08, 0.6, length(dir * vec2(1.2, 1.0)));
+  vec2 stepv = (dir * blur * 0.017 + pan) * edge;
+  if (dot(stepv, stepv) > 1e-8) {
+    // Jittered start per pixel: smooth streaks instead of 12 ghost copies. Red and blue sample a little further
+    // out and in than green: a touch of chromatic fringing at the edges at speed.
+    float j = hash(uv * 911.0 + seed);
+    vec2 ca = dir * blur * edge * 0.004;
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < 12; i++) {
+      vec2 q = uv - stepv * (float(i) + j);
+      acc += vec3(texture2D(inputBuffer, q - ca).r, texture2D(inputBuffer, q).g, texture2D(inputBuffer, q + ca).b);
+    }
+    c = acc / 12.0;
   }
+  // Tunnel vision: the corners darken as the speed builds.
+  c *= 1.0 - smoothstep(0.35, 0.95, length(dir * vec2(1.25, 1.0))) * min(blur, 1.4) * 0.32;
   vec3 p = pow(max(c, 0.0), vec3(1.0 / 2.2));
   float l = dot(p, vec3(0.2126, 0.7152, 0.0722));
   p += shadowTint * (1.0 - smoothstep(0.0, 0.55, l)) + highTint * smoothstep(0.45, 1.0, l);
@@ -72,6 +83,7 @@ export class GradeEffect extends Effect {
         ['grain', new THREE.Uniform(0.03)],
         ['seed', new THREE.Uniform(0)],
         ['blur', new THREE.Uniform(0)],
+        ['pan', new THREE.Uniform(new THREE.Vector2())],
       ]),
     });
   }
@@ -104,6 +116,8 @@ export class GameRenderer {
   quality: Quality = 'high';
   profile: QualityProfile = QUALITY.high;
   exposure = 1;
+  /** Screen-space smear per tap while the camera turns (set by the race each frame). */
+  readonly panBlur = new THREE.Vector2();
   /** 0..1 radial blur amount (speed). */
   speedBlur = 0;
 
@@ -229,7 +243,10 @@ export class GameRenderer {
 
   render(dt: number): void {
     if (!this.scene || !this.camera) return;
-    if (this.grade) this.grade.uniforms.get('blur')!.value = this.speedBlur;
+    if (this.grade) {
+      this.grade.uniforms.get('blur')!.value = this.speedBlur;
+      (this.grade.uniforms.get('pan')!.value as THREE.Vector2).copy(this.panBlur);
+    }
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
   }

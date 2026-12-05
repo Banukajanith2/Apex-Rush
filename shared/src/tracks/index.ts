@@ -144,10 +144,70 @@ export const SUNSET: TrackDef = {
   },
 };
 
+/**
+ * Downtown: a street canyon. Almost all bends, so the walls of buildings on both sides hide everything past the next
+ * corner; one stretch runs through a building. Dev suite only for now.
+ */
+export const DOWNTOWN: TrackDef = {
+  id: 'downtown',
+  name: 'Downtown',
+  theme: 'downtown',
+  defaultTime: 'day',
+  solidWalls: true,
+  devOnly: true,
+  layout: (b: TrackBuilder) => {
+    // A city circuit (flat, unbanked streets): almost all bends, so the buildings on both sides hide everything past the next corner.
+    b.coins(40, 50, 0);
+    b.straight(90);
+    b.curve(103, 76);
+    b.straight(50);
+    b.coins(0, 60, -3, 3);
+    b.curve(65, 70);
+    b.hazard(25, 4);
+    b.curve(-48, 102);
+    b.straight(50);
+    b.ramp(40, 3.0);
+    b.straight(120);
+    b.curve(72, 104);
+    b.coins(10, 70, 4, -4);
+    b.curve(-51, 114);
+    b.curve(90, 91);
+    b.hazard(10, -4).hazard(30, 3);
+    b.straight(40);
+    b.curve(-89, 72);
+    b.curve(90, 89);
+    b.flex();
+    b.curve(-61, 93);
+    b.boost(0, 7, 20);
+    b.curve(109, 103);
+    b.tunnelStart();
+    b.coins(20, 90, -3, 3);
+    b.curve(25, 180);
+    b.straight(30);
+    b.curve(-25, 180);
+    b.tunnelEnd();
+    b.straight(50);
+    b.curve(108, 128);
+    b.hazard(40, 0);
+    b.curve(-89, 89);
+    b.flex();
+    b.coins(0, 80, 0);
+    b.curve(123, 82);
+    b.curve(-75, 88);
+    b.hazard(20, -4);
+    b.curve(90, 75);
+    b.curve(-77, 71);
+    b.straight(70);
+  },
+};
+
 export const TRACKS: readonly TrackDef[] = [SKYLINE, NEON, SUNSET];
+/** Tracks still being designed: listed in the F3 dev suite only. */
+export const DEV_TRACKS: readonly TrackDef[] = [DOWNTOWN];
+export const ALL_TRACKS: readonly TrackDef[] = [...TRACKS, ...DEV_TRACKS];
 
 export function getTrackDef(id: string): TrackDef {
-  const t = TRACKS.find((x) => x.id === id);
+  const t = ALL_TRACKS.find((x) => x.id === id);
   if (!t) throw new Error(`Unknown track ${id}`);
   return t;
 }

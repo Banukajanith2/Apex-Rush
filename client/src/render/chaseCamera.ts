@@ -34,6 +34,10 @@ export class ChaseCamera {
   private fov = 62;
   private roll = 0;
   private shake = 0;
+  /** Nitro kick: a short FOV punch when the bottle opens, and the high-speed rumble phase. */
+  private kick = 0;
+  private wasNitro = false;
+  private rumbleT = 0;
   private cine = 0;
   private lift = 0;
   /** Smoothed extra follow distance from speed, acceleration and nitro. */
@@ -111,6 +115,17 @@ export class ChaseCamera {
       _look.copy(view.position).addScaledVector(this.up, rig.lookUp).addScaledVector(this.fwd, this.orbit ? 0 : rig.lookAhead);
     }
     this.initialized = true;
+    // High-speed rumble: a fine, smooth vibration (sums of sines, not random jitter) that builds past ~160 km/h
+    // and doubles on nitro, the way arcade racers sell speed.
+    if (!this.orbit && this.mode !== 'hood') {
+      this.rumbleT += dt;
+      const r = (THREE.MathUtils.smoothstep(speed, 40, 66) * 0.035 + (nitro ? 0.04 : 0)) * (1 - this.cine);
+      if (r > 0.001) {
+        const t = this.rumbleT;
+        cam.position.addScaledVector(this.up, (Math.sin(t * 37) + Math.sin(t * 53.7) * 0.6) * r);
+        cam.position.addScaledVector(_side, (Math.sin(t * 29.3 + 1.7) + Math.sin(t * 61.1) * 0.5) * r * 0.7);
+      }
+    }
     if (this.shake > 0.001) {
       const a = this.shake * 0.3;
       cam.position.x += (Math.random() - 0.5) * a;
@@ -124,10 +139,14 @@ export class ChaseCamera {
     this.roll += (targetRoll - this.roll) * k(3);
     cam.rotateZ(this.roll);
 
-    const targetFov = this.baseFov + Math.min(Math.max(speed, 0), 60) * 0.12 + (nitro ? 4 : 0) + this.cine * 4;
+    if (nitro && !this.wasNitro) this.kick = 1;
+    this.wasNitro = nitro;
+    this.kick *= Math.exp(-dt * 2.2);
+    const targetFov = this.baseFov + Math.min(Math.max(speed, 0), 66) * 0.14 + (nitro ? 7 : 0) + this.cine * 4;
     this.fov += (targetFov - this.fov) * k(3);
-    if (Math.abs(cam.fov - this.fov) > 0.01) {
-      cam.fov = this.fov;
+    const fov = this.fov + this.kick * 6;
+    if (Math.abs(cam.fov - fov) > 0.01) {
+      cam.fov = fov;
       cam.updateProjectionMatrix();
     }
   }

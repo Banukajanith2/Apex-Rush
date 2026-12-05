@@ -128,11 +128,14 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   const deck = new GeoBuilder();
 
   const hw = (r: Row): number => r.f.width / 2;
-  strip(road, rows, (r) => [-hw(r) + RUMBLE_W, 0, hw(r) - RUMBLE_W, 0], 24);
-  both(rumble, rows, (r) => [hw(r) - RUMBLE_W, 0.025, hw(r), 0.025], 8);
+  // City streets: asphalt from kerb to kerb; downtown.ts builds the kerbs, pavements and buildings.
+  const street = theme.scenery === 'street';
+  const edge = street ? 0 : RUMBLE_W;
+  strip(road, rows, (r) => [-hw(r) + edge, 0, hw(r) - edge, 0], 24);
+  if (!street) both(rumble, rows, (r) => [hw(r) - RUMBLE_W, 0.025, hw(r), 0.025], 8);
 
-  const walled = (a: Row, b: Row): boolean => a.solidNext && !a.open && !b.open;
-  const openOnly = (a: Row, b: Row): boolean => a.solidNext && (a.open || b.open);
+  const walled = (a: Row, b: Row): boolean => !street && a.solidNext && !a.open && !b.open;
+  const openOnly = (a: Row, b: Row): boolean => !street && a.solidNext && (a.open || b.open);
   // Jersey barrier: sloped foot, near-vertical face, crest, outer face down to the slab edge.
   both(barrier, rows, (r) => [hw(r), 0, hw(r) + 0.14, 0.28], 8, walled);
   both(barrier, rows, (r) => [hw(r) + 0.14, 0.28, hw(r) + 0.2, BAR_H], 8, walled);
@@ -150,9 +153,11 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   // Slab underside and box girder.
   const outer = (r: Row): number => hw(r) + BAR_T;
   const web = (r: Row): number => Math.max(2, hw(r) - 2.2);
-  both(deck, rows, (r) => [outer(r), -SLAB, web(r), -SLAB], 8);
-  both(deck, rows, (r) => [web(r), -SLAB, web(r) - 1.1, -SLAB - GIRDER], 8);
-  strip(deck, rows, (r) => [web(r) - 1.1, -SLAB - GIRDER, -web(r) + 1.1, -SLAB - GIRDER], 8);
+  if (!street) {
+    both(deck, rows, (r) => [outer(r), -SLAB, web(r), -SLAB], 8);
+    both(deck, rows, (r) => [web(r), -SLAB, web(r) - 1.1, -SLAB - GIRDER], 8);
+    strip(deck, rows, (r) => [web(r) - 1.1, -SLAB - GIRDER, -web(r) + 1.1, -SLAB - GIRDER], 8);
+  }
 
   // End caps where the surface stops (gaps).
   for (let i = 0; i < rows.length; i++) {
@@ -204,6 +209,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
     [deck, deckMat, false, false],
   ];
   for (const [gb, mat, receive, cast] of meshes) {
+    if (!gb.idx.length) continue;
     const geo = gb.build();
     disposables.push(geo);
     const m = new THREE.Mesh(geo, mat);
@@ -226,6 +232,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
     }
     const geo = new THREE.BoxGeometry(0.09, RAIL_Y0 - BAR_H + 0.05, 0.09).translate(0, (RAIL_Y0 + BAR_H) / 2, 0);
     const inst = new THREE.InstancedMesh(geo, railMat, spots.length);
+    if (!spots.length) inst.visible = false;
     const m = new THREE.Matrix4();
     const basis = new THREE.Matrix4();
     spots.forEach(([i, side], k) => {
@@ -316,7 +323,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   disposables.push(checker);
   const line = new GeoBuilder();
   const lr: Row[] = [0, 2.5].map((s, i) => ({ s, f: sampleTrack(track, s, createSample()), open: false, solidNext: i === 0 }));
-  stripOpen(line, lr, (r) => [-hw(r) + RUMBLE_W, 0.012, hw(r) - RUMBLE_W, 0.012], 2.5, true);
+  stripOpen(line, lr, (r) => [-hw(r) + edge, 0.012, hw(r) - edge, 0.012], 2.5, true);
   const lineMat = new THREE.MeshStandardMaterial({ map: checker, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2 });
   disposables.push(lineMat);
   const lineGeo = line.build();

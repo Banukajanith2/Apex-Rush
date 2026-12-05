@@ -27,7 +27,8 @@ export type AuthorFeature =
   | { type: 'boost'; dist: number; d: number; w: number }
   | { type: 'coins'; d0: number; d1: number; lat0: number; lat1: number; spacing: number }
   | { type: 'hazard'; dist: number; d: number }
-  | { type: 'tutorial'; dist: number; key: string };
+  | { type: 'tutorial'; dist: number; key: string }
+  | { type: 'tunnel'; d0: number; d1: number };
 
 export interface CurveOpts {
   /** Bank magnitude in degrees (applied into the turn). */
@@ -183,6 +184,18 @@ export class TrackBuilder {
     const d0 = this.dist;
     this.straight(len, PointFlag.GAP);
     this.features.push({ type: 'gap', d0, d1: this.dist });
+    return this;
+  }
+
+  private tunnelFrom = -1;
+  /** The road from here to tunnelEnd() runs through a building (the client builds it over the road). */
+  tunnelStart(): this {
+    this.tunnelFrom = this.dist;
+    return this;
+  }
+  tunnelEnd(): this {
+    if (this.tunnelFrom >= 0) this.features.push({ type: 'tunnel', d0: this.tunnelFrom, d1: this.dist });
+    this.tunnelFrom = -1;
     return this;
   }
 

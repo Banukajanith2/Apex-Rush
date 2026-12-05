@@ -384,7 +384,7 @@ export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle,
   };
   gantry(0, ['START / FINISH', trackName.toUpperCase()], true);
   track.checkpoints.forEach((s, i) => {
-    if (s < 30) return;
+    if (s < 30 || inRange(track, track.tunnels, s, 12)) return;
     gantry(s, [trackName.toUpperCase(), `SECTOR ${i + 1}`], false);
   });
 }

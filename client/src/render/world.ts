@@ -7,6 +7,7 @@ import { buildTrackVisual, type TrackVisual } from './trackMesh';
 import { coinTextures, nitroBottleTexture, roadblockTexture } from './textures';
 import { addBeacons, addGantries, addLamps, addMesas, addPeaks, addPiers, addPylons, addTowers, hazardModel } from './scenery';
 import type { QualityProfile } from './renderer';
+import { buildDowntown, type Downtown } from './downtown';
 
 const _S = createSample();
 const _m = new THREE.Matrix4();
@@ -93,10 +94,13 @@ export function buildWorld(
     return Math.sqrt(best);
   };
   const city = theme.scenery === 'city';
+  const street = theme.scenery === 'street';
+  // Street level: haze sets in sooner, so the far cells can be dropped without a visible edge.
+  if (street) (scene.fog as THREE.FogExp2).density = sky.fogDensity * 2.4;
   const cloudY = box.min.y - 48;
   const groundY = city ? box.min.y - 170 : cloudY - 140;
 
-  const skyRig = createSky(sky, center, radius, cloudY, () => rng.next(), city ? 0 : Math.round(34 * quality.scenery), !city);
+  const skyRig = createSky(sky, center, radius, cloudY, () => rng.next(), city || street ? 0 : Math.round(34 * quality.scenery), !city && !street);
   scene.add(skyRig.group, skyRig.world);
   disposables.push(skyRig);
 
@@ -104,10 +108,18 @@ export function buildWorld(
   scene.add(trackVisual.group);
   disposables.push(trackVisual);
 
-  addPiers(scene, track, theme, groundY, disposables);
-  addLamps(scene, track, theme, sky, disposables);
+  if (!street) {
+    addPiers(scene, track, theme, groundY, disposables);
+    addLamps(scene, track, theme, sky, disposables);
+  }
   addGantries(scene, track, theme, sky, track.name, disposables);
-  const beacons: THREE.Vector3[] = addPylons(scene, track, theme, sky, disposables);
+  const beacons: THREE.Vector3[] = street ? [] : addPylons(scene, track, theme, sky, disposables);
+  let downtown: Downtown | null = null;
+  if (street) {
+    downtown = buildDowntown(scene, track, theme, sky, quality);
+    disposables.push(downtown);
+    beacons.push(...downtown.roofs);
+  }
 
   const sc = quality.scenery;
   if (theme.scenery === 'peaks') {
@@ -262,6 +274,7 @@ export function buildWorld(
     update(time: number, cameraPos: THREE.Vector3, taken: PickupsTaken | null) {
       trackVisual.update(time);
       skyRig.update(time, cameraPos);
+      downtown?.update(cameraPos);
       if (coins.count > 0) {
         spin.makeRotationY(time * 3);
         for (let i = 0; i < coinBase.length; i++) {

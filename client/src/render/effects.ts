@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CarEvent, SLINGSHOT_TIME, type Racer } from '@apex/shared';
-import { ParticleSystem, SpeedLines, TrailRibbon, type ParticleSpec } from './particles';
+import { CarEvent, type Racer } from '@apex/shared';
+import { ParticleSystem, TrailRibbon, type ParticleSpec } from './particles';
 import type { CarView } from './carView';
 import type { ChaseCamera } from './chaseCamera';
 
@@ -24,15 +24,11 @@ const _back = new THREE.Vector3();
 export class Effects {
   readonly smoke = new ParticleSystem(900, false);
   readonly glow = new ParticleSystem(1400, true);
-  readonly speedLines = new SpeedLines(56);
-  /** Slipstream: a tight, bright tunnel of wind streaks around the car while drafting and through the slingshot. */
-  readonly draftLines = new SpeedLines(70, 1.3, 3.6, 0.42, 0xdff4ff, 1.6);
   private readonly trails: TrailRibbon[][] = [];
   private density = 1;
 
   constructor(scene: THREE.Scene, private readonly camera: THREE.PerspectiveCamera, views: CarView[], racers: readonly Racer[], trailColor: number) {
     scene.add(this.smoke.points, this.glow.points);
-    camera.add(this.speedLines.lines, this.draftLines.lines);
     if (!camera.parent) scene.add(camera);
     views.forEach((_, i) => {
       const color = new THREE.Color(racers[i]!.config.kind === 'human' ? trailColor : racers[i]!.config.color).multiplyScalar(0.9);
@@ -140,11 +136,6 @@ export class Effects {
     }
     this.smoke.update(dt);
     this.glow.update(dt);
-    const fv = views[focus]!;
-    const sp = Math.max(0, fv.state.v);
-    this.speedLines.update(dt, sp, Math.max(0, (sp - 38) / 20) + (fv.state.nitroActive ? 0.6 : 0));
-    const tow = Math.max(fv.state.draft, fv.state.slingshot / SLINGSHOT_TIME) * fv.state.towPower;
-    this.draftLines.update(dt, sp, tow * 1.4);
   }
 
   coinSparkle(pos: THREE.Vector3): void {
@@ -157,10 +148,6 @@ export class Effects {
   dispose(): void {
     this.smoke.dispose();
     this.glow.dispose();
-    this.speedLines.dispose();
-    this.speedLines.lines.removeFromParent();
-    this.draftLines.dispose();
-    this.draftLines.lines.removeFromParent();
     for (const p of this.trails) for (const t of p) t.dispose();
   }
 }

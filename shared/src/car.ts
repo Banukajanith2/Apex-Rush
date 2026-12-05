@@ -269,7 +269,7 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
   if (!c.falling && Math.abs(c.d) > halfW) {
     const side = Math.sign(c.d);
     const into = side * Math.sin(c.yawOffset); // > 0 when heading into the wall
-    const overRail = !c.airborne && into > K.OVER_RAIL_ANGLE && c.v > K.OVER_RAIL_SPEED;
+    const overRail = !track.solidWalls && !c.airborne && into > K.OVER_RAIL_ANGLE && c.v > K.OVER_RAIL_SPEED;
     if ((S.flags & TrackFlag.OPEN_EDGE && !c.airborne) || overRail) {
       startFall(c, overRail ? 3.5 : 0);
     } else if (!c.airborne || c.y < 1.5) {
