@@ -77,7 +77,7 @@ export class RoomSession {
   constructor(
     readonly transport: Transport,
     readonly code: string,
-    readonly name: string,
+    public name: string,
     readonly isHost: boolean,
     now: number,
   ) {
@@ -115,6 +115,16 @@ export class RoomSession {
   /** Check timeouts; call every frame or on a timer. */
   update(now: number): void {
     if (!this.isHost && this.hostId === null && this.error === null && now - this.startedAt > JOIN_TIMEOUT_MS) this.fail('not-found');
+  }
+
+  /** Change this player's name; everyone in the room gets it through a fresh hello. */
+  rename(name: string): void {
+    const n = name.trim().slice(0, 16);
+    if (!n || n === this.name) return;
+    this.name = n;
+    this.self.name = n;
+    this.transport.send('hello', this.hello());
+    this.changed();
   }
 
   /** Test message for M1: shows up in everyone's log. */

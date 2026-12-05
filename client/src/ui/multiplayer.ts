@@ -2,7 +2,7 @@ import { CARS, MAX_PLAYERS, PAINTS, ROOM_ERROR_TEXT, TRACKS, getCarDef, getTrack
 import { NetClient } from '../net/netClient';
 import { h, hexColor } from './dom';
 import { ICONS } from './icons';
-import { btn, header, mainMenu, row, segmented, type MenuCtx } from './menus';
+import { btn, garage, header, mainMenu, row, segmented, type MenuCtx } from './menus';
 
 /** The room this page is in, if any. Leaving the room screens closes it. */
 let current: NetClient | null = null;
@@ -28,6 +28,14 @@ function pickOf(ctx: MenuCtx): PlayerPick {
   return { carId: s.selectedCar, color: PAINTS[s.carColors[s.selectedCar] ?? 0]!.hex, ready: false };
 }
 
+/** Keep the typed name in the save (localStorage). Empty input keeps the previous name. */
+function storeName(ctx: MenuCtx, value: string): void {
+  const n = value.trim().slice(0, 16);
+  if (!n || n === ctx.save.playerName) return;
+  ctx.save.playerName = n;
+  ctx.persist();
+}
+
 /** Multiplayer home: your name, create a room, or join one by code. */
 export function multiplayerMenu(ctx: MenuCtx, prefillCode = ''): void {
   leaveCurrent();
@@ -40,6 +48,8 @@ export function multiplayerMenu(ctx: MenuCtx, prefillCode = ''): void {
     return n;
   };
   nameInput.addEventListener('change', saveName);
+  // Saved to this browser's save (localStorage) as it is typed, so it is never lost.
+  nameInput.addEventListener('input', () => storeName(ctx, nameInput.value));
 
   const codeInput = h('input', { class: 'text-input code-input', maxlength: '4', placeholder: 'ABCD', value: prefillCode, spellcheck: 'false', autocomplete: 'off', 'data-nav': true }) as HTMLInputElement;
   const codeMsg = h('div', { class: 'mp-msg' });
@@ -165,8 +175,38 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
     client.lobby?.setPick({ carId: pick.carId, color: pick.color });
     renderCar();
   };
+  // The full garage (any car you own, any paint) while staying in the room. Going there un-readies you,
+  // so the host can't start without you; coming back sends your new car to everyone.
+  const openGarage = (): void => {
+    client.lobby?.setPick({ ready: false });
+    garage(ctx, () => {
+      const p = myPick();
+      client.lobby?.setPick({ carId: p.carId, color: p.color });
+      roomScreen(ctx, client);
+    });
+  };
   const carRow = row('Your car', h('div', { class: 'mp-car' },
-    btn(ctx, '‹', () => cycleCar(-1), { cls: 'small arrow' }), carName, btn(ctx, '›', () => cycleCar(1), { cls: 'small arrow' })));
+    btn(ctx, '‹', () => cycleCar(-1), { cls: 'small arrow' }), carName, btn(ctx, '›', () => cycleCar(1), { cls: 'small arrow' }),
+    btn(ctx, 'Garage', openGarage, { icon: ICONS.car, cls: 'small' })));
+
+  // Name: everyone in the room sees the change right away.
+  const nameInput = h('input', { class: 'text-input', maxlength: '16', value: playerName(ctx), spellcheck: 'false', 'data-nav': true }) as HTMLInputElement;
+  const applyName = (): void => {
+    const n = nameInput.value.trim().slice(0, 16);
+    if (!n) {
+      nameInput.value = save.playerName;
+      return;
+    }
+    save.playerName = n;
+    ctx.persist();
+    client.session?.rename(n);
+  };
+  nameInput.addEventListener('change', applyName);
+  nameInput.addEventListener('input', () => storeName(ctx, nameInput.value));
+  nameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') nameInput.blur();
+  });
+  const nameRow = row('Your name', nameInput);
   renderCar();
 
   const action = btn(ctx, 'Ready', () => {
@@ -189,6 +229,7 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
     h('div', { class: 'mp-col' },
       h('div', { class: 'mp-label' }, 'Race'),
       client.isHost ? settingsBox : guestSummary,
+      nameRow,
       carRow,
       h('div', { class: 'mp-swatch-row' }, swatches),
       h('div', { class: 'mp-action' }, action, actionNote),

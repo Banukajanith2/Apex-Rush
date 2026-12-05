@@ -76,4 +76,15 @@ describe('RoomSession over the memory transport', () => {
     g.update(JOIN_TIMEOUT_MS + 1);
     expect(g.error).toBe('not-found');
   });
+
+  it('renames a player for everyone', async () => {
+    const hub = new MemoryHub();
+    const host = new RoomSession(hub.join('r'), 'ABCD', 'H', true, 0);
+    const g = new RoomSession(hub.join('r'), 'ABCD', 'G', false, 0);
+    await flush();
+    g.rename('Speedy');
+    await flush();
+    expect(host.list().map((p) => p.name).sort()).toEqual(['H', 'Speedy']);
+    expect(g.self.name).toBe('Speedy');
+  });
 });

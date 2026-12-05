@@ -521,3 +521,5 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .hud-net.good b { color: #3ddc84; }
 .hud-net.ok b { color: var(--accent); }
 .hud-net.bad b { color: #ff5a4f; }
+.mp-col > .form-row .text-input { width: 220px; padding: 6px 10px; font-size: 15px; }
+.mp-car .btn.small:not(.arrow) { margin-left: 8px; }
