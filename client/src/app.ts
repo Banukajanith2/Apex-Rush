@@ -1,89 +1,387 @@
-import type { RaceConfig, TimeOfDay } from '@apex/shared';
+import {
+  DIFFICULTY_RUBBER,
+  DIFFICULTY_SKILL,
+  LEVELS,
+  PAINTS,
+  TIME_TRIAL_PB_BONUS,
+  TRACKS,
+  botRacer,
+  getTrackDef,
+  levelRaceConfig,
+  passed,
+  payout,
+  starsFor,
+  type RaceConfig,
+  type TimeOfDay,
+} from '@apex/shared';
 import { GameRenderer } from './render/renderer';
 import { ProceduralCarFactory, type CarFactory } from './render/carFactory';
 import { HumanController, Keyboard } from './input/keyboard';
 import { CAMERA_MODES } from './render/chaseCamera';
 import { AudioEngine } from './audio/audio';
-import { RaceScreen } from './game/raceScreen';
+import { RaceScreen, type RaceResult, type RaceSetup } from './game/raceScreen';
+import { RaceController } from './game/raceController';
+import { GarageScene } from './render/garage';
+import { LocalStorageSaveStore, type SaveData, type SaveStore } from './save/saveStore';
+import { h } from './ui/dom';
+import { MenuNav } from './ui/nav';
+import * as M from './ui/menus';
 
-/** Top-level game: owns the renderer, input, audio and the current mode. */
-export class App {
+type Mode = 'menu' | 'garage' | 'race';
+
+/** Top-level game: owns renderer, input, audio, save and the current mode. */
+export class App implements M.MenuCtx {
   readonly renderer: GameRenderer;
   readonly keyboard = new Keyboard();
   readonly human: HumanController;
   readonly factory: CarFactory = new ProceduralCarFactory();
   readonly audio = new AudioEngine();
+  readonly store: SaveStore = new LocalStorageSaveStore();
+  save: SaveData;
+  mode: Mode = 'menu';
   race: RaceScreen | null = null;
+  private attract: RaceController | null = null;
+  private attractTrack = 0;
+  private attractTimer = 0;
+  private garageScene: GarageScene | null = null;
+  private readonly screenLayer: HTMLElement;
+  private readonly overlayLayer: HTMLElement;
+  private screenBack: (() => void) | null = null;
+  private overlayBack: (() => void) | null = null;
+  private readonly nav: MenuNav;
   private last = 0;
+  private time = 0;
+  private lastSetup: RaceSetup | null = null;
 
-  constructor(canvas: HTMLCanvasElement, readonly ui: HTMLElement) {
+  constructor(readonly canvas: HTMLCanvasElement, readonly ui: HTMLElement) {
     this.renderer = new GameRenderer(canvas);
     this.human = new HumanController(this.keyboard);
-    const q = new URLSearchParams(location.search).get('quality');
-    this.renderer.setQuality(q === 'low' || q === 'medium' ? q : 'high');
+    this.save = this.store.load();
+    this.screenLayer = h('div', { class: 'layer screens' });
+    this.overlayLayer = h('div', { class: 'layer overlays' });
+    ui.append(this.screenLayer, this.overlayLayer);
+    this.nav = new MenuNav(() => (this.overlayLayer.firstElementChild as HTMLElement) ?? (this.screenLayer.firstElementChild as HTMLElement), () => {});
     const unlock = (): void => this.audio.unlock();
     window.addEventListener('keydown', unlock);
     window.addEventListener('pointerdown', unlock);
+    this.applySettings();
   }
 
   start(): void {
-    this.startDevRace();
+    const p = new URLSearchParams(location.search);
+    if (p.has('track')) {
+      // Dev shortcut: straight into a quick race.
+      this.startQuick({ trackId: p.get('track')!, laps: Number(p.get('laps') ?? 3), difficulty: 'normal', timeOfDay: (p.get('time') as TimeOfDay) ?? getTrackDef(p.get('track')!).defaultTime, reversed: p.has('rev') });
+    } else if (p.has('level')) {
+      this.startCampaign(Number(p.get('level')));
+    } else {
+      this.mainMenu();
+    }
     requestAnimationFrame((t) => this.loop(t));
   }
 
-  private startDevRace(): void {
-    const p = new URLSearchParams(location.search);
-    const trackId = p.get('track') ?? 'skyline';
-    const time = (p.get('time') as TimeOfDay | null) ?? (trackId === 'neon' ? 'night' : trackId === 'sunset' ? 'dusk' : 'day');
-    const cfg: RaceConfig = {
-      mode: 'quick',
-      trackId,
-      reversed: p.has('rev'),
-      laps: 3,
-      timeOfDay: time,
-      hazardDensity: 0.6,
-      seed: 1234,
-      rubberBand: 0.5,
-      coins: true,
-      racers: [
-        { id: 'b0', name: 'Rex', carId: 'sprinter', color: 0x2d8cf0, kind: 'bot', skill: 0.55 },
-        { id: 'b1', name: 'Juno', carId: 'drifter', color: 0xf5c518, kind: 'bot', skill: 0.5 },
-        { id: 'you', name: 'You', carId: (p.get('car') as never) ?? 'rookie', color: 0xe8303a, kind: 'human' },
-      ],
-    };
-    this.race?.dispose();
-    this.human.reset();
-    this.human.autoAccelerate = p.has('auto');
-    this.race = new RaceScreen(
-      { config: cfg, title: 'QUICK RACE', subtitle: cfg.trackId },
-      {
-        renderer: this.renderer,
-        factory: this.factory,
-        human: this.human,
-        keyboard: this.keyboard,
-        audio: this.audio,
-        ui: this.ui,
-        cameraMode: 'chase',
-        showFps: p.has('fps'),
-        trailColor: 0xff3d7f,
-      },
-    );
+  // ---- MenuCtx ---------------------------------------------------------------
+
+  persist(): void {
+    this.store.save(this.save);
   }
 
-  private loop(t: number): void {
-    const dt = this.last ? (t - this.last) / 1000 : 1 / 60;
-    this.last = t;
-    const kb = this.keyboard;
+  show(el: HTMLElement, back?: () => void): void {
+    if (this.mode === 'race') {
+      this.endRace();
+      this.mode = 'menu';
+    }
+    this.ensureAttract();
+    this.overlay(null);
+    this.screenLayer.replaceChildren(el);
+    this.screenBack = back ?? null;
+    this.nav.enabled = true;
+    requestAnimationFrame(() => this.nav.focusFirst());
+  }
+
+  overlay(el: HTMLElement | null, back?: () => void): void {
+    this.overlayLayer.replaceChildren(...(el ? [el] : []));
+    this.overlayBack = el ? (back ?? null) : null;
+    if (el) requestAnimationFrame(() => this.nav.focusFirst());
+  }
+
+  mainMenu(): void {
+    M.mainMenu(this);
+  }
+
+  applySettings(): void {
+    const st = this.save.settings;
+    this.audio.setVolume(st.volume, st.muted);
+    if (this.renderer.quality !== st.quality) {
+      this.renderer.setQuality(st.quality);
+      // World geometry density depends on quality: rebuild the attract scene.
+      if (this.attract) {
+        this.attract.dispose();
+        this.attract = null;
+        if (this.mode === 'menu') this.ensureAttract();
+      }
+    }
+    this.human.autoAccelerate = st.autoAccelerate;
     if (this.race) {
+      this.race.hud.showFps = st.showFps;
+      this.race.effects.setDensity(this.renderer.profile.particles);
+    }
+  }
+
+  resetProgress(): void {
+    this.save = this.store.reset();
+    this.persist();
+    this.applySettings();
+    this.mainMenu();
+  }
+
+  enterGarage(): GarageScene {
+    if (!this.garageScene) this.garageScene = new GarageScene(this.renderer.renderer, this.factory, this.canvas);
+    this.mode = 'garage';
+    this.renderer.setView(this.garageScene.scene, this.garageScene.camera);
+    return this.garageScene;
+  }
+
+  leaveGarage(): void {
+    this.mode = 'menu';
+    if (this.attract) this.renderer.setView(this.attract.world.scene, this.attract.camera);
+  }
+
+  private playerChoice(): { name: string; carId: SaveData['selectedCar']; color: number } {
+    const s = this.save;
+    return { name: s.playerName, carId: s.selectedCar, color: PAINTS[s.carColors[s.selectedCar] ?? 0]!.hex };
+  }
+
+  startCampaign(level: number): void {
+    const def = LEVELS[Math.max(1, Math.min(LEVELS.length, level)) - 1]!;
+    const cfg = levelRaceConfig(def, this.playerChoice(), (Date.now() & 0xffff) + def.level * 101);
+    const track = getTrackDef(def.trackId);
+    this.startRace({ config: cfg, title: `LEVEL ${def.level}`, subtitle: `${track.name}${def.reversed ? ' · reversed' : ''}${def.rival ? ` · rival ${def.rival.name}` : ''}`, level: def });
+  }
+
+  startQuick(o: M.QuickOptions): void {
+    const skill = DIFFICULTY_SKILL[o.difficulty];
+    const me = this.playerChoice();
+    const level = o.difficulty === 'easy' ? 3 : o.difficulty === 'normal' ? 12 : 24;
+    const cfg: RaceConfig = {
+      mode: 'quick',
+      trackId: o.trackId,
+      reversed: o.reversed,
+      laps: o.laps,
+      timeOfDay: o.timeOfDay,
+      hazardDensity: 0.5,
+      seed: Date.now() & 0xffffff,
+      rubberBand: DIFFICULTY_RUBBER[o.difficulty],
+      coins: true,
+      racers: [botRacer(0, level, skill, me.color), botRacer(1, level + 1, skill - 0.05, me.color), { id: 'you', ...me, kind: 'human' }],
+    };
+    this.startRace({ config: cfg, title: 'QUICK RACE', subtitle: `${getTrackDef(o.trackId).name}${o.reversed ? ' · reversed' : ''}` });
+  }
+
+  startTimeTrial(trackId: string, ghost: boolean): void {
+    const me = this.playerChoice();
+    const def = getTrackDef(trackId);
+    const cfg: RaceConfig = {
+      mode: 'timetrial',
+      trackId,
+      reversed: false,
+      laps: 3,
+      timeOfDay: def.defaultTime,
+      hazardDensity: 0.3,
+      seed: 7,
+      rubberBand: 0,
+      coins: false,
+      racers: [{ id: 'you', ...me, kind: 'human' }],
+    };
+    this.startRace({ config: cfg, title: 'TIME TRIAL', subtitle: def.name, ghost: ghost ? (this.save.ghosts[trackId] ?? null) : null });
+  }
+
+  // ---- Races -------------------------------------------------------------------
+
+  private startRace(setup: RaceSetup): void {
+    this.endRace();
+    this.attract?.dispose();
+    this.attract = null;
+    this.mode = 'race';
+    this.screenLayer.replaceChildren();
+    this.overlay(null);
+    this.nav.enabled = false;
+    this.human.reset();
+    this.keyboard.clearPressed();
+    this.lastSetup = setup;
+    const st = this.save.settings;
+    this.race = new RaceScreen(setup, {
+      renderer: this.renderer,
+      factory: this.factory,
+      human: this.human,
+      keyboard: this.keyboard,
+      audio: this.audio,
+      ui: this.screenLayer,
+      cameraMode: st.camera,
+      showFps: st.showFps,
+      trailColor: 0xff3d7f,
+    });
+    this.race.onResult = (r) => this.onResult(r);
+  }
+
+  private endRace(): void {
+    if (!this.race) return;
+    this.race.dispose();
+    this.race = null;
+  }
+
+  private pause(): void {
+    if (!this.race || this.race.rc.session.over) return;
+    this.race.setPaused(true);
+    this.nav.enabled = true;
+    this.audio.loops(0, false, 0);
+    M.pauseMenu(this, {
+      resume: () => this.resume(),
+      restart: () => this.lastSetup && this.restart(),
+      quit: () => {
+        this.mode = 'menu';
+        this.mainMenu();
+      },
+    });
+  }
+
+  private resume(): void {
+    this.overlay(null);
+    this.nav.enabled = false;
+    this.race?.setPaused(false);
+    this.keyboard.clearPressed();
+  }
+
+  private restart(): void {
+    const s = this.lastSetup!;
+    if (s.config.mode === 'campaign' && s.level) this.startCampaign(s.level.level);
+    else if (s.config.mode === 'timetrial') this.startTimeTrial(s.config.trackId, !!s.ghost || !!this.save.ghosts[s.config.trackId]);
+    else this.startRace({ ...s, config: { ...s.config, seed: (s.config.seed * 1103515245 + 12345) & 0xffffff } });
+  }
+
+  private onResult(r: RaceResult): void {
+    const s = this.save;
+    const cfg = r.setup.config;
+    const view: M.ResultsView = { result: r, payout: null, earnedStars: 0, newStars: 0, passed: null, newBest: false, pbBonus: 0, previousBest: s.bestLaps[cfg.trackId] ?? Infinity };
+    s.stats.races++;
+    if (r.position === 1 && cfg.mode !== 'timetrial') s.stats.wins++;
+    const outcome = { position: r.position, coinsCollected: r.coinsCollected, coinsTotal: r.coinsTotal, tricksLanded: r.tricks, beatRival: r.beatRival };
+    if (cfg.mode === 'campaign' && r.setup.level) {
+      const i = r.setup.level.level - 1;
+      const prev = s.campaign.stars[i] ?? 0;
+      const p = payout(outcome, prev);
+      view.payout = p;
+      view.earnedStars = starsFor(outcome);
+      view.newStars = p.newStars;
+      view.passed = passed(outcome);
+      s.campaign.stars[i] = prev | view.earnedStars;
+      if (view.passed) s.campaign.passed[i] = true;
+      s.coins += p.total;
+      s.stats.coinsEarned += p.total;
+    } else if (cfg.mode === 'quick') {
+      const p = payout(outcome, 7);
+      view.payout = p;
+      s.coins += p.total;
+      s.stats.coinsEarned += p.total;
+    }
+    // Best lap and ghost (any mode on the forward layout, so racing laps count too).
+    if (!cfg.reversed && isFinite(r.bestLap) && r.bestLap < view.previousBest) {
+      s.bestLaps[cfg.trackId] = r.bestLap;
+      if (r.bestGhost) s.ghosts[cfg.trackId] = r.bestGhost;
+      view.newBest = true;
+      if (cfg.mode === 'timetrial' && isFinite(view.previousBest)) {
+        view.pbBonus = TIME_TRIAL_PB_BONUS;
+        s.coins += TIME_TRIAL_PB_BONUS;
+      }
+    }
+    this.persist();
+    this.nav.enabled = true;
+    const lvl = r.setup.level;
+    const canNext = cfg.mode === 'campaign' && lvl && view.passed && lvl.level < LEVELS.length;
+    // Let the finish cinematic breathe a moment.
+    setTimeout(() => {
+      if (this.race?.setup !== r.setup) return;
+      M.resultsScreen(this, view, {
+        next: canNext ? () => this.startCampaign(lvl!.level + 1) : undefined,
+        retry: () => this.restart(),
+        menu: () => {
+          this.mode = 'menu';
+          if (cfg.mode === 'campaign') M.campaign(this, lvl?.level);
+          else if (cfg.mode === 'timetrial') M.timeTrial(this);
+          else if (cfg.mode === 'quick') M.quickRace(this);
+          else this.mainMenu();
+        },
+      });
+    }, 1200);
+  }
+
+  // ---- Attract mode (menu background) ------------------------------------------
+
+  private ensureAttract(): void {
+    if (this.attract) {
+      if (this.mode !== 'garage') this.renderer.setView(this.attract.world.scene, this.attract.camera);
+      return;
+    }
+    const unlocked = TRACKS.filter((t) => M.trackUnlocked(this.save, t.id));
+    const def = unlocked[this.attractTrack++ % unlocked.length]!;
+    const cfg: RaceConfig = {
+      mode: 'attract',
+      trackId: def.id,
+      reversed: false,
+      laps: 99,
+      timeOfDay: def.defaultTime,
+      hazardDensity: 0.3,
+      seed: Date.now() & 0xffff,
+      rubberBand: 0,
+      coins: false,
+      racers: [
+        { id: 'a', name: 'A', carId: this.save.selectedCar, color: PAINTS[this.save.carColors[this.save.selectedCar] ?? 0]!.hex, kind: 'bot', skill: 0.8 },
+        { id: 'b', name: 'B', carId: 'phantom', color: 0x2d8cf0, kind: 'bot', skill: 0.75 },
+        { id: 'c', name: 'C', carId: 'drifter', color: 0xf5c518, kind: 'bot', skill: 0.7 },
+      ],
+    };
+    this.attract = new RaceController(cfg, this.renderer, this.factory, null, this.keyboard);
+    this.attract.chase.orbit = true;
+    this.attract.focus = 0;
+    this.attractTimer = 0;
+    // Skip the countdown.
+    for (let i = 0; i < 230; i++) this.attract.session.tick();
+    if (this.mode === 'garage' && this.garageScene) this.renderer.setView(this.garageScene.scene, this.garageScene.camera);
+  }
+
+  // ---- Main loop -----------------------------------------------------------------
+
+  private loop(t: number): void {
+    const dt = Math.min(0.1, this.last ? (t - this.last) / 1000 : 1 / 60);
+    this.last = t;
+    this.time += dt;
+    const kb = this.keyboard;
+    if (kb.consume('Escape')) {
+      if (this.mode === 'race' && this.race) {
+        if (this.overlayBack) this.overlayBack();
+        else this.pause();
+      } else if (this.overlayBack) this.overlayBack();
+      else this.screenBack?.();
+    }
+    if (this.mode === 'race' && this.race) {
       if (kb.consume('KeyC')) {
         const c = this.race.rc.chase;
         c.mode = CAMERA_MODES[(CAMERA_MODES.indexOf(c.mode) + 1) % CAMERA_MODES.length]!;
-        c.snap();
       }
-      if (kb.consume('Escape')) this.race.setPaused(!this.race.rc.paused);
-      if (kb.consume('F8')) this.startDevRace();
       this.race.frame(dt);
+    } else if (this.mode === 'garage' && this.garageScene) {
+      this.garageScene.update(dt, this.time);
+      this.renderer.render(dt);
+    } else if (this.attract) {
+      this.attractTimer += dt;
+      // Swap the followed car now and then for variety.
+      if (this.attractTimer > 14) {
+        this.attractTimer = 0;
+        this.attract.focus = (this.attract.focus + 1) % this.attract.views.length;
+      }
+      this.attract.frame(dt);
     }
+    kb.clearPressed();
     requestAnimationFrame((tt) => this.loop(tt));
   }
 }

@@ -17,8 +17,8 @@ interface Rig {
 }
 
 const RIGS: Record<CameraMode, Rig> = {
-  chase: { dist: 7.4, height: 2.9, lookAhead: 6, lookUp: 0.7 },
-  far: { dist: 10.5, height: 4.2, lookAhead: 8, lookUp: 0.8 },
+  chase: { dist: 6.6, height: 2.9, lookAhead: 6, lookUp: 0.7 },
+  far: { dist: 9.6, height: 4.2, lookAhead: 8, lookUp: 0.8 },
   hood: { dist: -0.5, height: 1.3, lookAhead: 30, lookUp: 1.1 },
 };
 
@@ -36,6 +36,10 @@ export class ChaseCamera {
   private shake = 0;
   private cine = 0;
   private lift = 0;
+  /** Smoothed extra follow distance from speed, acceleration and nitro. */
+  private distExtra = 0;
+  private prevSpeed = 0;
+  private accel = 0;
   private initialized = false;
   baseFov = 62;
   /** Finish / menu cinematic: orbit around the car. */
@@ -71,6 +75,17 @@ export class ChaseCamera {
     this.lift += ((st.airborne ? Math.min(st.y, 4) * 0.25 : 0) - this.lift) * k(3);
 
     const rig = RIGS[this.mode];
+    // Dynamic distance: ease back with speed, pull back on acceleration and nitro, close in on braking.
+    if (dt > 0) {
+      const rawAcc = (speed - this.prevSpeed) / dt;
+      this.accel += (THREE.MathUtils.clamp(rawAcc, -40, 40) - this.accel) * k(5);
+    }
+    this.prevSpeed = speed;
+    const distTarget =
+      this.mode === 'hood'
+        ? 0
+        : Math.max(0, speed) * 0.022 + THREE.MathUtils.clamp(this.accel * 0.09, -1.4, 1.3) + (nitro ? 1.5 : 0);
+    this.distExtra += (distTarget - this.distExtra) * k(distTarget > this.distExtra ? 1.8 : 3);
     _side.crossVectors(this.fwd, this.up).normalize();
     if (this.orbit) {
       this.orbitAngle += dt * 0.35;
@@ -83,7 +98,7 @@ export class ChaseCamera {
     } else {
       _target
         .copy(view.position)
-        .addScaledVector(this.fwd, -rig.dist * (1 - this.cine * 0.25))
+        .addScaledVector(this.fwd, -(rig.dist + this.distExtra) * (1 - this.cine * 0.25))
         .addScaledVector(this.up, rig.height + this.cine * 1.2 - this.lift)
         .addScaledVector(_side, this.cine * 4.5);
     }

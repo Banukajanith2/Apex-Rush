@@ -1,0 +1,599 @@
+import {
+  CARS,
+  countStars,
+  LEVELS,
+  PAINTS,
+  STAR_LABELS,
+  TRACK_UNLOCK_LEVEL,
+  TRACKS,
+  getCarDef,
+  type CarId,
+  type Difficulty,
+  type Payout,
+  type TimeOfDay,
+} from '@apex/shared';
+import type { AudioEngine } from '../audio/audio';
+import type { SaveData } from '../save/saveStore';
+import type { RaceResult } from '../game/raceScreen';
+import type { GarageScene } from '../render/garage';
+import { fmtTime, h, hexColor, ordinal, svgEl } from './dom';
+import { ICONS } from './icons';
+
+export interface QuickOptions {
+  trackId: string;
+  laps: number;
+  difficulty: Difficulty;
+  timeOfDay: TimeOfDay;
+  reversed: boolean;
+}
+
+export interface MenuCtx {
+  save: SaveData;
+  persist(): void;
+  audio: AudioEngine;
+  /** Replace the current screen. `back` runs on Esc. */
+  show(el: HTMLElement, back?: () => void): void;
+  /** Show (or clear with null) a modal overlay above the screen. */
+  overlay(el: HTMLElement | null, back?: () => void): void;
+  mainMenu(): void;
+  startCampaign(level: number): void;
+  startQuick(o: QuickOptions): void;
+  startTimeTrial(trackId: string, ghost: boolean): void;
+  enterGarage(): GarageScene;
+  leaveGarage(): void;
+  applySettings(): void;
+  resetProgress(): void;
+}
+
+const TRACK_COLORS: Record<string, string> = { skyline: '#36a7ff', neon: '#ff2bd6', sunset: '#ff8a3d' };
+const TIME_LABEL: Record<TimeOfDay, string> = { day: 'Day', dusk: 'Dusk', night: 'Night' };
+
+export function levelUnlocked(save: SaveData, level: number): boolean {
+  return level === 1 || save.campaign.passed[level - 2] === true;
+}
+
+export function trackUnlocked(save: SaveData, trackId: string): boolean {
+  return levelUnlocked(save, TRACK_UNLOCK_LEVEL[trackId] ?? 1);
+}
+
+export function totalStars(save: SaveData): number {
+  return save.campaign.stars.reduce((a, m) => a + countStars(m), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Building blocks
+// ---------------------------------------------------------------------------
+
+function btn(ctx: MenuCtx, label: string | Node, onClick: () => void, opts: { icon?: string; cls?: string; disabled?: boolean; auto?: boolean } = {}): HTMLButtonElement {
+  const b = h(
+    'button',
+    { class: `btn ${opts.cls ?? ''}`, 'data-nav': true, disabled: opts.disabled, 'data-autofocus': opts.auto },
+    opts.icon ? svgEl(opts.icon) : null,
+    h('span', null, label),
+  );
+  b.addEventListener('click', () => {
+    if (b.disabled) return;
+    ctx.audio.click();
+    onClick();
+  });
+  b.addEventListener('mouseenter', () => !b.disabled && ctx.audio.hover());
+  b.addEventListener('focus', () => ctx.audio.hover());
+  return b;
+}
+
+function coinPill(save: SaveData): HTMLElement {
+  return h('div', { class: 'pill' }, svgEl(ICONS.coin, 'coin'), h('b', null, save.coins.toLocaleString()));
+}
+
+function starPill(save: SaveData): HTMLElement {
+  return h('div', { class: 'pill' }, svgEl(ICONS.star, 'star-on'), h('b', null, `${totalStars(save)}`), h('span', { class: 'dim' }, `/${LEVELS.length * 3}`));
+}
+
+function header(ctx: MenuCtx, title: string, back: () => void, extra: Node[] = []): HTMLElement {
+  return h('header', { class: 'screen-head' },
+    btn(ctx, 'Back', back, { icon: ICONS.back, cls: 'ghost' }),
+    h('h1', null, title),
+    h('div', { class: 'head-right' }, ...extra, coinPill(ctx.save)),
+  );
+}
+
+function segmented<T extends string | number>(ctx: MenuCtx, options: { value: T; label: string }[], value: T, onChange: (v: T) => void): HTMLElement {
+  const wrap = h('div', { class: 'seg' });
+  const render = (cur: T): void => {
+    wrap.replaceChildren(
+      ...options.map((o) => {
+        const b = h('button', { class: `seg-item${o.value === cur ? ' on' : ''}`, 'data-nav': true }, o.label);
+        b.addEventListener('click', () => {
+          ctx.audio.click();
+          onChange(o.value);
+          render(o.value);
+          b.focus();
+        });
+        return b;
+      }),
+    );
+  };
+  render(value);
+  return wrap;
+}
+
+function toggle(ctx: MenuCtx, on: boolean, onChange: (v: boolean) => void): HTMLButtonElement {
+  const b = h('button', { class: `toggle${on ? ' on' : ''}`, 'data-nav': true, role: 'switch' }, h('i'));
+  b.addEventListener('click', () => {
+    ctx.audio.click();
+    on = !on;
+    b.classList.toggle('on', on);
+    onChange(on);
+  });
+  return b;
+}
+
+function stars(mask: number, size = ''): HTMLElement {
+  return h('div', { class: `stars ${size}` }, [0, 1, 2].map((i) => svgEl(mask & (1 << i) ? ICONS.star : ICONS.starOutline, mask & (1 << i) ? 'star-on' : 'star-off')));
+}
+
+function row(label: string, control: Node): HTMLElement {
+  return h('div', { class: 'form-row' }, h('label', null, label), control);
+}
+
+// ---------------------------------------------------------------------------
+// Main menu
+// ---------------------------------------------------------------------------
+
+export function mainMenu(ctx: MenuCtx): void {
+  const s = ctx.save;
+  const nextLevel = Math.min(LEVELS.length, s.campaign.passed.filter(Boolean).length + 1);
+  const el = h('div', { class: 'screen main-menu' },
+    h('div', { class: 'mm-left' },
+      h('div', { class: 'logo' }, h('span', { class: 'logo-a' }, 'APEX'), h('span', { class: 'logo-b' }, 'RUSH')),
+      h('div', { class: 'tagline' }, 'Sky-high arcade racing'),
+      h('nav', { class: 'mm-buttons' },
+        btn(ctx, h('span', null, 'Campaign', h('small', null, `Level ${nextLevel}`)), () => campaign(ctx), { icon: ICONS.flag, cls: 'big primary', auto: true }),
+        btn(ctx, 'Quick Race', () => quickRace(ctx), { icon: ICONS.play, cls: 'big' }),
+        btn(ctx, 'Time Trial', () => timeTrial(ctx), { icon: ICONS.clock, cls: 'big' }),
+        btn(ctx, 'Garage', () => garage(ctx), { icon: ICONS.car, cls: 'big' }),
+        btn(ctx, 'Settings', () => settings(ctx, () => mainMenu(ctx)), { icon: ICONS.gear, cls: 'big' }),
+      ),
+    ),
+    h('div', { class: 'mm-top-right' }, starPill(s), coinPill(s)),
+    h('div', { class: 'mm-foot' },
+      h('span', null, h('kbd', null, '↑'), h('kbd', null, '↓'), ' navigate'),
+      h('span', null, h('kbd', null, 'Enter'), ' select'),
+      h('span', null, h('kbd', null, 'Esc'), ' back'),
+    ),
+  );
+  ctx.show(el);
+}
+
+// ---------------------------------------------------------------------------
+// Campaign
+// ---------------------------------------------------------------------------
+
+export function campaign(ctx: MenuCtx, focusLevel?: number): void {
+  const s = ctx.save;
+  const firstOpen = Math.min(LEVELS.length, s.campaign.passed.filter(Boolean).length + 1);
+  let selected = focusLevel ?? firstOpen;
+  const detail = h('aside', { class: 'level-detail panel' });
+  const grid = h('div', { class: 'level-grid' });
+
+  const renderDetail = (): void => {
+    const def = LEVELS[selected - 1]!;
+    const unlocked = levelUnlocked(s, def.level);
+    const mask = s.campaign.stars[def.level - 1] ?? 0;
+    const track = TRACKS.find((t) => t.id === def.trackId)!;
+    const car = getCarDef(s.selectedCar);
+    detail.replaceChildren(
+      h('div', { class: 'ld-head', style: `--tc:${TRACK_COLORS[def.trackId]}` },
+        h('div', { class: 'ld-level' }, `LEVEL ${def.level}`),
+        h('div', { class: 'ld-track' }, track.name, def.reversed ? h('span', { class: 'tag' }, 'Reversed') : null),
+      ),
+      def.rival
+        ? h('div', { class: 'rival', style: `--rc:${hexColor(def.rival.color)}` }, svgEl(ICONS.skull), h('div', null, h('b', null, `RIVAL RACE: ${def.rival.name}`), h('small', null, `Beat ${def.rival.name} and finish top 2 to advance`)))
+        : '',
+      h('div', { class: 'ld-facts' },
+        h('div', null, h('small', null, 'Laps'), h('b', null, String(def.laps))),
+        h('div', null, h('small', null, 'Time'), h('b', null, TIME_LABEL[def.timeOfDay])),
+        h('div', null, h('small', null, 'Rivals'), h('b', null, `${Math.round(def.botSkill * 10)}/10`)),
+        h('div', null, h('small', null, 'Hazards'), h('b', null, def.hazardDensity === 0 ? 'None' : def.hazardDensity < 0.5 ? 'Few' : def.hazardDensity < 0.8 ? 'Some' : 'Many')),
+      ),
+      h('ul', { class: 'objectives' },
+        STAR_LABELS.map((label, i) => h('li', { class: mask & (1 << i) ? 'done' : '' }, svgEl(mask & (1 << i) ? ICONS.star : ICONS.starOutline), label)),
+      ),
+      h('div', { class: 'ld-car' },
+        h('i', { class: 'swatch', style: `background:${hexColor(PAINTS[s.carColors[s.selectedCar] ?? 0]!.hex)}` }),
+        h('div', null, h('small', null, 'Your car'), h('b', null, car.name)),
+        btn(ctx, 'Garage', () => garage(ctx, () => campaign(ctx, selected)), { icon: ICONS.car, cls: 'small ghost' }),
+      ),
+      unlocked
+        ? btn(ctx, def.tutorial ? 'Start (tutorial)' : 'Start race', () => ctx.startCampaign(def.level), { icon: ICONS.play, cls: 'primary wide' })
+        : h('div', { class: 'locked-note' }, svgEl(ICONS.lock), `Finish level ${def.level - 1} in the top 2 to unlock`),
+    );
+  };
+
+  for (const def of LEVELS) {
+    const unlocked = levelUnlocked(s, def.level);
+    const mask = s.campaign.stars[def.level - 1] ?? 0;
+    const card = h('button', {
+      class: `level-card${unlocked ? '' : ' locked'}${def.rival ? ' rival-card' : ''}${s.campaign.passed[def.level - 1] ? ' passed' : ''}`,
+      'data-nav': true,
+      'data-autofocus': def.level === selected,
+      style: `--tc:${TRACK_COLORS[def.trackId]}${def.rival ? `;--rc:${hexColor(def.rival.color)}` : ''}`,
+    },
+      h('div', { class: 'lc-num' }, String(def.level)),
+      unlocked ? stars(mask, 'small') : h('div', { class: 'lc-lock' }, svgEl(ICONS.lock)),
+      def.rival ? h('div', { class: 'lc-rival' }, def.rival.name) : h('div', { class: 'lc-laps' }, `${def.laps} lap${def.laps > 1 ? 's' : ''}`),
+    );
+    const pick = (): void => {
+      selected = def.level;
+      grid.querySelectorAll('.level-card').forEach((c) => c.classList.remove('sel'));
+      card.classList.add('sel');
+      renderDetail();
+    };
+    card.addEventListener('focus', () => {
+      ctx.audio.hover();
+      pick();
+    });
+    card.addEventListener('click', () => {
+      ctx.audio.click();
+      pick();
+      if (unlocked) (detail.querySelector('.btn.primary') as HTMLElement | null)?.focus();
+    });
+    if (def.level === selected) card.classList.add('sel');
+    grid.append(card);
+  }
+  renderDetail();
+  ctx.show(
+    h('div', { class: 'screen campaign' }, header(ctx, 'Campaign', () => mainMenu(ctx), [starPill(s)]), h('div', { class: 'campaign-body' }, h('div', { class: 'grid-wrap' }, grid), detail)),
+    () => mainMenu(ctx),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Garage
+// ---------------------------------------------------------------------------
+
+export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): void {
+  const s = ctx.save;
+  const scene = ctx.enterGarage();
+  let viewing: CarId = s.selectedCar;
+  const list = h('div', { class: 'car-list' });
+  const info = h('aside', { class: 'car-info panel' });
+  const coins = h('div', { class: 'head-coins' });
+  const leave = (): void => {
+    ctx.leaveGarage();
+    back();
+  };
+
+  const paintOf = (id: CarId): number => s.carColors[id] ?? 0;
+  const refreshCoins = (): void => coins.replaceChildren(coinPill(s));
+
+  const renderInfo = (): void => {
+    const def = getCarDef(viewing);
+    const owned = s.ownedCars.includes(viewing);
+    const selected = s.selectedCar === viewing;
+    const bars = (['speed', 'accel', 'handling', 'nitro'] as const).map((k) =>
+      h('div', { class: 'stat' },
+        h('label', null, k === 'accel' ? 'Acceleration' : k === 'nitro' ? 'Nitro tank' : k[0]!.toUpperCase() + k.slice(1)),
+        h('div', { class: 'bar' }, Array.from({ length: 10 }, (_, i) => h('i', { class: i < def.rating[k] ? 'on' : '' }))),
+      ),
+    );
+    const swatches = h('div', { class: 'swatches' },
+      PAINTS.map((p, i) => {
+        const sw = h('button', { class: `swatch-btn${paintOf(viewing) === i ? ' on' : ''}`, 'data-nav': true, title: p.name, style: `--sw:${hexColor(p.hex)}` });
+        sw.addEventListener('click', () => {
+          ctx.audio.click();
+          s.carColors[viewing] = i;
+          ctx.persist();
+          scene.setColor(p.hex);
+          swatches.querySelectorAll('.swatch-btn').forEach((x) => x.classList.remove('on'));
+          sw.classList.add('on');
+          paintName.textContent = p.name;
+        });
+        sw.addEventListener('focus', () => scene.setColor(p.hex));
+        sw.addEventListener('blur', () => scene.setColor(PAINTS[paintOf(viewing)]!.hex));
+        return sw;
+      }),
+    );
+    const paintName = h('span', { class: 'dim' }, PAINTS[paintOf(viewing)]!.name);
+    let action: HTMLElement;
+    if (selected) action = h('div', { class: 'owned-note' }, svgEl(ICONS.check), 'Selected');
+    else if (owned) {
+      action = btn(ctx, 'Select', () => {
+        s.selectedCar = viewing;
+        ctx.persist();
+        renderAll();
+      }, { icon: ICONS.check, cls: 'primary wide' });
+    } else {
+      const afford = s.coins >= def.price;
+      action = btn(ctx, h('span', null, 'Buy ', svgEl(ICONS.coin, 'coin'), ` ${def.price}`), () => {
+        if (s.coins < def.price) {
+          ctx.audio.error();
+          return;
+        }
+        s.coins -= def.price;
+        s.ownedCars.push(viewing);
+        s.selectedCar = viewing;
+        ctx.persist();
+        ctx.audio.purchase();
+        renderAll();
+      }, { cls: `primary wide${afford ? '' : ' cant'}`, disabled: !afford });
+    }
+    info.replaceChildren(
+      h('div', { class: 'ci-name' }, def.name),
+      h('div', { class: 'ci-tag' }, def.tagline),
+      h('div', { class: 'stats' }, bars),
+      h('div', { class: 'ci-paint' }, h('label', null, 'Paint ', paintName), swatches),
+      owned ? '' : h('div', { class: 'dim small-note' }, s.coins >= def.price ? 'All paints are free once you own it.' : `You need ${def.price - s.coins} more coins.`),
+      action,
+    );
+  };
+
+  const renderList = (): void => {
+    list.replaceChildren(
+      ...CARS.map((c) => {
+        const owned = s.ownedCars.includes(c.id);
+        const item = h('button', { class: `car-item${c.id === viewing ? ' sel' : ''}${owned ? ' owned' : ''}`, 'data-nav': true, 'data-autofocus': c.id === viewing },
+          h('i', { class: 'swatch', style: `background:${hexColor(PAINTS[paintOf(c.id)]!.hex)}` }),
+          h('span', { class: 'ci-n' }, c.name),
+          h('span', { class: 'ci-p' }, s.selectedCar === c.id ? 'SELECTED' : owned ? 'OWNED' : h('span', null, svgEl(ICONS.coin, 'coin'), ` ${c.price}`)),
+        );
+        const view = (): void => {
+          if (viewing === c.id) return;
+          viewing = c.id;
+          scene.show(c.id, PAINTS[paintOf(c.id)]!.hex);
+          list.querySelectorAll('.car-item').forEach((x) => x.classList.remove('sel'));
+          item.classList.add('sel');
+          renderInfo();
+        };
+        item.addEventListener('focus', () => {
+          ctx.audio.hover();
+          view();
+        });
+        item.addEventListener('click', () => {
+          ctx.audio.click();
+          view();
+        });
+        return item;
+      }),
+    );
+  };
+  const renderAll = (): void => {
+    renderList();
+    renderInfo();
+    refreshCoins();
+  };
+  scene.show(viewing, PAINTS[paintOf(viewing)]!.hex);
+  renderAll();
+  const head = h('header', { class: 'screen-head' }, btn(ctx, 'Back', leave, { icon: ICONS.back, cls: 'ghost' }), h('h1', null, 'Garage'), h('div', { class: 'head-right' }, coins));
+  ctx.show(h('div', { class: 'screen garage' }, head, h('div', { class: 'garage-body' }, list, h('div', { class: 'garage-hint dim' }, 'Drag to rotate'), info)), leave);
+}
+
+// ---------------------------------------------------------------------------
+// Track picker shared by Quick Race and Time Trial
+// ---------------------------------------------------------------------------
+
+function trackCards(ctx: MenuCtx, current: string, onPick: (id: string) => void, sub: (id: string) => string): HTMLElement {
+  const s = ctx.save;
+  const wrap = h('div', { class: 'track-cards' });
+  for (const t of TRACKS) {
+    const unlocked = trackUnlocked(s, t.id);
+    const card = h('button', { class: `track-card${t.id === current ? ' sel' : ''}${unlocked ? '' : ' locked'}`, 'data-nav': true, disabled: !unlocked, style: `--tc:${TRACK_COLORS[t.id]}` },
+      h('div', { class: `tc-art ${t.id}` }),
+      h('div', { class: 'tc-name' }, t.name),
+      h('div', { class: 'tc-sub' }, unlocked ? sub(t.id) : h('span', null, svgEl(ICONS.lock), ` Campaign level ${TRACK_UNLOCK_LEVEL[t.id]}`)),
+    );
+    card.addEventListener('click', () => {
+      ctx.audio.click();
+      wrap.querySelectorAll('.track-card').forEach((c) => c.classList.remove('sel'));
+      card.classList.add('sel');
+      onPick(t.id);
+    });
+    wrap.append(card);
+  }
+  return wrap;
+}
+
+export function quickRace(ctx: MenuCtx): void {
+  const o: QuickOptions = { trackId: 'skyline', laps: 2, difficulty: 'normal', timeOfDay: 'day', reversed: false };
+  const def = (id: string): TimeOfDay => TRACKS.find((t) => t.id === id)!.defaultTime;
+  o.timeOfDay = def(o.trackId);
+  const timeSeg = h('div');
+  const renderTime = (): void => {
+    timeSeg.replaceChildren(segmented<TimeOfDay>(ctx, [{ value: 'day', label: 'Day' }, { value: 'dusk', label: 'Dusk' }, { value: 'night', label: 'Night' }], o.timeOfDay, (v) => (o.timeOfDay = v)));
+  };
+  renderTime();
+  const el = h('div', { class: 'screen setup' },
+    header(ctx, 'Quick Race', () => mainMenu(ctx)),
+    h('div', { class: 'setup-body panel' },
+      trackCards(ctx, o.trackId, (id) => {
+        o.trackId = id;
+        o.timeOfDay = def(id);
+        renderTime();
+      }, (id) => `${TRACKS.find((t) => t.id === id)!.defaultTime === 'night' ? 'Night' : 'Classic'} theme`),
+      row('Laps', segmented(ctx, [1, 2, 3].map((n) => ({ value: n, label: String(n) })), o.laps, (v) => (o.laps = v))),
+      row('Opponents', segmented<Difficulty>(ctx, [{ value: 'easy', label: 'Easy' }, { value: 'normal', label: 'Normal' }, { value: 'hard', label: 'Hard' }], o.difficulty, (v) => (o.difficulty = v))),
+      row('Time of day', timeSeg),
+      row('Direction', segmented(ctx, [{ value: 0, label: 'Forward' }, { value: 1, label: 'Reverse' }], 0, (v) => (o.reversed = v === 1))),
+      h('div', { class: 'setup-foot' },
+        h('div', { class: 'dim' }, `Car: ${getCarDef(ctx.save.selectedCar).name}. Earn coins from pickups and placing.`),
+        btn(ctx, 'Race', () => ctx.startQuick(o), { icon: ICONS.play, cls: 'primary', auto: true }),
+      ),
+    ),
+  );
+  ctx.show(el, () => mainMenu(ctx));
+}
+
+export function timeTrial(ctx: MenuCtx): void {
+  const s = ctx.save;
+  let trackId = 'skyline';
+  let ghost = true;
+  const ghostInfo = h('div', { class: 'dim' });
+  const update = (): void => {
+    const g = s.ghosts[trackId];
+    ghostInfo.textContent = g ? `Ghost: ${fmtTime(g.lapTime)} in the ${getCarDef(g.carId).name}` : 'No ghost yet. Set a lap to create one.';
+  };
+  update();
+  const el = h('div', { class: 'screen setup' },
+    header(ctx, 'Time Trial', () => mainMenu(ctx)),
+    h('div', { class: 'setup-body panel' },
+      trackCards(ctx, trackId, (id) => {
+        trackId = id;
+        update();
+      }, (id) => (s.bestLaps[id] ? `Best lap ${fmtTime(s.bestLaps[id]!)}` : 'No time set')),
+      row('Race your ghost', toggle(ctx, ghost, (v) => (ghost = v))),
+      h('div', { class: 'tt-note' }, ghostInfo, h('div', { class: 'dim' }, '3 laps, no opponents. Your best lap is saved as a ghost. A new personal best pays a bonus.')),
+      h('div', { class: 'setup-foot' }, h('div'), btn(ctx, 'Start', () => ctx.startTimeTrial(trackId, ghost), { icon: ICONS.play, cls: 'primary', auto: true })),
+    ),
+  );
+  ctx.show(el, () => mainMenu(ctx));
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+export function settingsPanel(ctx: MenuCtx, onClose: () => void, inRace = false): HTMLElement {
+  const st = ctx.save.settings;
+  const apply = (): void => {
+    ctx.persist();
+    ctx.applySettings();
+  };
+  const vol = h('input', { type: 'range', min: '0', max: '100', value: String(Math.round(st.volume * 100)), 'data-nav': true, class: 'range' }) as HTMLInputElement;
+  vol.addEventListener('input', () => {
+    st.volume = Number(vol.value) / 100;
+    apply();
+  });
+  let confirmReset = false;
+  const resetBtn = btn(ctx, 'Reset progress', () => {
+    if (!confirmReset) {
+      confirmReset = true;
+      resetBtn.querySelector('span:last-child')!.textContent = 'Press again to erase everything';
+      resetBtn.classList.add('danger');
+      return;
+    }
+    ctx.resetProgress();
+  }, { cls: 'ghost small' });
+  return h('div', { class: 'settings panel' },
+    h('h2', null, 'Settings'),
+    row('Master volume', vol),
+    row('Mute', toggle(ctx, st.muted, (v) => { st.muted = v; apply(); })),
+    row('Graphics quality', segmented(ctx, [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }], st.quality, (v) => { st.quality = v; apply(); })),
+    row('Auto-accelerate', toggle(ctx, st.autoAccelerate, (v) => { st.autoAccelerate = v; apply(); })),
+    row('Default camera', segmented(ctx, [{ value: 'chase', label: 'Chase' }, { value: 'far', label: 'Far' }, { value: 'hood', label: 'Hood' }], st.camera, (v) => { st.camera = v; apply(); })),
+    row('Show FPS', toggle(ctx, st.showFps, (v) => { st.showFps = v; apply(); })),
+    h('div', { class: 'controls' },
+      h('h3', null, 'Controls'),
+      h('div', { class: 'ctl-grid' },
+        ...([
+          [['W', '↑'], 'Accelerate'], [['S', '↓'], 'Brake / reverse'], [['A', 'D'], 'Steer'], [['Space'], 'Drift'],
+          [['Shift'], 'Nitro'], [['T'], 'Trick in the air'], [['R'], 'Back to checkpoint'], [['C'], 'Camera'], [['Esc'], 'Pause'],
+        ] as [string[], string][]).map(([k, l]) => h('div', { class: 'ctl' }, h('span', null, k.map((x) => h('kbd', null, x))), h('span', null, l))),
+      ),
+    ),
+    h('div', { class: 'settings-foot' }, inRace ? h('div') : resetBtn, btn(ctx, 'Done', onClose, { cls: 'primary', auto: true })),
+  );
+}
+
+export function settings(ctx: MenuCtx, back: () => void): void {
+  ctx.show(h('div', { class: 'screen settings-screen' }, settingsPanel(ctx, back)), back);
+}
+
+// ---------------------------------------------------------------------------
+// In-race overlays
+// ---------------------------------------------------------------------------
+
+export function pauseMenu(ctx: MenuCtx, actions: { resume(): void; restart(): void; quit(): void }): void {
+  const show = (): void => {
+    ctx.overlay(
+      h('div', { class: 'overlay pause' },
+        h('div', { class: 'pause-box panel' },
+          h('h2', null, 'Paused'),
+          btn(ctx, 'Resume', actions.resume, { icon: ICONS.play, cls: 'primary wide', auto: true }),
+          btn(ctx, 'Restart', actions.restart, { icon: ICONS.retry, cls: 'wide' }),
+          btn(ctx, 'Settings', () => ctx.overlay(h('div', { class: 'overlay' }, settingsPanel(ctx, show, true)), show), { icon: ICONS.gear, cls: 'wide' }),
+          btn(ctx, 'Quit to menu', actions.quit, { icon: ICONS.menu, cls: 'wide ghost' }),
+        ),
+      ),
+      actions.resume,
+    );
+  };
+  show();
+}
+
+export interface ResultsView {
+  result: RaceResult;
+  payout: Payout | null;
+  earnedStars: number;
+  newStars: number;
+  passed: boolean | null;
+  newBest: boolean;
+  pbBonus: number;
+  previousBest: number;
+}
+
+export function resultsScreen(ctx: MenuCtx, v: ResultsView, actions: { next?: () => void; retry(): void; menu(): void }): void {
+  const r = v.result;
+  const mode = r.setup.config.mode;
+  const isTT = mode === 'timetrial';
+  const title = isTT ? 'Time Trial' : `${ordinal(r.position)} PLACE`;
+  const sub = mode === 'campaign'
+    ? v.passed
+      ? r.setup.level?.rival ? `${r.setup.level.rival.name} defeated` : 'Level complete'
+      : r.setup.level?.rival && !r.beatRival ? `${r.setup.level.rival.name} beat you. Try again!` : 'Finish in the top 2 to advance'
+    : isTT ? (v.newBest ? 'New personal best!' : 'Keep pushing') : '';
+
+  const table = isTT
+    ? h('div', { class: 'laps' },
+        r.lapTimes.map((t, i) => h('div', { class: `lap-row${t === r.bestLap ? ' best' : ''}` }, h('span', null, `Lap ${i + 1}`), h('b', null, fmtTime(t)))),
+        h('div', { class: 'lap-row pb' }, h('span', null, 'Personal best'), h('b', null, fmtTime(Math.min(v.previousBest, r.bestLap)))),
+      )
+    : h('div', { class: 'standings' },
+        r.standings.map((row, i) =>
+          h('div', { class: `st-row${row.isPlayer ? ' me' : ''}` },
+            h('span', { class: 'st-pos' }, String(i + 1)),
+            h('i', { class: 'swatch', style: `background:${hexColor(row.color)}` }),
+            h('span', { class: 'st-name' }, row.name, row.boss ? h('span', { class: 'tag boss' }, 'RIVAL') : null),
+            h('span', { class: 'st-car dim' }, getCarDef(row.carId).name),
+            h('span', { class: 'st-time' }, row.estimated ? `~${fmtTime(row.time)}` : fmtTime(row.time)),
+          ),
+        ),
+      );
+
+  const p = v.payout;
+  const pay = h('div', { class: 'payout' },
+    p ? h('div', { class: 'pay-row' }, h('span', null, `Coins collected (${r.coinsCollected}/${r.coinsTotal})`), h('b', null, `+${p.coins}`)) : null,
+    p ? h('div', { class: 'pay-row' }, h('span', null, `Placement (${ordinal(r.position)})`), h('b', null, `+${p.placement}`)) : null,
+    p && mode === 'campaign' ? h('div', { class: 'pay-row' }, h('span', null, 'New stars'), h('b', null, `+${p.stars}`)) : null,
+    v.pbBonus ? h('div', { class: 'pay-row' }, h('span', null, 'Personal best bonus'), h('b', null, `+${v.pbBonus}`)) : null,
+    h('div', { class: 'pay-row total' }, h('span', null, 'Total'), h('b', null, svgEl(ICONS.coin, 'coin'), ` +${(p?.total ?? 0) + v.pbBonus}`)),
+  );
+
+  const starBox = mode === 'campaign'
+    ? h('div', { class: 'star-break' },
+        STAR_LABELS.map((label, i) => {
+          const got = (v.earnedStars & (1 << i)) !== 0;
+          const fresh = (v.newStars & (1 << i)) !== 0;
+          const el = h('div', { class: `sb${got ? ' got' : ''}${fresh ? ' fresh' : ''}`, style: `animation-delay:${0.3 + i * 0.35}s` }, svgEl(got ? ICONS.star : ICONS.starOutline), h('span', null, label));
+          if (got) setTimeout(() => ctx.audio.star(i), 300 + i * 350);
+          return el;
+        }),
+      )
+    : null;
+
+  const buttons = h('div', { class: 'res-buttons' },
+    actions.next ? btn(ctx, 'Next level', actions.next, { icon: ICONS.next, cls: 'primary', auto: true }) : null,
+    btn(ctx, isTT ? 'Go again' : 'Retry', actions.retry, { icon: ICONS.retry, cls: actions.next ? '' : 'primary', auto: !actions.next }),
+    btn(ctx, 'Menu', actions.menu, { icon: ICONS.menu, cls: 'ghost' }),
+  );
+
+  ctx.overlay(
+    h('div', { class: 'overlay results' },
+      h('div', { class: 'res-box panel' },
+        h('div', { class: 'res-title' }, h('div', { class: 'big' }, title), sub ? h('div', { class: 'small' }, sub) : null),
+        h('div', { class: 'res-grid' }, table, h('div', null, starBox, pay)),
+        buttons,
+      ),
+    ),
+    actions.menu,
+  );
+}
