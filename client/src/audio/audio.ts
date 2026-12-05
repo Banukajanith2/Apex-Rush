@@ -79,12 +79,34 @@ export class AudioEngine {
   /** Menu theme element created at page load so it is already buffered when the first gesture arrives. */
   private menuEl: HTMLAudioElement | null = null;
 
+  private loadTotal = 0;
+  private loadDone = 0;
+  /** Resolves when every sample is decoded and the menu theme can play through (failures count as done). */
+  readonly loaded: Promise<void>;
+
   constructor() {
     // Browsers allow downloading and decoding before any gesture, only playback has to wait.
-    if (typeof window === 'undefined') return;
-    void this.loadSamples();
-    this.menuEl = new Audio(`${AUDIO_BASE}${MENU_TRACK}`);
-    this.menuEl.preload = 'auto';
+    if (typeof window === 'undefined') {
+      this.loaded = Promise.resolve();
+      return;
+    }
+    const el = new Audio();
+    el.preload = 'auto';
+    const theme = new Promise<void>((res) => {
+      el.addEventListener('canplaythrough', () => res(), { once: true });
+      el.addEventListener('error', () => res(), { once: true });
+    });
+    el.src = `${AUDIO_BASE}${MENU_TRACK}`;
+    this.menuEl = el;
+    const tasks = [...this.loadSamples(), theme];
+    this.loadTotal = tasks.length;
+    for (const t of tasks) void t.then(() => this.loadDone++);
+    this.loaded = Promise.all(tasks).then(() => undefined);
+  }
+
+  /** 0..1 share of the startup audio that is ready. */
+  get loadProgress(): number {
+    return this.loadTotal ? this.loadDone / this.loadTotal : 1;
   }
   private brakeVoice: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
@@ -120,13 +142,12 @@ export class AudioEngine {
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
 
-  private async loadSamples(): Promise<void> {
+  private loadSamples(): Promise<void>[] {
     // An OfflineAudioContext decodes without a gesture (and without the autoplay warning); AudioBuffers work in any context.
     const OAC = window.OfflineAudioContext || (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
-    if (!OAC) return;
+    if (!OAC) return [];
     const ctx = new OAC(2, 1, 48000);
-    await Promise.all(
-      SAMPLES.map(async (name) => {
+    return SAMPLES.map(async (name) => {
         try {
           const res = await fetch(`${AUDIO_BASE}sfx/${name}.mp3`);
           if (!res.ok) return;
@@ -134,8 +155,7 @@ export class AudioEngine {
         } catch {
           // Missing or undecodable: the synthesised fallback plays instead.
         }
-      }),
-    );
+      });
   }
 
   /** Plays a sample through its loudness gain. Returns null if it is not loaded (caller falls back to synthesis). */

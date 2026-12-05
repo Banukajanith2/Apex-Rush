@@ -197,7 +197,7 @@ export function mainMenu(ctx: MenuCtx): void {
         }),
       ),
     ),
-    h('div', { class: 'mm-press' }, 'Press any key'),
+    h('div', { class: 'mm-press' }, 'Loading…'),
   );
   const intro = !introPlayed;
   introPlayed = true;
@@ -230,6 +230,39 @@ function playIntro(ctx: MenuCtx, el: HTMLElement): void {
   void document.fonts?.ready.then(place);
   window.addEventListener('resize', place);
 
+  // Loading: the title underline fills with real progress (sound effects, menu theme, fonts), then asks for a key.
+  const label = el.querySelector<HTMLElement>('.mm-press')!;
+  let fontsReady = !document.fonts;
+  void document.fonts?.ready.then(() => (fontsReady = true));
+  let audioReady = false;
+  void ctx.audio.loaded.then(() => (audioReady = true));
+  // Never strand the player on a stalled download: after 20 s the game starts with whatever has loaded.
+  let timedOut = false;
+  const timeout = window.setTimeout(() => (timedOut = true), 20000);
+  let shown = 0;
+  let ready = false;
+  el.classList.add('loading');
+  el.style.setProperty('--load', '0');
+  const tick = (): void => {
+    if (!el.isConnected || ready) return;
+    const done = timedOut || (audioReady && fontsReady);
+    const target = done ? 1 : Math.min(0.97, ctx.audio.loadProgress * 0.92 + (fontsReady ? 0.08 : 0));
+    // Ease towards the real value so the bar moves smoothly even when everything is cached.
+    shown = Math.min(target, shown + Math.max((target - shown) * 0.1, 0.008));
+    el.style.setProperty('--load', shown.toFixed(3));
+    label.textContent = `Loading… ${Math.round(shown * 100)}%`;
+    if (done && shown >= 1) {
+      ready = true;
+      window.clearTimeout(timeout);
+      el.classList.remove('loading');
+      el.classList.add('ready');
+      label.textContent = 'Press any key to play';
+      return;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+
   const dismiss = (): void => {
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('pointerdown', onPointer, true);
@@ -249,9 +282,11 @@ function playIntro(ctx: MenuCtx, el: HTMLElement): void {
     // The key only wakes the game: it must not also activate a menu item or reach the game keyboard.
     e.preventDefault();
     e.stopPropagation();
-    dismiss();
+    if (ready) dismiss();
   };
-  const onPointer = (): void => dismiss();
+  const onPointer = (): void => {
+    if (ready) dismiss();
+  };
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('pointerdown', onPointer, true);
 }
