@@ -57,8 +57,9 @@ export class GarageScene {
       bar.position.set(Math.sin(a) * 16, 3.5, -Math.cos(a) * 16);
       s.add(bar);
     }
-    this.camera.position.set(0, 2.1, 9.2);
-    this.camera.lookAt(0, 0.7, 0);
+    this.camera.position.set(0.9, 2.5, 11.8);
+    this.camera.lookAt(0.9, 0.6, 0);
+    this.turntable.position.x = -0.6;
 
     canvas.addEventListener('pointerdown', this.onDown);
     window.addEventListener('pointermove', this.onMove);

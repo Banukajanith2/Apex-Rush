@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LocalRaceSession, SIM_DT, type RaceConfig, type RaceEvent, type Racer } from '@apex/shared';
+import { BotDriver, LocalRaceSession, SIM_DT, type RaceConfig, type RaceEvent, type Racer } from '@apex/shared';
 import { buildWorld, type World } from '../render/world';
 import { CarView } from '../render/carView';
 import { ChaseCamera } from '../render/chaseCamera';
@@ -29,6 +29,8 @@ export class RaceController {
   /** Which racer the camera follows. */
   focus: number;
   hooks: RaceHooks = {};
+  /** Testing aid: a bot drives the human's car. */
+  autopilot: BotDriver | null = null;
 
   constructor(
     config: RaceConfig,
@@ -88,10 +90,15 @@ export class RaceController {
     this.renderer.render(dt);
   }
 
-  private step(): void {
+  step(): void {
     const s = this.session;
-    if (this.human && this.local && !this.local.finished) {
-      s.setInput(s.localIndex, this.human.update(SIM_DT));
+    if (this.local && !this.local.finished) {
+      if (this.autopilot) {
+        const r = this.local;
+        s.setInput(s.localIndex, this.autopilot.update(r.car, s.track, r.stats, SIM_DT, this.human?.input ?? r.input));
+      } else if (this.human) {
+        s.setInput(s.localIndex, this.human.update(SIM_DT));
+      }
     }
     s.tick(SIM_DT);
     this.hooks.onTick?.(this);

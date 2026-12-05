@@ -126,7 +126,7 @@ export class ProceduralCarFactory implements CarFactory {
     root.add(body);
     const geos = designGeo(id, d);
     const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.35, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.06 });
-    const glass = new THREE.MeshPhysicalMaterial({ color: 0x0b1020, metalness: 0.7, roughness: 0.06, clearcoat: 1 });
+    const glass = new THREE.MeshPhysicalMaterial({ color: 0x0b1020, metalness: 0.5, roughness: 0.12, clearcoat: 0.6, envMapIntensity: 0.45 });
     const accentMat = new THREE.MeshStandardMaterial({ color: d.accent, roughness: 0.4, metalness: 0.2 });
     const tail = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff1830).multiplyScalar(1.6), toneMapped: false });
     const owned: { dispose(): void }[] = [paint, glass, accentMat, tail];

@@ -1,4 +1,5 @@
 import {
+  BotDriver,
   DIFFICULTY_RUBBER,
   DIFFICULTY_SKILL,
   LEVELS,
@@ -222,6 +223,7 @@ export class App implements M.MenuCtx {
       trailColor: 0xff3d7f,
     });
     this.race.onResult = (r) => this.onResult(r);
+    if (new URLSearchParams(location.search).has('autopilot')) this.race.rc.autopilot = new BotDriver(0.9, 3);
   }
 
   private endRace(): void {
@@ -301,6 +303,7 @@ export class App implements M.MenuCtx {
     // Let the finish cinematic breathe a moment.
     setTimeout(() => {
       if (this.race?.setup !== r.setup) return;
+      this.race.hud.clearCenter();
       M.resultsScreen(this, view, {
         next: canNext ? () => this.startCampaign(lvl!.level + 1) : undefined,
         retry: () => this.restart(),
@@ -347,6 +350,13 @@ export class App implements M.MenuCtx {
     // Skip the countdown.
     for (let i = 0; i < 230; i++) this.attract.session.tick();
     if (this.mode === 'garage' && this.garageScene) this.renderer.setView(this.garageScene.scene, this.garageScene.camera);
+  }
+
+  /** Debug/testing: advance the current race by `seconds` of simulation without rendering. */
+  fastForward(seconds: number): void {
+    const rc = this.race?.rc;
+    if (!rc) return;
+    for (let i = 0; i < Math.round(seconds * 60) && !rc.session.over; i++) rc.step();
   }
 
   // ---- Main loop -----------------------------------------------------------------
