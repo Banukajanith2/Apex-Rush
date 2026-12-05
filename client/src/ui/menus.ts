@@ -144,6 +144,9 @@ function row(label: string, control: Node): HTMLElement {
 // Main menu
 // ---------------------------------------------------------------------------
 
+/** The title screen ("press any key") plays once per page load, in front of the first main menu. */
+let introPlayed = false;
+
 export function mainMenu(ctx: MenuCtx): void {
   const s = ctx.save;
   const nextLevel = Math.min(LEVELS.length, s.campaign.passed.filter(Boolean).length + 1);
@@ -166,9 +169,12 @@ export function mainMenu(ctx: MenuCtx): void {
     return b;
   };
   const el = h('div', { class: 'screen main-menu' },
+    h('div', { class: 'mm-veil' }),
     h('div', { class: 'mm-left' },
-      h('div', { class: 'logo' }, h('span', { class: 'logo-a' }, 'Apex'), h('span', { class: 'logo-b' }, 'Rush')),
-      h('div', { class: 'tagline' }, 'Elevated street racing'),
+      h('div', { class: 'mm-brand' },
+        h('div', { class: 'logo' }, h('span', { class: 'logo-a' }, 'Apex'), h('span', { class: 'logo-b' }, 'Rush')),
+        h('div', { class: 'tagline' }, 'Elevated street racing'),
+      ),
       h('nav', { class: 'mm-list' },
         item('Campaign', `Level ${nextLevel} · ${nextTrack.name}${nextDef.rival ? ` · vs ${nextDef.rival.name}` : ''}`, () => campaign(ctx), true),
         item('Quick Race', 'Pick a track, set the rules, race', () => quickRace(ctx)),
@@ -184,8 +190,63 @@ export function mainMenu(ctx: MenuCtx): void {
       h('span', null, h('kbd', null, 'Esc'), ' Back'),
       h('span', { class: 'mm-ver' }, 'Apex Rush · Phase 1'),
     ),
+    h('div', { class: 'mm-press' }, 'Press any key'),
   );
+  const intro = !introPlayed;
+  introPlayed = true;
+  if (intro) el.classList.add('intro');
   ctx.show(el);
+  if (intro) playIntro(ctx, el);
+}
+
+/**
+ * Title screen: browsers only start audio after a gesture, so the first key/click is asked for up front. The title sits centred
+ * over a blurred scene; the gesture unlocks audio and the screen morphs into the menu (title glides to its place, the rest fades in).
+ */
+function playIntro(ctx: MenuCtx, el: HTMLElement): void {
+  const brand = el.querySelector<HTMLElement>('.mm-brand')!;
+  const SCALE = 1.35;
+  // Offset from the brand's menu position to the screen centre, measured without the transform.
+  const place = (): void => {
+    if (!el.classList.contains('intro')) return;
+    brand.style.transition = 'none';
+    brand.style.transform = 'none';
+    const r = brand.getBoundingClientRect();
+    brand.style.setProperty('--ix', `${innerWidth / 2 - (r.left + (r.width * SCALE) / 2)}px`);
+    brand.style.setProperty('--iy', `${innerHeight * 0.44 - (r.top + (r.height * SCALE) / 2)}px`);
+    brand.style.transform = '';
+    void brand.offsetWidth;
+    brand.style.transition = '';
+    el.classList.add('placed');
+  };
+  requestAnimationFrame(place);
+  void document.fonts?.ready.then(place);
+  window.addEventListener('resize', place);
+
+  const dismiss = (): void => {
+    window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('pointerdown', onPointer, true);
+    window.removeEventListener('resize', place);
+    ctx.audio.unlock();
+    ctx.audio.click();
+    el.classList.remove('intro');
+    el.classList.add('revealing');
+    setTimeout(() => {
+      el.classList.remove('revealing');
+      if (el.isConnected) el.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    }, 1300);
+  };
+  const onKey = (e: KeyboardEvent): void => {
+    // Leave browser shortcuts (reload, dev tools, ...) alone.
+    if (e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key)) return;
+    // The key only wakes the game: it must not also activate a menu item or reach the game keyboard.
+    e.preventDefault();
+    e.stopPropagation();
+    dismiss();
+  };
+  const onPointer = (): void => dismiss();
+  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('pointerdown', onPointer, true);
 }
 
 // ---------------------------------------------------------------------------
