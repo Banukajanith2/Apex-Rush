@@ -6,6 +6,7 @@ import {
   type CarId,
   type GhostData,
   type LevelDef,
+  type LocalRaceSession,
   type RaceConfig,
   type RaceEvent,
 } from '@apex/shared';
@@ -20,6 +21,8 @@ import type { CarFactory } from '../render/carFactory';
 import type { HumanController, Keyboard } from '../input/keyboard';
 import type { CameraMode } from '../render/chaseCamera';
 
+const _tag = new THREE.Vector3();
+
 export interface RaceSetup {
   config: RaceConfig;
   title: string;
@@ -29,6 +32,17 @@ export interface RaceSetup {
   ghost?: GhostData | null;
   /** Dev test race (F3 panel): no payouts, stats or saved laps. */
   dev?: boolean;
+  /** Multiplayer: the network session (HostRaceSession or NetworkRaceSession) to race in. */
+  session?: LocalRaceSession;
+  /** Multiplayer: pings for the HUD and the name tags. */
+  net?: NetInfo;
+}
+
+export interface NetInfo {
+  isHost: boolean;
+  hostId: string | null;
+  /** Round trip to a player in ms; null/undefined while unknown. */
+  ping(peer: string): number | null | undefined;
 }
 
 export interface StandingRow {
@@ -83,6 +97,10 @@ const _d = new THREE.Vector3();
 export class RaceScreen {
   readonly rc: RaceController;
   readonly hud: Hud;
+  /** Multiplayer: name labels over everyone else's car (never over your own). */
+  private nameTags: { el: HTMLElement; ping: HTMLElement; index: number }[] = [];
+  private netTimer = 0;
+  private readonly tagLayer: HTMLElement | null = null;
   readonly effects: Effects;
   private readonly frameEvents: number[];
   private readonly frameStrength: number[];
@@ -100,7 +118,7 @@ export class RaceScreen {
   onResult: ((r: RaceResult) => void) | null = null;
 
   constructor(readonly setup: RaceSetup, private readonly deps: RaceDeps) {
-    const rc = new RaceController(setup.config, deps.renderer, deps.factory, deps.human, deps.keyboard);
+    const rc = new RaceController(setup.config, deps.renderer, deps.factory, deps.human, deps.keyboard, setup.session);
     this.rc = rc;
     rc.chase.mode = deps.cameraMode;
     const s = rc.session;
@@ -135,7 +153,75 @@ export class RaceScreen {
       onFrame: (_rc, dt) => this.onFrame(dt),
     };
     if (setup.level?.tutorial) this.hud.showPrompt(...TUTORIAL.throttle!);
+    if (setup.config.mode === 'multiplayer') {
+      this.tagLayer = document.createElement('div');
+      this.tagLayer.className = 'name-tags';
+      s.racers.forEach((r, i) => {
+        if (i === s.localIndex) return;
+        const el = document.createElement('div');
+        el.className = `name-tag${r.config.netBot ? ' bot' : ''}`;
+        const ping = document.createElement('small');
+        ping.className = 'tag-ping';
+        el.append(r.config.name, ping);
+        el.style.setProperty('--tag', `#${r.config.color.toString(16).padStart(6, '0')}`);
+        this.tagLayer!.append(el);
+        this.nameTags.push({ el, ping, index: i });
+      });
+      deps.ui.append(this.tagLayer);
+    }
     deps.renderer.prewarm();
+  }
+
+  /** Online: refresh the HUD ping and the ping next to each player's name, twice a second. */
+  private updateNet(dt: number): void {
+    const net = this.setup.net;
+    if (!net) return;
+    this.netTimer -= dt;
+    if (this.netTimer > 0) return;
+    this.netTimer = 0.5;
+    this.hud.setNet(net.isHost ? 'host' : net.hostId ? (net.ping(net.hostId) ?? null) : null);
+    const racers = this.rc.session.racers;
+    for (const t of this.nameTags) {
+      const r = racers[t.index]!;
+      if (r.config.netBot) continue;
+      const p = net.ping(r.config.id);
+      t.ping.textContent = p == null ? '' : `${Math.round(p)}ms`;
+    }
+  }
+
+  /** Place the name tags over the cars (screen space; hidden behind the camera, faded with distance). */
+  private updateNameTags(): void {
+    if (!this.tagLayer) return;
+    // Results (and the finish cinematic) belong to the menus: no labels over them.
+    this.tagLayer.hidden = this.rc.session.over;
+    if (this.tagLayer.hidden) return;
+    const cam = this.rc.camera;
+    const w = this.tagLayer.clientWidth;
+    const hgt = this.tagLayer.clientHeight;
+    const shown: { t: { el: HTMLElement; ping: HTMLElement; index: number }; x: number; y: number; dist: number }[] = [];
+    for (const t of this.nameTags) {
+      const v = this.rc.views[t.index]!;
+      _tag.copy(v.position);
+      _tag.y += 1.7;
+      const dist = _tag.distanceTo(cam.position);
+      _tag.project(cam);
+      const visible = !v.hidden && _tag.z < 1 && dist < 260 && Math.abs(_tag.x) < 1.2 && Math.abs(_tag.y) < 1.2;
+      t.el.style.display = visible ? '' : 'none';
+      if (visible) shown.push({ t, x: ((_tag.x + 1) / 2) * w, y: ((1 - _tag.y) / 2) * hgt, dist });
+    }
+    // Nearest first keeps its place; a tag that would overlap one already placed moves up above it.
+    shown.sort((a, b) => a.dist - b.dist);
+    const placed: { x: number; y: number; w: number }[] = [];
+    for (const s of shown) {
+      const tw = s.t.el.offsetWidth || 80;
+      let y = s.y;
+      for (const p of placed) if (Math.abs(p.x - s.x) < (p.w + tw) / 2 + 4 && Math.abs(p.y - y) < 16) y = p.y - 16;
+      placed.push({ x: s.x, y, w: tw });
+      // Slightly smaller further away, like a label in the world.
+      const k = Math.max(0.75, Math.min(1, 1.15 - s.dist / 300));
+      s.t.el.style.transform = `translate(${s.x}px, ${y}px) translate(-50%, -100%) scale(${k.toFixed(3)})`;
+      s.t.el.style.opacity = String(Math.max(0.25, Math.min(1, 1.4 - s.dist / 180)));
+    }
   }
 
   private onTick(): void {
@@ -286,6 +372,8 @@ export class RaceScreen {
     if (!rc.paused) {
       this.effects.update(dt, rc.views, rc.focus, rc.chase, this.frameEvents, this.frameStrength);
     }
+    this.updateNameTags();
+    this.updateNet(dt);
     // Audio.
     const cam = rc.camera;
     const camRight = _p.set(1, 0, 0).applyQuaternion(cam.quaternion);
@@ -382,6 +470,7 @@ export class RaceScreen {
     this.effects.dispose();
     this.ghostView?.model.dispose();
     this.hud.root.remove();
+    this.tagLayer?.remove();
     this.rc.dispose();
   }
 }

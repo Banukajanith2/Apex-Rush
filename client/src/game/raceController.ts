@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BotDriver, LocalRaceSession, SIM_DT, type RaceConfig, type RaceEvent, type Racer } from '@apex/shared';
+import { BotDriver, LocalRaceSession, SIM_DT, createInput, type RaceConfig, type RaceEvent, type Racer } from '@apex/shared';
 import { buildWorld, type World } from '../render/world';
 import { CarView } from '../render/carView';
 import { ChaseCamera } from '../render/chaseCamera';
@@ -31,6 +31,9 @@ export class RaceController {
   hooks: RaceHooks = {};
   /** Testing aid: a bot drives the human's car. */
   autopilot: BotDriver | null = null;
+  /** Online race menu open: the car gets no input (the race can't pause). */
+  inputBlocked = false;
+  private readonly neutral = createInput();
 
   makeAutopilot(): BotDriver {
     return new BotDriver(0.9, 3);
@@ -42,8 +45,10 @@ export class RaceController {
     factory: CarFactory,
     private readonly human: HumanController | null,
     readonly keyboard: Keyboard,
+    /** A ready-made session (multiplayer host or guest); a plain local one otherwise. */
+    session?: LocalRaceSession,
   ) {
-    this.session = new LocalRaceSession(config);
+    this.session = session ?? new LocalRaceSession(config);
     this.world = buildWorld(this.session.track, config.timeOfDay, renderer.profile, renderer.renderer, config.coins);
     this.camera = new THREE.PerspectiveCamera(64, 16 / 9, 0.3, 6000);
     this.chase = new ChaseCamera(this.camera);
@@ -108,7 +113,9 @@ export class RaceController {
   step(): void {
     const s = this.session;
     if (this.local && !this.local.finished) {
-      if (this.autopilot) {
+      if (this.inputBlocked) {
+        s.setInput(s.localIndex, this.neutral);
+      } else if (this.autopilot) {
         const r = this.local;
         s.setInput(s.localIndex, this.autopilot.update(r.car, s.track, r.stats, SIM_DT, this.human?.input ?? r.input));
       } else if (this.human) {

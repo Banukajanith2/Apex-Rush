@@ -12,6 +12,8 @@ export interface HudOptions {
 const S = createSample();
 
 export class Hud {
+  /** Online races: this player's connection to the host. */
+  private readonly net = h('div', { class: 'hud-net panel', hidden: true });
   readonly root: HTMLElement;
   private readonly pos: HTMLElement;
   private readonly posOf: HTMLElement;
@@ -118,6 +120,7 @@ export class Hud {
       h('div', { class: 'hud-tr' },
         h('div', { class: 'hud-event panel' }, h('div', { class: 'hud-level' }, opts.title), h('div', { class: 'hud-sub' }, opts.subtitle)),
         opts.showCoins ? h('div', { class: 'hud-coins panel' }, svgEl(ICONS.coin, 'coin'), this.coins) : null,
+        this.net,
       ),
       this.center,
       this.finishers,
@@ -131,6 +134,19 @@ export class Hud {
       this.gauge,
       this.fps,
     );
+  }
+
+  /** Online: show the ping to the host (ms), or 'host' for the host. Colour by quality. */
+  setNet(ping: number | null | 'host'): void {
+    const el = this.net;
+    el.hidden = false;
+    if (ping === 'host') {
+      el.className = 'hud-net panel good';
+      el.replaceChildren(h('span', { class: 'label' }, 'Online'), h('b', null, 'Hosting'));
+      return;
+    }
+    el.className = `hud-net panel ${ping == null ? 'bad' : ping < 80 ? 'good' : ping < 160 ? 'ok' : 'bad'}`;
+    el.replaceChildren(h('span', { class: 'label' }, 'Ping'), h('b', null, ping == null ? '…' : `${Math.round(ping)} ms`));
   }
 
   private mx(x: number): number {

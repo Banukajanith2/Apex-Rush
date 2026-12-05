@@ -15,3 +15,6 @@ export * from './track/track.js';
 export * from './tracks/index.js';
 export * from './net/transport.js';
 export * from './net/room.js';
+export * from './net/snapshot.js';
+export * from './net/lobby.js';
+export * from './net/raceNet.js';

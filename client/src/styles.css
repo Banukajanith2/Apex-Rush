@@ -480,3 +480,44 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .mp-error h3 { margin: 0; font: 800 italic 30px var(--font-display); text-transform: uppercase; color: var(--accent); }
 .mp-error p { margin: 0; font: 400 16px/1.5 var(--font-text); max-width: 640px; }
 .mp-error-btns { display: flex; gap: 12px; }
+
+/* Lobby (two columns) */
+.setup-body.mp-panel { width: min(1120px, 95vw); padding: 22px 26px; }
+.mp-room { display: grid; grid-template-columns: 1.05fr 1fr; gap: 28px; }
+.mp-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.mp-room-top { gap: 22px; }
+.mp-code { font-size: 54px; }
+.mp-player { gap: 10px; padding: 8px 12px; }
+.mp-player .swatch { width: 14px; height: 14px; flex: none; }
+.mp-pname { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.mp-pname small { font: 500 12px var(--font-text); }
+.mp-ready { font: 700 12px var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-faint); min-width: 74px; text-align: right; }
+.mp-ready.on { color: #3ddc84; }
+.mp-settings .form-row, .mp-col > .form-row { padding: 5px 0; }
+.mp-settings .seg-item { padding: 7px 13px; }
+.mp-summary { font: 600 16px var(--font-text); padding: 8px 12px; background: rgba(255, 255, 255, 0.05); border-left: 3px solid var(--accent); }
+.mp-car { display: flex; align-items: center; gap: 8px; }
+.mp-car-name { min-width: 120px; text-align: center; font: 800 italic 22px var(--font-display); text-transform: uppercase; }
+.btn.arrow { padding: 4px 14px; font-size: 20px; }
+.mp-swatch-row { display: flex; justify-content: flex-end; }
+.mp-swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+.mp-action { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.mp-note { font: 500 13px var(--font-text); min-height: 17px; }
+.pause-note { margin: -4px 0 6px; font: 400 14px var(--font-text); }
+
+/* Name tags over other players' cars (online races) */
+.name-tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.name-tags[hidden] { display: none; }
+.name-tag { position: absolute; left: 0; top: 0; padding: 0 5px 1px; font: 700 11px/1.25 var(--font-display); letter-spacing: 0.06em; text-transform: uppercase;
+  color: #fff; background: rgba(8, 12, 15, 0.5); border-bottom: 1.5px solid var(--tag, var(--accent)); white-space: nowrap; will-change: transform; transform-origin: 50% 100%; }
+.name-tag.bot { color: var(--ink-dim); font-size: 10px; }
+.mp-swatches .swatch-btn { width: 26px; }
+
+.tag-ping { margin-left: 5px; font: 600 9px var(--font-text); letter-spacing: 0; color: var(--ink-dim); text-transform: none; }
+.tag-ping:empty { display: none; }
+.hud-net { padding: 3px 12px; display: flex; align-items: baseline; gap: 8px; font: 700 15px var(--font-display); }
+.hud-net[hidden] { display: none; }
+.hud-net .label { font-size: 11px; letter-spacing: 0.16em; color: var(--ink-dim); }
+.hud-net.good b { color: #3ddc84; }
+.hud-net.ok b { color: var(--accent); }
+.hud-net.bad b { color: #ff5a4f; }

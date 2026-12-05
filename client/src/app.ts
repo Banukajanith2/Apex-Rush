@@ -58,6 +58,8 @@ export class App implements M.MenuCtx, DevHost {
   private last = 0;
   private time = 0;
   private lastSetup: RaceSetup | null = null;
+  /** The online race in progress (multiplayer), with what its results screen buttons do. */
+  private online: M.OnlineRace | null = null;
   private readonly autoQuality = new AutoQuality((q) => {
     this.save.settings.quality = q;
     this.persist();
@@ -282,6 +284,24 @@ export class App implements M.MenuCtx, DevHost {
 
   // ---- Races -------------------------------------------------------------------
 
+  startOnlineRace(o: M.OnlineRace): void {
+    const cfg = o.session.config;
+    const track = getTrackDef(cfg.trackId);
+    this.startRace({ config: cfg, session: o.session, net: o.net, title: 'ONLINE RACE', subtitle: `${track.name}${cfg.reversed ? ' · reversed' : ''}` });
+    this.online = o;
+  }
+
+  /** Online race ended from outside (the host left): tear it down without results. */
+  abortOnlineRace(): void {
+    if (!this.online) return;
+    this.online = null;
+    this.endRace();
+  }
+
+  inOnlineRace(): boolean {
+    return this.online !== null && this.race !== null;
+  }
+
   private startRace(setup: RaceSetup): void {
     this.endRace();
     this.attract?.dispose();
@@ -312,6 +332,9 @@ export class App implements M.MenuCtx, DevHost {
   }
 
   private endRace(): void {
+    const online = this.online;
+    this.online = null;
+    online?.ended();
     if (!this.race) return;
     this.race.dispose();
     this.race = null;
@@ -320,6 +343,26 @@ export class App implements M.MenuCtx, DevHost {
 
   private pause(): void {
     if (!this.race || this.race.rc.session.over) return;
+    if (this.online) {
+      // Online: a menu over the running race (the others keep racing). Input is ignored while it is open.
+      this.nav.enabled = true;
+      this.human.reset();
+      this.race.rc.inputBlocked = true;
+      M.pauseMenu(this, {
+        resume: () => {
+          this.overlay(null);
+          this.nav.enabled = false;
+          if (this.race) this.race.rc.inputBlocked = false;
+          this.keyboard.clearPressed();
+        },
+        quit: () => {
+          const o = this.online;
+          this.endRace();
+          o?.leaveRoom();
+        },
+      }, true);
+      return;
+    }
     this.race.setPaused(true);
     this.nav.enabled = true;
     this.audio.loops(0, false, 0);
@@ -372,7 +415,8 @@ export class App implements M.MenuCtx, DevHost {
       if (view.passed) s.campaign.passed[i] = true;
       s.coins += p.total;
       s.stats.coinsEarned += p.total;
-    } else if (cfg.mode === 'quick') {
+    } else if (cfg.mode === 'quick' || cfg.mode === 'multiplayer') {
+      // Multiplayer pays like a quick race (coins stay personal, in each player's own save).
       const p = payout(outcome, 7);
       view.payout = p;
       s.coins += p.total;
@@ -398,6 +442,16 @@ export class App implements M.MenuCtx, DevHost {
       this.race.hud.clearCenter();
       // Engines, tyres and wind fade out behind the results; the music keeps playing.
       this.audio.pauseRace(true);
+      const online = this.online;
+      if (online && cfg.mode === 'multiplayer') {
+        M.resultsScreen(this, view, {
+          retry: () => online.backToLobby(),
+          menu: () => online.leaveRoom(),
+          retryLabel: 'Back to lobby',
+          menuLabel: 'Leave room',
+        });
+        return;
+      }
       M.resultsScreen(this, view, {
         next: canNext ? () => this.startCampaign(lvl!.level + 1) : undefined,
         retry: () => this.restart(),

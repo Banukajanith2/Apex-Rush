@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest';
+import { BotDriver } from '../bot.js';
+import { SIM_DT } from '../constants.js';
+import { createInput } from '../input.js';
+import type { LocalRaceSession } from '../race.js';
+import { Lobby, multiplayerConfig, type RaceStart } from './lobby.js';
+import { HostRaceSession, NetworkRaceSession } from './raceNet.js';
+import { RoomSession } from './room.js';
+import { ClockSync, SnapshotBuffer, packCar } from './snapshot.js';
+import { MemoryHub } from './transport.js';
+import { CarEvent, createCarState } from '../car.js';
+import { LocalRaceSession as Session } from '../race.js';
+
+declare function setTimeout(fn: () => void, ms: number): unknown;
+const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+async function lobbyOfThree(): Promise<{ hub: MemoryHub; rooms: RoomSession[]; lobbies: Lobby[] }> {
+  const hub = new MemoryHub();
+  const rooms = ['Hana', 'Gus', 'Ivy'].map((n, i) => new RoomSession(hub.join('r'), 'ABCD', n, i === 0, 0));
+  const lobbies = rooms.map((r, i) => new Lobby(r, { carId: i === 1 ? 'drifter' : 'rookie', color: [0xe8303a, 0x2d8cf0, 0xf5c518][i]!, ready: false }));
+  // The client calls refresh() whenever the room's player list changes.
+  rooms.forEach((r, i) => (r.onChange = () => lobbies[i]!.refresh()));
+  await flush();
+  await flush();
+  return { hub, rooms, lobbies };
+}
+
+describe('lobby', () => {
+  it('shares picks, waits for ready, and gives everyone the same grid', async () => {
+    const { lobbies } = await lobbyOfThree();
+    const [host, g1, g2] = lobbies as [Lobby, Lobby, Lobby];
+    for (const l of lobbies) expect(l.state.seats.length).toBe(3);
+    expect(g2.state.seats.find((s) => s.name === 'Gus')!.carId).toBe('drifter');
+    expect(host.canStart()).toBe(false);
+
+    host.setSettings({ trackId: 'neon', laps: 1, timeOfDay: 'night' });
+    g1.setPick({ ready: true });
+    g2.setPick({ ready: true, carId: 'bruiser' });
+    await flush();
+    expect(g1.state.settings.trackId).toBe('neon');
+    expect(host.state.seats.find((s) => s.name === 'Ivy')!.carId).toBe('bruiser');
+    expect(host.canStart()).toBe(true);
+
+    const starts: RaceStart[] = [];
+    for (const l of lobbies) l.onStart = (s) => starts.push(s);
+    host.start(1234);
+    await flush();
+    expect(starts.length).toBe(3);
+    expect(new Set(starts.map((s) => JSON.stringify(s))).size).toBe(1);
+    expect(starts[0]!.grid.filter((g) => g.peer).length).toBe(3);
+    // Ready resets for the next race.
+    expect(host.state.seats.filter((s) => !s.host).every((s) => !s.ready)).toBe(true);
+  });
+
+  it('fills empty places with bots', async () => {
+    const hub = new MemoryHub();
+    const room = new RoomSession(hub.join('solo'), 'WXYZ', 'Solo', true, 0);
+    const lobby = new Lobby(room, { carId: 'rookie', color: 0xe8303a, ready: true });
+    const start = lobby.start(7)!;
+    expect(start.grid.map((g) => g.peer === null)).toEqual([false, true, true]);
+    const cfg = multiplayerConfig(start, room.transport.selfId, true);
+    expect(cfg.racers.map((r) => r.kind)).toEqual(['human', 'bot', 'bot']);
+    expect(new Set(start.grid.map((g) => g.color)).size).toBe(3);
+  });
+});
+
+describe('snapshots', () => {
+  it('interpolates between snapshots and caps extrapolation', () => {
+    const buf = new SnapshotBuffer(1000);
+    const a = createCarState();
+    const inp = createInput();
+    a.s = 995;
+    a.v = 50;
+    buf.push(1.0, packCar(a, inp));
+    a.s = 5; // wrapped past the line
+    buf.push(1.2, packCar(a, inp));
+    const out = createCarState();
+    buf.sample(1.1, out);
+    expect(out.s).toBeCloseTo(0, 5);
+    buf.sample(2.0, out);
+    expect(out.s).toBeCloseTo(5 + 50 * 0.25, 5);
+  });
+
+  it('estimates clock offset from the fastest message', () => {
+    const c = new ClockSync();
+    c.observe(10, 110.08);
+    c.observe(10.05, 110.1);
+    c.observe(10.1, 110.25);
+    expect(c.toLocal(20)).toBeCloseTo(120.05, 2);
+  });
+});
+
+describe('multiplayer race over the memory transport', () => {
+  it('three players race with bots driving; every screen gets the same ranking', async () => {
+    const { rooms, lobbies } = await lobbyOfThree();
+    lobbies[0]!.setSettings({ trackId: 'skyline', laps: 1 });
+    lobbies[1]!.setPick({ ready: true });
+    lobbies[2]!.setPick({ ready: true });
+    await flush();
+    let start: RaceStart | null = null;
+    lobbies[0]!.onStart = (s) => (start = s);
+    lobbies[0]!.start(99);
+    await flush();
+    expect(start).not.toBeNull();
+
+    let clock = 0;
+    const now = (): number => clock;
+    const sessions: LocalRaceSession[] = rooms.map((room, i) => {
+      const cfg = multiplayerConfig(start!, room.transport.selfId, i === 0);
+      return i === 0 ? new HostRaceSession(cfg, room.transport, now) : new NetworkRaceSession(cfg, room.transport, room.hostId!, now);
+    });
+    // Different skills so the order is clear.
+    const drivers = sessions.map((_, i) => new BotDriver([0.95, 0.5, 0.75][i]!, 11 + i));
+    const inp = createInput();
+    let ticks = 0;
+    while (!sessions.every((s) => s.over) && ticks++ < 60 * 240) {
+      clock += SIM_DT;
+      for (let i = 0; i < 3; i++) {
+        const s = sessions[i]!;
+        const me = s.racers[s.localIndex]!;
+        if (!me.finished) {
+          drivers[i]!.update(me.car, s.track, me.stats, SIM_DT, inp);
+          s.setInput(s.localIndex, inp);
+        }
+        s.tick(SIM_DT);
+        s.drainEvents();
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+      if (ticks === 3000) {
+        // GO happened at the same moment everywhere: race clocks agree.
+        for (const s of sessions) expect(Math.abs(s.raceTime - sessions[0]!.raceTime)).toBeLessThan(0.05);
+        // A guest sees the host's car close to where the host has it (100 ms interpolation delay at ~50 m/s).
+        const hostCar = sessions[0]!.racers[sessions[0]!.localIndex]!;
+        const seen = sessions[1]!.racers[sessions[0]!.localIndex]!;
+        const gap = Math.abs(hostCar.car.s - seen.car.s);
+        expect(Math.min(gap, sessions[0]!.track.length - gap)).toBeLessThan(hostCar.car.v * 0.15 + 1);
+      }
+    }
+    expect(sessions.every((s) => s.over)).toBe(true);
+    const ranking = (s: LocalRaceSession): string => s.standings().map((r) => `${r.config.name}:${r.finishTime.toFixed(2)}`).join(' ');
+    const host = ranking(sessions[0]!);
+    expect(ranking(sessions[1]!)).toBe(host);
+    expect(ranking(sessions[2]!)).toBe(host);
+    // Every player finished for real (not estimated) and reported their own time.
+    for (const s of sessions) {
+      for (const r of s.standings()) if (r.config.id.startsWith('peer')) expect(r.estimated).toBe(false);
+    }
+  }, 60_000);
+});
+
+describe('multiplayer contact', () => {
+  it('a side-by-side contact bumps once and separates smoothly', () => {
+    const s = new Session({
+      mode: 'multiplayer', trackId: 'skyline', reversed: false, laps: 1, timeOfDay: 'day', hazardDensity: 0, seed: 1, rubberBand: 0, coins: false,
+      racers: [
+        { id: 'me', name: 'Me', carId: 'rookie', color: 1, kind: 'human' },
+        { id: 'other', name: 'Other', carId: 'rookie', color: 2, kind: 'remote' },
+      ],
+    });
+    while (s.phase === 'countdown') s.tick(SIM_DT);
+    const me = s.racers[0]!;
+    const other = s.racers[1]!;
+    let bumps = 0;
+    let maxStep = 0;
+    const inp = createInput();
+    inp.throttle = 1;
+    for (let t = 0; t < 30; t++) {
+      // The other car keeps leaning into us, side by side.
+      other.car.s = me.car.s;
+      other.car.d = me.car.d + 1.2;
+      other.car.v = me.car.v;
+      const d0 = me.car.d;
+      inp.steer = 0.3; // and we keep steering into it
+      s.setInput(0, inp);
+      s.tick(SIM_DT);
+      maxStep = Math.max(maxStep, Math.abs(me.car.d - d0));
+      if (me.pendingEvents & CarEvent.BUMP) bumps++;
+      me.pendingEvents = 0;
+    }
+    expect(bumps).toBe(1);
+    expect(maxStep).toBeLessThan(0.15);
+  });
+});

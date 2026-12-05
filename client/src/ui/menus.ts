@@ -13,13 +13,14 @@ import {
   TRACKS,
   getCarDef,
   type CarId,
+  type LocalRaceSession,
   type Difficulty,
   type Payout,
   type TimeOfDay,
 } from '@apex/shared';
 import type { AudioEngine } from '../audio/audio';
 import type { SaveData } from '../save/saveStore';
-import type { RaceResult } from '../game/raceScreen';
+import type { NetInfo, RaceResult } from '../game/raceScreen';
 import type { GarageScene } from '../render/garage';
 import { fmtTime, h, hexColor, ordinal, svgEl } from './dom';
 import { ICONS } from './icons';
@@ -30,6 +31,16 @@ export interface QuickOptions {
   difficulty: Difficulty;
   timeOfDay: TimeOfDay;
   reversed: boolean;
+}
+
+/** An online race as the app runs it; multiplayer.ts decides what leaving it means. */
+export interface OnlineRace {
+  session: LocalRaceSession;
+  net: NetInfo;
+  backToLobby(): void;
+  leaveRoom(): void;
+  /** The race screen went away (any reason). */
+  ended(): void;
 }
 
 export interface MenuCtx {
@@ -49,6 +60,9 @@ export interface MenuCtx {
   applySettings(): void;
   /** Hand the graphics preset back to frame-time detection (Settings: Auto). */
   enableAutoQuality(): void;
+  startOnlineRace(o: OnlineRace): void;
+  abortOnlineRace(): void;
+  inOnlineRace(): boolean;
   /** The GPU the browser is rendering on. */
   gpuInfo(): { name: string; integrated: boolean };
   resetProgress(): void;
@@ -106,7 +120,7 @@ export function header(ctx: MenuCtx, title: string, back: () => void, extra: Nod
   );
 }
 
-function segmented<T extends string | number>(ctx: MenuCtx, options: { value: T; label: string }[], value: T, onChange: (v: T) => void): HTMLElement {
+export function segmented<T extends string | number>(ctx: MenuCtx, options: { value: T; label: string }[], value: T, onChange: (v: T) => void): HTMLElement {
   const wrap = h('div', { class: 'seg' });
   const render = (cur: T): void => {
     wrap.replaceChildren(
@@ -684,16 +698,18 @@ export function settings(ctx: MenuCtx, back: () => void): void {
 // In-race overlays
 // ---------------------------------------------------------------------------
 
-export function pauseMenu(ctx: MenuCtx, actions: { resume(): void; restart(): void; quit(): void }): void {
+export function pauseMenu(ctx: MenuCtx, actions: { resume(): void; restart?: () => void; quit(): void }, online = false): void {
   const show = (): void => {
     ctx.overlay(
       h('div', { class: 'overlay pause' },
         h('div', { class: 'pause-box panel' },
-          h('h2', null, 'Paused'),
+          // An online race can't pause: the others keep racing.
+          h('h2', null, online ? 'Race menu' : 'Paused'),
+          online ? h('p', { class: 'dim pause-note' }, 'The race keeps running while this menu is open.') : null,
           btn(ctx, 'Resume', actions.resume, { icon: ICONS.play, cls: 'primary wide', auto: true }),
-          btn(ctx, 'Restart', actions.restart, { icon: ICONS.retry, cls: 'wide' }),
+          actions.restart ? btn(ctx, 'Restart', actions.restart, { icon: ICONS.retry, cls: 'wide' }) : null,
           btn(ctx, 'Settings', () => ctx.overlay(h('div', { class: 'overlay' }, settingsPanel(ctx, show, true)), show), { icon: ICONS.gear, cls: 'wide' }),
-          btn(ctx, 'Quit to menu', actions.quit, { icon: ICONS.menu, cls: 'wide ghost' }),
+          btn(ctx, online ? 'Leave race' : 'Quit to menu', actions.quit, { icon: ICONS.menu, cls: 'wide ghost' }),
         ),
       ),
       actions.resume,
@@ -713,7 +729,7 @@ export interface ResultsView {
   previousBest: number;
 }
 
-export function resultsScreen(ctx: MenuCtx, v: ResultsView, actions: { next?: () => void; retry(): void; menu(): void }): void {
+export function resultsScreen(ctx: MenuCtx, v: ResultsView, actions: { next?: () => void; retry(): void; menu(): void; retryLabel?: string; menuLabel?: string }): void {
   const r = v.result;
   const mode = r.setup.config.mode;
   const isTT = mode === 'timetrial';
@@ -764,8 +780,8 @@ export function resultsScreen(ctx: MenuCtx, v: ResultsView, actions: { next?: ()
 
   const buttons = h('div', { class: 'res-buttons' },
     actions.next ? btn(ctx, 'Next level', actions.next, { icon: ICONS.next, cls: 'primary', auto: true }) : null,
-    btn(ctx, isTT ? 'Go again' : 'Retry', actions.retry, { icon: ICONS.retry, cls: actions.next ? '' : 'primary', auto: !actions.next }),
-    btn(ctx, 'Menu', actions.menu, { icon: ICONS.menu, cls: 'ghost' }),
+    btn(ctx, actions.retryLabel ?? (isTT ? 'Go again' : 'Retry'), actions.retry, { icon: ICONS.retry, cls: actions.next ? '' : 'primary', auto: !actions.next }),
+    btn(ctx, actions.menuLabel ?? 'Menu', actions.menu, { icon: ICONS.menu, cls: 'ghost' }),
   );
 
   ctx.overlay(

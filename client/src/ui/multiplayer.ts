@@ -1,8 +1,8 @@
-import { MAX_PLAYERS, ROOM_ERROR_TEXT, parseRoomCode, type RoomError } from '@apex/shared';
+import { CARS, MAX_PLAYERS, PAINTS, ROOM_ERROR_TEXT, TRACKS, getCarDef, getTrackDef, parseRoomCode, type LobbySettings, type PlayerPick, type RoomError, type TimeOfDay } from '@apex/shared';
 import { NetClient } from '../net/netClient';
-import { h } from './dom';
+import { h, hexColor } from './dom';
 import { ICONS } from './icons';
-import { btn, header, mainMenu, row, type MenuCtx } from './menus';
+import { btn, header, mainMenu, row, segmented, type MenuCtx } from './menus';
 
 /** The room this page is in, if any. Leaving the room screens closes it. */
 let current: NetClient | null = null;
@@ -20,6 +20,12 @@ function playerName(ctx: MenuCtx): string {
     ctx.persist();
   }
   return s.playerName;
+}
+
+/** The car and paint this player brings to a room (their garage choice). */
+function pickOf(ctx: MenuCtx): PlayerPick {
+  const s = ctx.save;
+  return { carId: s.selectedCar, color: PAINTS[s.carColors[s.selectedCar] ?? 0]!.hex, ready: false };
 }
 
 /** Multiplayer home: your name, create a room, or join one by code. */
@@ -48,7 +54,7 @@ export function multiplayerMenu(ctx: MenuCtx, prefillCode = ''): void {
       codeInput.focus();
       return;
     }
-    roomScreen(ctx, NetClient.join(code, saveName()));
+    roomScreen(ctx, NetClient.join(code, saveName(), () => pickOf(ctx)));
   };
   codeInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -65,7 +71,7 @@ export function multiplayerMenu(ctx: MenuCtx, prefillCode = ''): void {
         h('div', { class: 'mp-card' },
           h('h3', null, 'Create a room'),
           h('p', { class: 'dim' }, 'You host: pick the track and start the race. Share the room code or link with up to two friends. Empty places are filled with bots.'),
-          btn(ctx, 'Create room', () => roomScreen(ctx, NetClient.create(saveName())), { icon: ICONS.flag, cls: 'primary', auto: !prefillCode }),
+          btn(ctx, 'Create room', () => roomScreen(ctx, NetClient.create(saveName(), () => pickOf(ctx))), { icon: ICONS.flag, cls: 'primary', auto: !prefillCode }),
         ),
         h('div', { class: 'mp-card' },
           h('h3', null, 'Join a room'),
@@ -80,13 +86,28 @@ export function multiplayerMenu(ctx: MenuCtx, prefillCode = ''): void {
   ctx.show(el, () => mainMenu(ctx));
 }
 
-/** Inside a room: code and invite link, players, connection state, test message. */
+/** Inside a room: the lobby. Code and invite link, players, race settings (host), car and paint, Ready / Start. */
 export function roomScreen(ctx: MenuCtx, client: NetClient): void {
   if (current !== client) leaveCurrent();
   current = client;
   const back = (): void => multiplayerMenu(ctx);
+  const save = ctx.save;
 
-  const codeEl = h('div', { class: 'mp-code' }, client.code);
+  client.onRaceStart = (start) => {
+    const session = client.makeRace(start);
+    ctx.startOnlineRace({
+      session,
+      net: { isHost: client.isHost, hostId: client.session?.hostId ?? null, ping: (p) => client.pings.get(p) },
+      backToLobby: () => roomScreen(ctx, client),
+      leaveRoom: () => {
+        leaveCurrent();
+        mainMenu(ctx);
+      },
+      ended: () => client.endRace(),
+    });
+  };
+
+  // ---- Left: room and players
   const link = h('input', { class: 'text-input mp-link', readonly: true, value: client.inviteLink(), 'data-nav': true }) as HTMLInputElement;
   link.addEventListener('focus', () => link.select());
   const copyBtn = btn(ctx, 'Copy link', () => {
@@ -97,24 +118,94 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
   }, { cls: 'small' });
   const status = h('div', { class: 'mp-status' });
   const list = h('div', { class: 'mp-players' });
-  const log = h('div', { class: 'mp-log' });
-  const waveBtn = btn(ctx, 'Wave', () => client.session?.wave('👋'), { cls: 'small' });
-  const errBox = h('div', { class: 'mp-error' });
+
+  // ---- Right: race settings, car, action
+  const settingsBox = h('div', { class: 'mp-settings' });
+  const buildHostSettings = (): void => {
+    const lobby = client.lobby;
+    if (!lobby) return;
+    const st = lobby.state.settings;
+    const set = (v: Partial<LobbySettings>): void => lobby.setSettings(v);
+    settingsBox.replaceChildren(
+      row('Track', segmented(ctx, TRACKS.map((t) => ({ value: t.id, label: t.name.split(' ')[0]! })), st.trackId, (v) => set({ trackId: v, timeOfDay: getTrackDef(v).defaultTime }))),
+      row('Laps', segmented(ctx, [1, 2, 3].map((n) => ({ value: n, label: String(n) })), st.laps, (v) => set({ laps: v }))),
+      row('Time', segmented<TimeOfDay>(ctx, [{ value: 'day', label: 'Day' }, { value: 'dusk', label: 'Dusk' }, { value: 'night', label: 'Night' }], st.timeOfDay, (v) => set({ timeOfDay: v }))),
+      row('Direction', segmented(ctx, [{ value: 0, label: 'Forward' }, { value: 1, label: 'Reverse' }], st.reversed ? 1 : 0, (v) => set({ reversed: v === 1 }))),
+    );
+  };
+  let hostSettingsBuilt = false;
+  const guestSummary = h('div', { class: 'mp-summary' });
+
+  // Car and paint: your own cars, remembered in the save like the garage choice.
+  const carName = h('b', { class: 'mp-car-name' });
+  const swatches = h('div', { class: 'mp-swatches' });
+  const myPick = (): PlayerPick => ({ carId: save.selectedCar, color: PAINTS[save.carColors[save.selectedCar] ?? 0]!.hex, ready: false });
+  const renderCar = (): void => {
+    carName.textContent = getCarDef(save.selectedCar).name;
+    const cur = save.carColors[save.selectedCar] ?? 0;
+    swatches.replaceChildren(...PAINTS.map((p, i) => {
+      const b = h('button', { class: `swatch-btn${i === cur ? ' on' : ''}`, 'data-nav': true, title: p.name, style: `--sw:${hexColor(p.hex)}` });
+      b.addEventListener('click', () => {
+        ctx.audio.click();
+        save.carColors[save.selectedCar] = i;
+        ctx.persist();
+        client.lobby?.setPick({ color: p.hex });
+        renderCar();
+        (swatches.children[i] as HTMLElement | undefined)?.focus();
+      });
+      return b;
+    }));
+  };
+  const cycleCar = (dir: number): void => {
+    const owned = CARS.filter((c) => save.ownedCars.includes(c.id));
+    const i = owned.findIndex((c) => c.id === save.selectedCar);
+    save.selectedCar = owned[(i + dir + owned.length) % owned.length]!.id;
+    ctx.persist();
+    const pick = myPick();
+    client.lobby?.setPick({ carId: pick.carId, color: pick.color });
+    renderCar();
+  };
+  const carRow = row('Your car', h('div', { class: 'mp-car' },
+    btn(ctx, '‹', () => cycleCar(-1), { cls: 'small arrow' }), carName, btn(ctx, '›', () => cycleCar(1), { cls: 'small arrow' })));
+  renderCar();
+
+  const action = btn(ctx, 'Ready', () => {
+    const lobby = client.lobby;
+    if (!lobby) return;
+    if (lobby.isHost) lobby.start();
+    else lobby.setPick({ ready: !lobby.mySeat()?.ready });
+  }, { icon: ICONS.play, cls: 'primary wide', auto: true });
+  const actionNote = h('div', { class: 'mp-note dim' });
+
   const body = h('div', { class: 'mp-room' },
-    h('div', { class: 'mp-room-top' },
-      h('div', null, h('div', { class: 'mp-label' }, 'Room code'), codeEl),
-      h('div', { class: 'mp-share' }, h('div', { class: 'mp-label' }, 'Invite link'), h('div', { class: 'mp-join' }, link, copyBtn)),
+    h('div', { class: 'mp-col' },
+      h('div', { class: 'mp-room-top' },
+        h('div', null, h('div', { class: 'mp-label' }, 'Room code'), h('div', { class: 'mp-code' }, client.code)),
+        h('div', { class: 'mp-share' }, h('div', { class: 'mp-label' }, 'Invite link'), h('div', { class: 'mp-join' }, link, copyBtn)),
+      ),
+      status,
+      list,
     ),
-    status,
-    list,
-    h('div', { class: 'mp-test' }, h('div', { class: 'mp-label' }, 'Connection test'), h('div', { class: 'mp-test-row' }, waveBtn, log)),
+    h('div', { class: 'mp-col' },
+      h('div', { class: 'mp-label' }, 'Race'),
+      client.isHost ? settingsBox : guestSummary,
+      carRow,
+      h('div', { class: 'mp-swatch-row' }, swatches),
+      h('div', { class: 'mp-action' }, action, actionNote),
+    ),
   );
+  const errBox = h('div', { class: 'mp-error' });
 
   const render = (): void => {
-    const s = client.session;
-    const err = client.errorKind() as RoomError | null;
-    // When the room fails, a fresh client takes over through Retry: keep showing this one's state only while it is current.
     if (current !== client) return;
+    const err = client.errorKind() as RoomError | null;
+    if (err && ctx.inOnlineRace()) {
+      // The host left (or the connection died) mid-race: the race ends for everyone with a clear message.
+      ctx.abortOnlineRace();
+      roomScreen(ctx, client);
+      return;
+    }
+    if (ctx.inOnlineRace()) return;
     body.hidden = !!err;
     errBox.hidden = !err;
     if (err) {
@@ -129,36 +220,64 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
       requestAnimationFrame(() => (errBox.querySelector('[data-autofocus]') as HTMLElement | null)?.focus());
       return;
     }
+    const room = client.session;
+    const lobby = client.lobby;
     const strategy = client.cfg.strategy === 'firebase' ? 'Firebase' : 'Nostr';
-    if (client.status === 'connecting' || !s) status.textContent = `Connecting to matchmaking (${strategy})…`;
-    else if (!client.isHost && !s.connected) status.textContent = `Looking for room ${client.code}…`;
-    else if (s.players.size < MAX_PLAYERS) status.textContent = client.isHost ? 'Waiting for friends to join. Share the code or the link.' : 'Connected. Waiting for the host.';
+    const seats = lobby?.state.seats ?? [];
+    const inRace = !!lobby?.state.inRace;
+    if (client.status === 'connecting' || !room) status.textContent = `Connecting to matchmaking (${strategy})…`;
+    else if (!client.isHost && !room.connected) status.textContent = `Looking for room ${client.code}…`;
+    else if (inRace) status.textContent = 'A race is running. You will be in the next one.';
+    else if (seats.length < MAX_PLAYERS) status.textContent = client.isHost ? 'Share the code or the link. Bots take any empty places.' : 'Connected. Get ready!';
     else status.textContent = 'Room full.';
-    status.classList.toggle('ok', !!s && (client.isHost || s.connected));
+    status.classList.toggle('ok', !!room && (client.isHost || room.connected));
 
-    const players = s ? s.list() : [];
     list.replaceChildren(
-      ...players.map((p) => {
+      ...seats.map((p) => {
         const ping = client.pings.get(p.id);
-        return h('div', { class: `mp-player${p.self ? ' me' : ''}` },
-          h('span', { class: 'mp-dot' }),
-          h('b', null, p.name),
+        const me = p.id === lobby?.selfId;
+        return h('div', { class: `mp-player${me ? ' me' : ''}` },
+          h('i', { class: 'swatch', style: `background:${hexColor(p.color)}` }),
+          h('span', { class: 'mp-pname' }, h('b', null, p.name), h('small', { class: 'dim' }, getCarDef(p.carId).name)),
           p.host ? h('span', { class: 'tag' }, 'Host') : null,
-          p.self ? h('span', { class: 'tag dim-tag' }, 'You') : null,
-          h('span', { class: 'mp-ping' }, p.self ? '' : ping == null ? '…' : `${Math.round(ping)} ms`),
+          me ? h('span', { class: 'tag dim-tag' }, 'You') : null,
+          h('span', { class: 'mp-ping' }, me ? '' : ping == null ? '…' : `${Math.round(ping)} ms`),
+          h('span', { class: `mp-ready${p.ready ? ' on' : ''}` }, p.host ? 'Host' : p.ready ? 'Ready' : 'Not ready'),
         );
       }),
-      ...Array.from({ length: Math.max(0, MAX_PLAYERS - players.length) }, () =>
+      ...Array.from({ length: Math.max(0, MAX_PLAYERS - seats.length) }, () =>
         h('div', { class: 'mp-player empty' }, h('span', { class: 'mp-dot' }), h('span', null, 'Open: a bot races here if nobody joins'))),
     );
-    waveBtn.disabled = !s || (!client.isHost && !s.connected) || s.players.size < 2;
-    log.replaceChildren(...(s?.log ?? []).slice(-4).map((e) => h('div', null, h('b', null, e.from), ' ', e.text)));
+
+    if (lobby) {
+      const st = lobby.state.settings;
+      if (client.isHost && !hostSettingsBuilt) {
+        hostSettingsBuilt = true;
+        buildHostSettings();
+      }
+      guestSummary.textContent = `${getTrackDef(st.trackId).name} · ${st.laps} lap${st.laps > 1 ? 's' : ''} · ${st.timeOfDay[0]!.toUpperCase()}${st.timeOfDay.slice(1)}${st.reversed ? ' · Reverse' : ''}`;
+      const label = action.querySelector('span:last-child')!;
+      if (client.isHost) {
+        label.textContent = 'Start race';
+        action.disabled = !lobby.canStart();
+        const waiting = seats.filter((x) => !x.host && !x.ready).map((x) => x.name);
+        actionNote.textContent = inRace ? '' : waiting.length ? `Waiting for ${waiting.join(' and ')} to get ready.` : seats.length < MAX_PLAYERS ? 'Bots fill the empty places.' : 'Everyone is ready.';
+      } else {
+        const ready = !!lobby.mySeat()?.ready;
+        label.textContent = ready ? 'Ready ✓' : 'Ready';
+        action.classList.toggle('primary', !ready);
+        action.disabled = inRace || !room?.connected;
+        actionNote.textContent = ready ? 'Waiting for the host to start.' : 'Press Ready when you are set.';
+      }
+    } else {
+      action.disabled = true;
+    }
   };
   client.onChange = render;
 
   const el = h('div', { class: 'screen setup mp' },
     header(ctx, client.isHost ? 'Your room' : 'Room', back),
-    h('div', { class: 'setup-body panel' }, body, errBox),
+    h('div', { class: 'setup-body panel mp-panel' }, body, errBox),
   );
   render();
   ctx.show(el, back);

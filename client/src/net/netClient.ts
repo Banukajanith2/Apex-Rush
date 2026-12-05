@@ -1,4 +1,17 @@
-import { RoomSession, makeRoomCode, roomName, type PeerId, type Transport } from '@apex/shared';
+import {
+  HostRaceSession,
+  Lobby,
+  NetworkRaceSession,
+  RoomSession,
+  makeRoomCode,
+  multiplayerConfig,
+  roomName,
+  type LocalRaceSession,
+  type PeerId,
+  type PlayerPick,
+  type RaceStart,
+  type Transport,
+} from '@apex/shared';
 import { netConfig, type NetConfig } from './config';
 import { openTrysteroRoom } from './trysteroTransport';
 
@@ -15,6 +28,11 @@ export type NetStatus = 'connecting' | 'open' | 'error';
 export class NetClient {
   status: NetStatus = 'connecting';
   session: RoomSession | null = null;
+  lobby: Lobby | null = null;
+  /** The race in progress, if any. */
+  race: HostRaceSession | NetworkRaceSession | null = null;
+  /** The host started a race: build it with makeRace() and run it. */
+  onRaceStart: ((start: RaceStart) => void) | null = null;
   readonly pings = new Map<PeerId, number | null>();
   readonly cfg: NetConfig = netConfig();
   onChange: (() => void) | null = null;
@@ -24,16 +42,16 @@ export class NetClient {
   private pinging = false;
   private lastPing = 0;
 
-  private constructor(readonly code: string, readonly isHost: boolean, readonly name: string) {}
+  private constructor(readonly code: string, readonly isHost: boolean, readonly name: string, private readonly pick: () => PlayerPick) {}
 
-  static create(name: string): NetClient {
-    const c = new NetClient(makeRoomCode(), true, name);
+  static create(name: string, pick: () => PlayerPick): NetClient {
+    const c = new NetClient(makeRoomCode(), true, name, pick);
     void c.open();
     return c;
   }
 
-  static join(code: string, name: string): NetClient {
-    const c = new NetClient(code, false, name);
+  static join(code: string, name: string, pick: () => PlayerPick): NetClient {
+    const c = new NetClient(code, false, name, pick);
     void c.open();
     return c;
   }
@@ -41,11 +59,32 @@ export class NetClient {
   /** Same room, same role, from scratch (after an error). */
   retry(): NetClient {
     const onChange = this.onChange;
+    const onRaceStart = this.onRaceStart;
     void this.close();
-    const c = new NetClient(this.code, this.isHost, this.name);
+    const c = new NetClient(this.code, this.isHost, this.name, this.pick);
     c.onChange = onChange;
+    c.onRaceStart = onRaceStart;
     void c.open();
     return c;
+  }
+
+  /** Build the race session for a start message (host: authoritative; guest: networked). */
+  makeRace(start: RaceStart): LocalRaceSession {
+    this.endRace();
+    const t = this.transport!;
+    const cfg = multiplayerConfig(start, t.selfId, this.isHost);
+    const now = (): number => performance.now() / 1000;
+    this.race = this.isHost ? new HostRaceSession(cfg, t, now) : new NetworkRaceSession(cfg, t, this.session!.hostId!, now);
+    return this.race;
+  }
+
+  /** The race screen closed: stop listening for race messages; the host reopens the lobby. */
+  endRace(): void {
+    if (!this.race) return;
+    this.race.dispose();
+    this.race = null;
+    this.lobby?.raceEnded();
+    this.changed();
   }
 
   inviteLink(): string {
@@ -74,8 +113,18 @@ export class NetClient {
     if (t === 'timeout') return this.fail();
     this.transport = t;
     const s = new RoomSession(t, this.code, this.name, this.isHost, performance.now());
-    s.onChange = () => this.changed();
     this.session = s;
+    const lobby = new Lobby(s, this.pick());
+    this.lobby = lobby;
+    lobby.onChange = () => this.changed();
+    lobby.onStart = (start) => this.onRaceStart?.(start);
+    s.onChange = () => {
+      // A player left mid-race: their car stops and they finish last.
+      if (this.race instanceof HostRaceSession) {
+        for (const r of this.race.racers) if (r.config.kind === 'remote' && !s.players.has(r.config.id)) this.race.dropPlayer(r.config.id);
+      }
+      lobby.refresh();
+    };
     this.status = 'open';
     this.timer = window.setInterval(() => this.tick(), 500);
     this.changed();
@@ -117,6 +166,10 @@ export class NetClient {
     this.closed = true;
     clearInterval(this.timer);
     this.onChange = null;
+    this.onRaceStart = null;
+    this.race?.dispose();
+    this.race = null;
+    this.lobby?.leave();
     if (this.session) await this.session.leave();
     else await this.transport?.leave();
   }

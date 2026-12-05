@@ -23,6 +23,8 @@ export interface RacerConfig {
   /** Bot skill 0..1. */
   skill?: number;
   boss?: boolean;
+  /** Multiplayer: a bot filling an empty place (its kind is 'remote' on guests). */
+  netBot?: boolean;
 }
 
 export interface RaceConfig {
@@ -69,6 +71,8 @@ export interface Racer {
   /** Car events accumulated since the consumer last cleared them. */
   pendingEvents: number;
   pendingStrength: number;
+  /** Multiplayer: this player disconnected mid-race (the race no longer waits for them). */
+  left: boolean;
 }
 
 export type RaceEvent =
@@ -105,6 +109,8 @@ export interface RaceSession {
 }
 
 const GRID_SPACING = 9;
+/** Multiplayer: once the first player finishes, the others have this long before results are final. */
+export const MP_FINISH_GRACE = 30;
 const GRID_LANES = [-4, 4, 0];
 
 export function createRaceTrack(cfg: RaceConfig): Track {
@@ -121,10 +127,12 @@ export class LocalRaceSession implements RaceSession {
   readonly localIndex: number;
   over = false;
   /** Seconds after the local finisher before results are forced. */
-  private finishGrace = -1;
-  private events: RaceEvent[] = [];
+  protected finishGrace = -1;
+  protected events: RaceEvent[] = [];
+  /** False on multiplayer guests: the host decides when the race is over (see NetworkRaceSession). */
+  protected autoClose = true;
   private lastCountdownN = 4;
-  private readonly sorted: Racer[] = [];
+  protected readonly sorted: Racer[] = [];
   private readonly rng: Rng;
   ticks = 0;
 
@@ -166,6 +174,7 @@ export class LocalRaceSession implements RaceSession {
         launchPress: Infinity,
         pendingEvents: 0,
         pendingStrength: 0,
+        left: false,
       };
       if (bot) {
         // Bot pace scales with skill; bosses get extra.
@@ -195,6 +204,7 @@ export class LocalRaceSession implements RaceSession {
   tick(dt: number = SIM_DT): void {
     this.ticks++;
     for (const r of this.racers) copyCarState(r.prev, r.car);
+    this.preTick();
     if (this.phase === 'countdown') {
       this.tickCountdown(dt);
       return;
@@ -202,14 +212,24 @@ export class LocalRaceSession implements RaceSession {
     this.raceTime += dt;
     this.applyRubberBand();
     for (const r of this.racers) this.tickRacer(r, dt);
-    this.collide();
+    if (this.config.mode === 'multiplayer') this.softNudge();
+    else this.collide();
     this.rank();
-    if (this.finishGrace >= 0) {
+    if (this.finishGrace >= 0 && this.autoClose) {
       this.finishGrace += dt;
-      const allDone = this.racers.every((r) => r.finished);
-      if (allDone || this.finishGrace > 6) this.finishRace();
+      if (this.config.mode === 'multiplayer') {
+        // Bots never hold a multiplayer race up; players get MP_FINISH_GRACE after the first finisher.
+        const playersDone = this.racers.every((r) => r.finished || r.left || r.config.kind === 'bot');
+        if (playersDone || this.finishGrace > MP_FINISH_GRACE) this.finishRace();
+      } else {
+        const allDone = this.racers.every((r) => r.finished);
+        if (allDone || this.finishGrace > 6) this.finishRace();
+      }
     }
   }
+
+  /** Subclass hook, after `prev` was saved and before anything moves (network sessions write remote cars here). */
+  protected preTick(): void {}
 
   private tickCountdown(dt: number): void {
     this.countdown -= dt;
@@ -289,6 +309,11 @@ export class LocalRaceSession implements RaceSession {
   private afterMove(r: Racer): void {
     const p = r.progress;
     if (p.crossed === 2) this.events.push({ type: 'checkpoint', racer: r.index });
+    // A remote car's own client decides when it finished (finishRemote); its line crossings here only count laps.
+    if (p.crossed === 1 && !r.finished && r.config.kind === 'remote') {
+      r.lapStartTime = this.raceTime;
+      return;
+    }
     if (p.crossed === 1 && !r.finished) {
       const lapTime = this.raceTime - r.lapStartTime;
       r.lapTimes.push(lapTime);
@@ -302,7 +327,7 @@ export class LocalRaceSession implements RaceSession {
         r.finishTime = this.raceTime - Math.max(0, over) / Math.max(r.car.v, 1);
         this.rank();
         this.events.push({ type: 'finish', racer: r.index, position: r.position, time: r.finishTime });
-        if (r.index === this.localIndex || this.localIndex < 0) {
+        if (r.index === this.localIndex || this.localIndex < 0 || (this.config.mode === 'multiplayer' && r.config.kind !== 'bot')) {
           if (this.finishGrace < 0) this.finishGrace = 0;
         }
         if (r.config.kind === 'human') {
@@ -313,6 +338,135 @@ export class LocalRaceSession implements RaceSession {
         this.events.push({ type: 'lap', racer: r.index, lap: p.lap + 1, time: lapTime });
       }
     }
+  }
+
+  /**
+   * Multiplayer host: a remote player reports crossing the line at `time` (seconds from GO, their clock).
+   * Accepted only once their car has covered nearly the whole distance here (cheating is otherwise not policed).
+   */
+  finishRemote(index: number, time: number): boolean {
+    const r = this.racers[index];
+    if (!r || r.config.kind !== 'remote' || r.finished || this.over) return false;
+    const total = this.config.laps * this.track.length;
+    if (r.progress.unwrapped < total - 400) return false;
+    r.finished = true;
+    r.finishTime = Math.max(0, time);
+    this.rank();
+    this.events.push({ type: 'finish', racer: r.index, position: r.position, time: r.finishTime });
+    if (this.finishGrace < 0) this.finishGrace = 0;
+    return true;
+  }
+
+  /** Multiplayer guest: mark another racer finished as the host reported it. */
+  markFinished(index: number, time: number): void {
+    const r = this.racers[index];
+    if (!r || r.finished) return;
+    r.finished = true;
+    r.finishTime = time;
+    this.rank();
+    this.events.push({ type: 'finish', racer: r.index, position: r.position, time });
+  }
+
+  /** Multiplayer guest: final results from the host, in finishing order. Ends the race. */
+  applyResults(results: readonly { i: number; t: number; e: boolean }[]): void {
+    if (this.over) return;
+    for (const res of results) {
+      const r = this.racers[res.i];
+      if (!r) continue;
+      r.finished = true;
+      r.finishTime = res.t;
+      r.estimated = res.e;
+    }
+    const order = results.map((x) => x.i);
+    this.sorted.sort((a, b) => {
+      const ia = order.indexOf(a.index);
+      const ib = order.indexOf(b.index);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+    for (let i = 0; i < this.sorted.length; i++) this.sorted[i]!.position = i + 1;
+    this.phase = 'finished';
+    this.over = true;
+    this.events.push({ type: 'raceOver' });
+  }
+
+  /** Multiplayer guest: live positions as the host ranks them (index per place). */
+  applyOrder(order: readonly number[]): void {
+    if (order.length !== this.racers.length) return;
+    order.forEach((idx, place) => {
+      const r = this.racers[idx];
+      if (r) r.position = place + 1;
+    });
+    this.sorted.sort((a, b) => a.position - b.position);
+  }
+
+  /** Multiplayer: car pairs touching last tick ("a:b"), so a contact raises its effects once, when it starts. */
+  private readonly contacts = new Set<string>();
+
+  /**
+   * Multiplayer contact: each car this client simulates reacts to touching another car, and only that car moves.
+   * Nobody's car is moved by someone else's simulation, so every screen agrees; a full two-sided hit cannot be
+   * resolved the same way on both ends at network latency.
+   * A new contact is the "hit": one bump event (sparks, sound, camera), a small heading kick and a speed change.
+   * While the cars keep touching they ease apart smoothly, without repeating the effects.
+   */
+  private softNudge(): void {
+    const rs = this.racers;
+    const L = this.track.length;
+    const touching = new Set<string>();
+    for (const a of rs) {
+      if (a.config.kind === 'remote' || a.finished) continue;
+      const ca = a.car;
+      if (ca.falling || ca.blink > 0) continue;
+      for (const b of rs) {
+        if (b === a) continue;
+        const cb = b.car;
+        if (cb.falling || cb.blink > 0 || Math.abs(ca.y - cb.y) > 1.4) continue;
+        if (b.finished && b.config.kind === 'bot') continue;
+        const ds = loopDelta(ca.s, cb.s, L);
+        const dd = cb.d - ca.d;
+        const px = CAR_LENGTH - Math.abs(ds);
+        const pd = CAR_HALF_WIDTH * 2 - Math.abs(dd);
+        if (px <= 0 || pd <= 0) continue;
+        const key = `${a.index}:${b.index}`;
+        touching.add(key);
+        const fresh = !this.contacts.has(key);
+        const side = pd / (CAR_HALF_WIDTH * 2) < px / CAR_LENGTH;
+        const dir = dd > 0 ? -1 : dd < 0 ? 1 : a.index < b.index ? -1 : 1;
+        let strength = 0;
+        if (side) {
+          // Ease sideways out of the overlap (about 3-6 m/s), no teleport.
+          ca.d += dir * Math.min(pd, 0.05 + pd * 0.1);
+          if (fresh) {
+            const closing = Math.abs(ca.vd - cb.vd);
+            ca.yawOffset += dir * Math.min(0.08, 0.025 + closing * 0.012);
+            ca.v *= 0.985;
+            strength = 2 + closing;
+          }
+        } else if (ds > 0) {
+          // We ran into the car ahead: we lose the speed difference and back off out of it.
+          ca.s = wrapS(ca.s - Math.min(px, 0.05 + px * 0.2), L);
+          if (fresh || ca.v > cb.v) {
+            const dv = Math.max(0, ca.v - cb.v);
+            ca.v -= dv * (fresh ? 0.6 : 0.2);
+            if (fresh) strength = dv;
+          }
+        } else if (fresh) {
+          // Hit from behind: a shove forward and a little twitch.
+          const dv = Math.max(0, cb.v - ca.v);
+          ca.v += dv * 0.35;
+          ca.yawOffset += (dd >= 0 ? -1 : 1) * Math.min(0.12, dv * 0.01);
+          strength = dv;
+        }
+        if (fresh && strength > 0.5) {
+          ca.events |= CarEvent.BUMP;
+          ca.eventStrength = Math.max(ca.eventStrength, strength);
+          a.pendingEvents |= CarEvent.BUMP;
+          a.pendingStrength = Math.max(a.pendingStrength, strength);
+        }
+      }
+    }
+    this.contacts.clear();
+    for (const k of touching) this.contacts.add(k);
   }
 
   /** Car-to-car contact: side swipes push apart, rear-end hits trade speed and kick the front car. */
@@ -390,7 +544,7 @@ export class LocalRaceSession implements RaceSession {
     }
   }
 
-  private rank(): void {
+  protected rank(): void {
     const arr = this.sorted;
     arr.sort((a, b) => {
       if (a.finished !== b.finished) return a.finished ? -1 : 1;
@@ -400,7 +554,7 @@ export class LocalRaceSession implements RaceSession {
     for (let i = 0; i < arr.length; i++) arr[i]!.position = i + 1;
   }
 
-  private finishRace(): void {
+  protected finishRace(): void {
     if (this.over) return;
     // Estimate finish times for anyone still racing.
     const total = this.config.laps * this.track.length;
