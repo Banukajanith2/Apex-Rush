@@ -1,12 +1,18 @@
 import * as THREE from 'three';
 import { createSample, hasSurface, sampleTrack, surfaceHeight, TrackFlag, type Track, type TrackSample } from '@apex/shared';
 import type { SkyStyle, ThemeStyle } from './themes';
-import { checkerTexture, chevronTexture, curbTexture, roadTexture, wallTexture } from './textures';
+import { checkerTexture, chevronTexture, concreteTexture, roadTextures, rumbleTexture } from './textures';
 
-const CURB_W = 1.4;
-const WALL_H = 0.9;
-const WALL_T = 0.7;
-const DECK = 1.6;
+const RUMBLE_W = 0.7;
+/** Barrier: top height, crest width. */
+const BAR_H = 0.9;
+const BAR_T = 0.5;
+/** Steel rail on top of the barrier. */
+const RAIL_Y0 = 1.12;
+const RAIL_Y1 = 1.38;
+/** Deck slab and box girder below the road. */
+const SLAB = 0.55;
+const GIRDER = 2.3;
 
 class GeoBuilder {
   pos: number[] = [];
@@ -39,11 +45,13 @@ interface Row {
   solidNext: boolean;
 }
 
+type Sec = [number, number, number, number];
+
 /** Cross-section strip from (d0,y0) to (d1,y1) per row, joined along the track. */
 function strip(
   gb: GeoBuilder,
   rows: Row[],
-  section: (r: Row) => [number, number, number, number] | null,
+  section: (r: Row) => Sec | null,
   vScale: number,
   uSpan: [number, number] = [0, 1],
   include: (a: Row, b: Row) => boolean = (a) => a.solidNext,
@@ -69,10 +77,26 @@ function strip(
   }
 }
 
+/** Mirrors a right-side section (d >= 0, listed outward) to the left side with reversed winding. */
+function both(gb: GeoBuilder, rows: Row[], right: (r: Row) => Sec, vScale: number, include?: (a: Row, b: Row) => boolean): void {
+  strip(gb, rows, right, vScale, [0, 1], include);
+  strip(
+    gb,
+    rows,
+    (r) => {
+      const [d0, y0, d1, y1] = right(r);
+      return [-d1, y1, -d0, y0];
+    },
+    vScale,
+    [1, 0],
+    include,
+  );
+}
+
 export interface TrackVisual {
   group: THREE.Group;
   boostMaterial: THREE.MeshBasicMaterial;
-  neonMaterials: THREE.MeshBasicMaterial[];
+  /** Rail post positions (s, side) for instanced dressing. */
   update(time: number): void;
   dispose(): void;
 }
@@ -97,74 +121,125 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
 
   const disposables: { dispose(): void }[] = [];
   const road = new GeoBuilder();
-  const curb = new GeoBuilder();
-  const wall = new GeoBuilder();
-  const neon = new GeoBuilder();
+  const rumble = new GeoBuilder();
+  const barrier = new GeoBuilder();
+  const rail = new GeoBuilder();
+  const led = new GeoBuilder();
   const deck = new GeoBuilder();
 
   const hw = (r: Row): number => r.f.width / 2;
-  strip(road, rows, (r) => [-hw(r) + CURB_W, 0, hw(r) - CURB_W, 0], 24);
-  strip(curb, rows, (r) => [-hw(r), 0.03, -hw(r) + CURB_W, 0.03], 8);
-  strip(curb, rows, (r) => [hw(r) - CURB_W, 0.03, hw(r), 0.03], 8);
+  strip(road, rows, (r) => [-hw(r) + RUMBLE_W, 0, hw(r) - RUMBLE_W, 0], 24);
+  both(rumble, rows, (r) => [hw(r) - RUMBLE_W, 0.025, hw(r), 0.025], 8);
 
   const walled = (a: Row, b: Row): boolean => a.solidNext && !a.open && !b.open;
-  for (const side of [-1, 1]) {
-    // Inner face, top, outer face.
-    strip(wall, rows, (r) => (side < 0 ? [-hw(r), WALL_H, -hw(r), 0] : [hw(r), 0, hw(r), WALL_H]), 6, [0, 1], walled);
-    strip(neon, rows, (r) => (side < 0 ? [-hw(r) - WALL_T, WALL_H, -hw(r), WALL_H] : [hw(r), WALL_H, hw(r) + WALL_T, WALL_H]), 6, [0, 1], walled);
-    strip(wall, rows, (r) => (side < 0 ? [-hw(r) - WALL_T, -DECK, -hw(r) - WALL_T, WALL_H] : [hw(r) + WALL_T, WALL_H, hw(r) + WALL_T, -DECK]), 6, [0, 1], walled);
-    // Open edges: a low lip and a plain side face instead of the wall.
-    const openOnly = (a: Row, b: Row): boolean => a.solidNext && (a.open || b.open);
-    strip(curb, rows, (r) => (side < 0 ? [-hw(r) - 0.2, 0.03, -hw(r), 0.03] : [hw(r), 0.03, hw(r) + 0.2, 0.03]), 8, [0, 1], openOnly);
-    strip(deck, rows, (r) => (side < 0 ? [-hw(r) - 0.2, -DECK, -hw(r) - 0.2, 0.03] : [hw(r) + 0.2, 0.03, hw(r) + 0.2, -DECK]), 6, [0, 1], openOnly);
-  }
-  strip(deck, rows, (r) => [hw(r) + WALL_T, -DECK, -hw(r) - WALL_T, -DECK], 6);
-  // Front and back caps at gaps.
+  const openOnly = (a: Row, b: Row): boolean => a.solidNext && (a.open || b.open);
+  // Jersey barrier: sloped foot, near-vertical face, crest, outer face down to the slab edge.
+  both(barrier, rows, (r) => [hw(r), 0, hw(r) + 0.14, 0.28], 8, walled);
+  both(barrier, rows, (r) => [hw(r) + 0.14, 0.28, hw(r) + 0.2, BAR_H], 8, walled);
+  both(barrier, rows, (r) => [hw(r) + 0.2, BAR_H, hw(r) + BAR_T, BAR_H], 8, walled);
+  both(barrier, rows, (r) => [hw(r) + BAR_T, BAR_H, hw(r) + BAR_T, -SLAB], 8, walled);
+  // Steel rail: inner face and top.
+  both(rail, rows, (r) => [hw(r) + 0.3, RAIL_Y0, hw(r) + 0.3, RAIL_Y1], 4, walled);
+  both(rail, rows, (r) => [hw(r) + 0.3, RAIL_Y1, hw(r) + 0.42, RAIL_Y1], 4, walled);
+  both(rail, rows, (r) => [hw(r) + 0.42, RAIL_Y1, hw(r) + 0.42, RAIL_Y0], 4, walled);
+  // LED line under the rail.
+  both(led, rows, (r) => [hw(r) + 0.31, RAIL_Y0 - 0.05, hw(r) + 0.31, RAIL_Y0 - 0.01], 4, walled);
+  // Open edges: low kerb and the slab edge.
+  both(barrier, rows, (r) => [hw(r), 0.025, hw(r) + 0.3, 0.12], 8, openOnly);
+  both(barrier, rows, (r) => [hw(r) + 0.3, 0.12, hw(r) + 0.3, -SLAB], 8, openOnly);
+  // Slab underside and box girder.
+  const outer = (r: Row): number => hw(r) + BAR_T;
+  const web = (r: Row): number => Math.max(2, hw(r) - 2.2);
+  both(deck, rows, (r) => [outer(r), -SLAB, web(r), -SLAB], 8);
+  both(deck, rows, (r) => [web(r), -SLAB, web(r) - 1.1, -SLAB - GIRDER], 8);
+  strip(deck, rows, (r) => [web(r) - 1.1, -SLAB - GIRDER, -web(r) + 1.1, -SLAB - GIRDER], 8);
+
+  // End caps where the surface stops (gaps).
   for (let i = 0; i < rows.length; i++) {
     const a = rows[i]!;
     const prev = rows[(i - 1 + rows.length) % rows.length]!;
     if (a.solidNext !== prev.solidNext) {
-      const r = a;
-      const f = r.f;
-      const w = hw(r) + WALL_T;
+      const f = a.f;
+      const w = outer(a);
+      const wb = web(a) - 1.1;
       const P = (d: number, y: number): number => deck.vert(f.px + f.rx * d + f.ux * y, f.py + f.ry * d + f.uy * y, f.pz + f.rz * d + f.uz * y, 0, 0);
-      const q = [P(-w, 0), P(w, 0), P(w, -DECK), P(-w, -DECK)] as const;
-      if (a.solidNext) deck.quad(q[3], q[2], q[1], q[0]);
-      else deck.quad(q[0], q[1], q[2], q[3]);
+      const q = [P(-w, 0), P(w, 0), P(w, -SLAB), P(-w, -SLAB)] as const;
+      const g2 = [P(-wb, -SLAB), P(wb, -SLAB), P(wb, -SLAB - GIRDER), P(-wb, -SLAB - GIRDER)] as const;
+      for (const quad of [q, g2]) {
+        if (a.solidNext) deck.quad(quad[3], quad[2], quad[1], quad[0]);
+        else deck.quad(quad[0], quad[1], quad[2], quad[3]);
+      }
     }
   }
 
-  const roadTex = roadTexture(theme.road, theme.roadLine);
-  const curbTex = curbTexture(theme.curbA, theme.curbB);
-  const wallTex = wallTexture(theme.wall, theme.curbB);
-  disposables.push(roadTex, curbTex, wallTex);
-  const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.75, metalness: 0.05 });
-  const curbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.6 });
-  const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.55, metalness: 0.1, side: THREE.DoubleSide });
-  const neonCol = new THREE.Color(theme.neon).multiplyScalar(1.6 * sky.neonBoost);
-  const neonMat = new THREE.MeshBasicMaterial({ color: neonCol, toneMapped: false });
-  const deckMat = new THREE.MeshStandardMaterial({ color: theme.deck, roughness: 0.8, side: THREE.DoubleSide });
-  disposables.push(roadMat, curbMat, wallMat, neonMat, deckMat);
+  const wet = theme.roadRough < 0.6;
+  const roadTex = roadTextures(theme.asphalt, theme.paint, theme.edgePaint, wet);
+  const rumbleTex = rumbleTexture(theme.rumbleA, theme.rumbleB);
+  const concTex = concreteTexture(theme.concrete, 3);
+  const deckTex = concreteTexture(new THREE.Color(theme.concrete).multiplyScalar(0.8).getHex(), 9);
+  disposables.push(roadTex.map, roadTex.rough, rumbleTex, concTex, deckTex);
+  const roadMat = new THREE.MeshStandardMaterial({
+    map: roadTex.map,
+    roughnessMap: roadTex.rough,
+    roughness: theme.roadRough,
+    metalness: 0,
+    bumpMap: roadTex.map,
+    bumpScale: 0.6,
+    envMapIntensity: wet ? 1.4 : 0.6,
+  });
+  const rumbleMat = new THREE.MeshStandardMaterial({ map: rumbleTex, roughness: 0.7 });
+  const barrierMat = new THREE.MeshStandardMaterial({ map: concTex, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.4 });
+  const railMat = new THREE.MeshStandardMaterial({ color: theme.steel, roughness: 0.38, metalness: 0.85, side: THREE.DoubleSide });
+  const ledOn = sky.lampsOn ? sky.ledBoost : 0.15;
+  const ledMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(theme.led).multiplyScalar(1 + 1.6 * ledOn), toneMapped: false });
+  const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.95, side: THREE.DoubleSide, envMapIntensity: 0.3 });
+  disposables.push(roadMat, rumbleMat, barrierMat, railMat, ledMat, deckMat);
 
-  const meshes: [GeoBuilder, THREE.Material, boolean][] = [
-    [road, roadMat, true],
-    [curb, curbMat, true],
-    [wall, wallMat, false],
-    [neon, neonMat, false],
-    [deck, deckMat, false],
+  const meshes: [GeoBuilder, THREE.Material, boolean, boolean][] = [
+    [road, roadMat, true, false],
+    [rumble, rumbleMat, true, false],
+    [barrier, barrierMat, true, true],
+    [rail, railMat, false, true],
+    [led, ledMat, false, false],
+    [deck, deckMat, false, false],
   ];
-  for (const [gb, mat, receive] of meshes) {
+  for (const [gb, mat, receive, cast] of meshes) {
     const geo = gb.build();
     disposables.push(geo);
     const m = new THREE.Mesh(geo, mat);
     m.receiveShadow = receive;
-    m.castShadow = false;
+    m.castShadow = cast;
     m.matrixAutoUpdate = false;
     m.updateMatrix();
     group.add(m);
   }
 
-  // Kickers.
+  // Rail posts (instanced) every 2.5 m where there is a barrier.
+  {
+    const spots: [number, number][] = [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i]!;
+      if (Math.round(r.s / 2) % 1 !== 0 || i % 2 !== 0) continue;
+      const nx = rows[(i + 1) % rows.length]!;
+      if (!walled(r, nx)) continue;
+      spots.push([i, -1], [i, 1]);
+    }
+    const geo = new THREE.BoxGeometry(0.09, RAIL_Y0 - BAR_H + 0.05, 0.09).translate(0, (RAIL_Y0 + BAR_H) / 2, 0);
+    const inst = new THREE.InstancedMesh(geo, railMat, spots.length);
+    const m = new THREE.Matrix4();
+    const basis = new THREE.Matrix4();
+    spots.forEach(([i, side], k) => {
+      const f = rows[i]!.f;
+      const d = side * (hw(rows[i]!) + 0.36);
+      basis.makeBasis(new THREE.Vector3(f.rx, f.ry, f.rz), new THREE.Vector3(f.ux, f.uy, f.uz), new THREE.Vector3(-f.tx, -f.ty, -f.tz));
+      m.copy(basis).setPosition(f.px + f.rx * d, f.py + f.ry * d, f.pz + f.rz * d);
+      inst.setMatrixAt(k, m);
+    });
+    disposables.push(geo);
+    group.add(inst);
+  }
+
+  // Kickers: steel ramps with LED chevrons.
   const chev = chevronTexture();
   disposables.push(chev);
   const kickTop = new GeoBuilder();
@@ -178,11 +253,9 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
     }
     const h = (r: Row): number => surfaceHeight(track, r.s) + 0.04;
     const inner = (r: Row): number => r.f.width / 2 - 0.05;
-    const top = (r: Row): [number, number, number, number] => [-inner(r), h(r), inner(r), h(r)];
-    stripOpen(kickTop, kr, top, j.length / 2);
+    stripOpen(kickTop, kr, (r) => [-inner(r), h(r), inner(r), h(r)], j.length / 2);
     stripOpen(kickSide, kr, (r) => [-inner(r), 0, -inner(r), h(r)], 4);
     stripOpen(kickSide, kr, (r) => [inner(r), h(r), inner(r), 0], 4);
-    // Lip face.
     const r = kr[kr.length - 1]!;
     const f = r.f;
     const w = inner(r);
@@ -191,9 +264,9 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
     kickSide.quad(P(-w, hh), P(w, hh), P(w, 0), P(-w, 0));
   }
   if (track.jumps.length) {
-    const neonAlt = new THREE.Color(theme.neonAlt).multiplyScalar(1.3 * sky.neonBoost);
-    const topMat = new THREE.MeshStandardMaterial({ color: theme.curbA, emissive: neonAlt, emissiveMap: chev, emissiveIntensity: 0.9, roughness: 0.5 });
-    const sideMat = new THREE.MeshStandardMaterial({ color: theme.deck, roughness: 0.7, side: THREE.DoubleSide });
+    const glow = new THREE.Color(theme.led).multiplyScalar(0.6 + ledOn * 0.8);
+    const topMat = new THREE.MeshStandardMaterial({ color: 0x6d7178, metalness: 0.7, roughness: 0.42, emissive: glow, emissiveMap: chev, emissiveIntensity: 1 });
+    const sideMat = new THREE.MeshStandardMaterial({ color: 0x3c3f44, metalness: 0.6, roughness: 0.5, side: THREE.DoubleSide });
     disposables.push(topMat, sideMat);
     const g1 = kickTop.build();
     const g2 = kickSide.build();
@@ -203,13 +276,13 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
     group.add(m1, new THREE.Mesh(g2, sideMat));
   }
 
-  // Boost pads.
+  // Boost strips.
   const boostTex = chevronTexture();
   boostTex.repeat.set(1, 2);
   disposables.push(boostTex);
   const boostMat = new THREE.MeshBasicMaterial({
     map: boostTex,
-    color: new THREE.Color(theme.neonAlt === 0xffffff ? 0x52f2ff : theme.neonAlt).multiplyScalar(2.2),
+    color: new THREE.Color(theme.led).multiplyScalar(2.4),
     transparent: true,
     toneMapped: false,
     depthWrite: false,
@@ -224,7 +297,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
       const s = p.s + i;
       pr.push({ s, f: sampleTrack(track, s, createSample()), open: false, solidNext: i < 6 });
     }
-    stripOpen(pads, pr, (_r) => [p.d - p.w / 2, 0.05, p.d + p.w / 2, 0.05], 6, true);
+    stripOpen(pads, pr, () => [p.d - p.w / 2, 0.04, p.d + p.w / 2, 0.04], 6, true);
   }
   if (track.boosts.length) {
     const g = pads.build();
@@ -239,17 +312,18 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   disposables.push(checker);
   const line = new GeoBuilder();
   const lr: Row[] = [0, 2.5].map((s, i) => ({ s, f: sampleTrack(track, s, createSample()), open: false, solidNext: i === 0 }));
-  stripOpen(line, lr, (r) => [-hw(r), 0.04, hw(r), 0.04], 2.5, true);
-  const lineMat = new THREE.MeshStandardMaterial({ map: checker, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 });
+  stripOpen(line, lr, (r) => [-hw(r) + RUMBLE_W, 0.012, hw(r) - RUMBLE_W, 0.012], 2.5, true);
+  const lineMat = new THREE.MeshStandardMaterial({ map: checker, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2 });
   disposables.push(lineMat);
   const lineGeo = line.build();
   disposables.push(lineGeo);
-  group.add(new THREE.Mesh(lineGeo, lineMat));
+  const lineMesh = new THREE.Mesh(lineGeo, lineMat);
+  lineMesh.receiveShadow = true;
+  group.add(lineMesh);
 
   return {
     group,
     boostMaterial: boostMat,
-    neonMaterials: [neonMat],
     update(time: number) {
       boostTex.offset.y = -time * 2.2;
     },
@@ -260,7 +334,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
 }
 
 /** Like strip() but for an open run of rows (no wrap), with optional uv along the run 0..1. */
-function stripOpen(gb: GeoBuilder, rows: Row[], section: (r: Row) => [number, number, number, number], vScale: number, normalizedV = false): void {
+function stripOpen(gb: GeoBuilder, rows: Row[], section: (r: Row) => Sec, vScale: number, normalizedV = false): void {
   let prev: [number, number] | null = null;
   const s0 = rows[0]!.s;
   const s1 = rows[rows.length - 1]!.s;

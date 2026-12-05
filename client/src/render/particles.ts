@@ -286,7 +286,7 @@ export class SpeedLines {
 
   /** Lines live in camera space: attach to the camera. */
   update(dt: number, speed: number, intensity: number): void {
-    this.mat.opacity = Math.min(0.55, intensity * 0.55);
+    this.mat.opacity = Math.min(0.16, intensity * 0.12);
     this.lines.visible = intensity > 0.02;
     if (!this.lines.visible) return;
     const p = this.attr.array as Float32Array;

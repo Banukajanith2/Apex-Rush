@@ -1,136 +1,166 @@
 import type { ThemeId, TimeOfDay } from '@apex/shared';
 
-/** Structural colours per track theme. */
+/** Structural style per track theme. */
 export interface ThemeStyle {
-  road: number;
-  roadLine: number;
-  curbA: number;
-  curbB: number;
-  deck: number;
-  wall: number;
-  /** Emissive neon edge colour (HDR multiplier applied separately). */
-  neon: number;
-  neonAlt: number;
-  ring: number;
+  /** Asphalt base tone (sRGB hex). */
+  asphalt: number;
+  /** Lane paint. */
+  paint: number;
+  /** Edge line paint. */
+  edgePaint: number;
+  /** Concrete barriers, deck and piers. */
+  concrete: number;
+  /** Steel (rails, gantries, light poles). */
+  steel: number;
+  /** Architectural accent light (LED strips under the rail, gantry boards). */
+  led: number;
+  /** Rumble strip colours. */
+  rumbleA: number;
+  rumbleB: number;
   hazard: 'cone' | 'block' | 'barrel';
-  scenery: 'clouds' | 'city' | 'mesas';
+  scenery: 'peaks' | 'city' | 'mesas';
+  /** Road roughness (lower = wetter, more reflective). */
+  roadRough: number;
 }
 
-/** Lighting and sky per time of day. */
+/** Sky, light and colour grade per time of day. */
 export interface SkyStyle {
+  /** Physical sky (Preetham) parameters; null = night dome. */
+  sky: { elevation: number; azimuth: number; turbidity: number; rayleigh: number; mie: number; g: number; clouds: number; exposure: number } | null;
+  /** Night dome colours. */
   top: number;
   horizon: number;
-  bottom: number;
   fog: number;
-  fogNear: number;
-  fogFar: number;
+  fogDensity: number;
   sun: number;
   sunIntensity: number;
-  sunDir: [number, number, number];
   hemiSky: number;
   hemiGround: number;
   hemiIntensity: number;
-  ground: number;
+  /** Cloud sea below the track: lit top colour and shadowed colour. */
+  cloudLit: number;
+  cloudShade: number;
   stars: boolean;
-  neonBoost: number;
-  exposure: number;
+  /** Street lamps and LEDs switched on. */
+  lampsOn: boolean;
+  ledBoost: number;
+  envIntensity: number;
+  grade: Grade;
+}
+
+export interface Grade {
+  saturation: number;
+  contrast: number;
+  shadowTint: [number, number, number];
+  highTint: [number, number, number];
+  grain: number;
 }
 
 export const THEMES: Record<ThemeId, ThemeStyle> = {
   skyline: {
-    road: 0x343a8c,
-    roadLine: 0x8fb4ff,
-    curbA: 0x5cc8ff,
-    curbB: 0xeaf6ff,
-    deck: 0x2a6fd6,
-    wall: 0x4fb6f5,
-    neon: 0x6ee7ff,
-    neonAlt: 0xffffff,
-    ring: 0xff8a4c,
+    asphalt: 0x3a3c40,
+    paint: 0xe8e6df,
+    edgePaint: 0xe8e6df,
+    concrete: 0xb9b6ae,
+    steel: 0x8d939b,
+    led: 0x9fdcff,
+    rumbleA: 0xb8302a,
+    rumbleB: 0xe6e3dc,
     hazard: 'cone',
-    scenery: 'clouds',
+    scenery: 'peaks',
+    roadRough: 0.86,
   },
   neon: {
-    road: 0x22104f,
-    roadLine: 0xff4fd8,
-    curbA: 0xff2bd6,
-    curbB: 0x2af0ff,
-    deck: 0x3a1a78,
-    wall: 0x5a22b8,
-    neon: 0xff2bd6,
-    neonAlt: 0x2af0ff,
-    ring: 0x2af0ff,
+    asphalt: 0x26272b,
+    paint: 0xdedcd4,
+    edgePaint: 0xf0c44a,
+    concrete: 0x75767a,
+    steel: 0x5e646c,
+    led: 0x39d2ff,
+    rumbleA: 0x1e2024,
+    rumbleB: 0xd9d6cc,
     hazard: 'block',
     scenery: 'city',
+    roadRough: 0.42,
   },
   sunset: {
-    road: 0x4a2d63,
-    roadLine: 0xffc26b,
-    curbA: 0xff7a2f,
-    curbB: 0xfff0d6,
-    deck: 0xb8462f,
-    wall: 0xe0603a,
-    neon: 0xffa53d,
-    neonAlt: 0xff5b6e,
-    ring: 0xffd166,
+    asphalt: 0x403a37,
+    paint: 0xece2cf,
+    edgePaint: 0xf2c35a,
+    concrete: 0xc4ad95,
+    steel: 0x8a8076,
+    led: 0xffb05a,
+    rumbleA: 0xb33a26,
+    rumbleB: 0xeee3d0,
     hazard: 'barrel',
     scenery: 'mesas',
+    roadRough: 0.9,
   },
 };
 
 export const SKIES: Record<TimeOfDay, SkyStyle> = {
   day: {
-    top: 0x2f8cf5,
-    horizon: 0xcfe6ff,
-    bottom: 0xe9d9c0,
-    fog: 0xcfe2fb,
-    fogNear: 260,
-    fogFar: 1500,
-    sun: 0xfff4e0,
+    sky: { elevation: 34, azimuth: 150, turbidity: 3.2, rayleigh: 1.25, mie: 0.004, g: 0.82, clouds: 0.32, exposure: 0.5 },
+    top: 0x3d6fb5,
+    horizon: 0xc9d8e6,
+    fog: 0xc3d3e2,
+    fogDensity: 0.00028,
+    sun: 0xfff1dc,
     sunIntensity: 2.6,
-    sunDir: [0.45, 0.8, 0.3],
-    hemiSky: 0xbfdcff,
-    hemiGround: 0xf0d8b8,
-    hemiIntensity: 1.25,
-    ground: 0xe7cf9f,
+    hemiSky: 0xb5cde6,
+    hemiGround: 0x8a7f72,
+    hemiIntensity: 0.6,
+    cloudLit: 0xe6eaef,
+    cloudShade: 0x8e9db0,
     stars: false,
-    neonBoost: 1,
-    exposure: 1.0,
+    lampsOn: false,
+    ledBoost: 0.6,
+    envIntensity: 0.45,
+    grade: { saturation: 0.86, contrast: 0.28, shadowTint: [-0.012, 0.004, 0.018], highTint: [0.03, 0.016, -0.012], grain: 0.028 },
   },
   dusk: {
-    top: 0x4b3b9a,
-    horizon: 0xffa877,
-    bottom: 0xd9886a,
-    fog: 0xf0a585,
-    fogNear: 220,
-    fogFar: 1300,
-    sun: 0xffb27a,
-    sunIntensity: 2.3,
-    sunDir: [-0.6, 0.32, 0.55],
-    hemiSky: 0xb7a0ff,
-    hemiGround: 0xffa070,
-    hemiIntensity: 1.1,
-    ground: 0xc98a5e,
+    sky: { elevation: 3.2, azimuth: 250, turbidity: 7.5, rayleigh: 2.6, mie: 0.007, g: 0.88, clouds: 0.25, exposure: 0.5 },
+    top: 0x3a3f6e,
+    horizon: 0xf0a070,
+    fog: 0xc99079,
+    fogDensity: 0.00045,
+    sun: 0xffa865,
+    sunIntensity: 2.6,
+    hemiSky: 0x8b8fbf,
+    hemiGround: 0x6b4a3c,
+    hemiIntensity: 0.7,
+    cloudLit: 0xffc49a,
+    cloudShade: 0x6a5a78,
     stars: false,
-    neonBoost: 1.4,
-    exposure: 1.0,
+    lampsOn: true,
+    ledBoost: 1.2,
+    envIntensity: 0.5,
+    grade: { saturation: 0.9, contrast: 0.32, shadowTint: [-0.02, 0.0, 0.03], highTint: [0.045, 0.02, -0.02], grain: 0.032 },
   },
   night: {
-    top: 0x070624,
-    horizon: 0x47237d,
-    bottom: 0x1a0d36,
-    fog: 0x2a1650,
-    fogNear: 200,
-    fogFar: 1200,
-    sun: 0x9aa6ff,
-    sunIntensity: 1.1,
-    sunDir: [0.3, 0.75, -0.4],
-    hemiSky: 0x6e5ad8,
-    hemiGround: 0x2a1650,
-    hemiIntensity: 0.9,
-    ground: 0x150a2e,
+    sky: null,
+    top: 0x03050c,
+    horizon: 0x1d2438,
+    fog: 0x161b2a,
+    fogDensity: 0.0006,
+    sun: 0x9fb4ff,
+    sunIntensity: 0.8,
+    hemiSky: 0x3a4766,
+    hemiGround: 0x1a1512,
+    hemiIntensity: 1.2,
+    cloudLit: 0x3a4258,
+    cloudShade: 0x11141d,
     stars: true,
-    neonBoost: 2.2,
-    exposure: 1.05,
+    lampsOn: true,
+    ledBoost: 2.0,
+    envIntensity: 0.5,
+    grade: { saturation: 0.9, contrast: 0.3, shadowTint: [-0.01, 0.006, 0.026], highTint: [0.04, 0.022, -0.01], grain: 0.038 },
   },
 };
+
+/** Unit vector towards the sun (or moon) for a time of day. */
+export function sunDirection(sky: SkyStyle): [number, number, number] {
+  const el = ((sky.sky?.elevation ?? 40) * Math.PI) / 180;
+  const az = ((sky.sky?.azimuth ?? 210) * Math.PI) / 180;
+  return [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)];
+}

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { BloomEffect, EffectComposer, EffectPass, RenderPass, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
+import { BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
+import type { Grade } from './themes';
 
 export type Quality = 'low' | 'medium' | 'high';
 
@@ -18,15 +19,93 @@ export const QUALITY: Record<Quality, QualityProfile> = {
   high: { shadowSize: 2048, bloom: true, particles: 1, pixelRatio: 2, msaa: 4, scenery: 1 },
 };
 
+const gradeFrag = /* glsl */ `
+uniform float saturation;
+uniform float contrast;
+uniform vec3 shadowTint;
+uniform vec3 highTint;
+uniform float grain;
+uniform float seed;
+uniform float blur;
+
+float hash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  vec3 c = inputColor.rgb;
+  // Radial speed blur: stronger towards the edges, none in the centre.
+  if (blur > 0.001) {
+    vec2 dir = uv - vec2(0.5, 0.52);
+    float edge = smoothstep(0.12, 0.62, length(dir * vec2(1.2, 1.0)));
+    vec2 stepv = dir * blur * edge * 0.0045;
+    vec3 acc = c;
+    for (int i = 1; i < 8; i++) acc += texture2D(inputBuffer, uv - stepv * float(i)).rgb;
+    c = acc / 8.0;
+  }
+  vec3 p = pow(max(c, 0.0), vec3(1.0 / 2.2));
+  float l = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  p += shadowTint * (1.0 - smoothstep(0.0, 0.55, l)) + highTint * smoothstep(0.45, 1.0, l);
+  p = clamp(p, 0.0, 1.0);
+  p = mix(p, p * p * (3.0 - 2.0 * p), contrast);
+  float l2 = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  p = mix(vec3(l2), p, saturation);
+  p += (hash(uv * 1733.0 + seed) - 0.5) * grain;
+  outputColor = vec4(pow(max(p, 0.0), vec3(2.2)), inputColor.a);
+}
+`;
+
+/** Colour grade (split toning, S-curve, saturation), film grain and radial speed blur. */
+export class GradeEffect extends Effect {
+  constructor() {
+    super('GradeEffect', gradeFrag, {
+      blendFunction: BlendFunction.NORMAL,
+      attributes: EffectAttribute.CONVOLUTION,
+      uniforms: new Map<string, THREE.Uniform>([
+        ['saturation', new THREE.Uniform(0.9)],
+        ['contrast', new THREE.Uniform(0.25)],
+        ['shadowTint', new THREE.Uniform(new THREE.Vector3())],
+        ['highTint', new THREE.Uniform(new THREE.Vector3())],
+        ['grain', new THREE.Uniform(0.03)],
+        ['seed', new THREE.Uniform(0)],
+        ['blur', new THREE.Uniform(0)],
+      ]),
+    });
+  }
+
+  set(g: Grade): void {
+    const u = this.uniforms;
+    u.get('saturation')!.value = g.saturation;
+    u.get('contrast')!.value = g.contrast;
+    (u.get('shadowTint')!.value as THREE.Vector3).set(...g.shadowTint);
+    (u.get('highTint')!.value as THREE.Vector3).set(...g.highTint);
+    u.get('grain')!.value = g.grain;
+  }
+
+  override update(_r: THREE.WebGLRenderer, _i: THREE.WebGLRenderTarget, dt?: number): void {
+    const s = this.uniforms.get('seed')!;
+    s.value = ((s.value as number) + (dt ?? 0.016) * 7.3) % 100;
+  }
+}
+
+const NEUTRAL: Grade = { saturation: 0.92, contrast: 0.2, shadowTint: [-0.01, 0, 0.015], highTint: [0.02, 0.01, -0.01], grain: 0.025 };
+
 /** Owns the WebGL renderer and the post-processing chain. */
 export class GameRenderer {
   readonly renderer: THREE.WebGLRenderer;
   private composer: EffectComposer | null = null;
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
+  private grade: GradeEffect | null = null;
+  private gradeStyle: Grade = NEUTRAL;
   quality: Quality = 'high';
   profile: QualityProfile = QUALITY.high;
   exposure = 1;
+  /** 0..1 radial blur amount (speed). */
+  speedBlur = 0;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -42,15 +121,18 @@ export class GameRenderer {
     this.rebuild();
   }
 
-  setView(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+  setView(scene: THREE.Scene, camera: THREE.PerspectiveCamera, grade?: Grade): void {
     this.scene = scene;
     this.camera = camera;
+    this.gradeStyle = grade ?? NEUTRAL;
+    this.speedBlur = 0;
     this.rebuild();
   }
 
   private rebuild(): void {
     this.composer?.dispose();
     this.composer = null;
+    this.grade = null;
     this.resize();
     if (!this.scene || !this.camera) return;
     const r = this.renderer;
@@ -62,10 +144,13 @@ export class GameRenderer {
     r.toneMapping = THREE.NoToneMapping;
     const composer = new EffectComposer(r, { frameBufferType: THREE.HalfFloatType, multisampling: this.profile.msaa });
     composer.addPass(new RenderPass(this.scene, this.camera));
-    const bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.0, luminanceSmoothing: 0.25, intensity: 1.15, radius: 0.7 });
+    const bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.95, luminanceSmoothing: 0.3, intensity: 0.9, radius: 0.75 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-    const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.42 });
+    const vignette = new VignetteEffect({ offset: 0.3, darkness: 0.5 });
     composer.addPass(new EffectPass(this.camera, bloom, tone, vignette));
+    this.grade = new GradeEffect();
+    this.grade.set(this.gradeStyle);
+    composer.addPass(new EffectPass(this.camera, this.grade));
     this.composer = composer;
     this.resize();
   }
@@ -84,6 +169,7 @@ export class GameRenderer {
 
   render(dt: number): void {
     if (!this.scene || !this.camera) return;
+    if (this.grade) this.grade.uniforms.get('blur')!.value = this.speedBlur;
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
   }

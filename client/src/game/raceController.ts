@@ -52,7 +52,7 @@ export class RaceController {
       this.views.push(new CarView(model, this.session.track));
     }
     this.focus = Math.max(0, this.session.localIndex);
-    renderer.setView(this.world.scene, this.camera);
+    renderer.setView(this.world.scene, this.camera, this.world.sky.grade);
   }
 
   get local(): Racer | null {
@@ -86,6 +86,8 @@ export class RaceController {
     this.chase.update(fv, this.paused ? 0 : dt, fv.state.v, fr.car.nitroActive);
     this.world.lighting.follow(fv.position);
     this.world.update(this.time, this.camera.position, this.local ? this.local.coinTaken : null);
+    const blurTarget = this.chase.orbit ? 0 : THREE.MathUtils.smoothstep(fv.state.v, 30, 64) * 0.8 + (fr.car.nitroActive ? 0.35 : 0);
+    this.renderer.speedBlur += (blurTarget - this.renderer.speedBlur) * Math.min(1, dt * 4);
     this.hooks.onFrame?.(this, dt);
     this.renderer.render(dt);
   }
