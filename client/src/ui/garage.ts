@@ -58,6 +58,13 @@ const PART_TINT: Record<PartKey, [string, string]> = {
   tyres: ['#3f7a32', '#142910'],
 };
 
+/** Tab icons (stroke drawings, currentColor): a speedometer, a rim, a spray can. */
+const TAB_ICONS = {
+  perf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4.2 18.5a9 9 0 1 1 15.6 0"/><path d="M12 14l4.5-5"/><circle cx="12" cy="14.2" r="1.6" fill="currentColor"/><path d="M6.3 12.6h1.4M8 7.9l1 1M16.6 12.6h1.4M12 5.6v1.4"/></svg>',
+  wheels: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><circle cx="12" cy="12" r="5.6" stroke-width="1.4"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path stroke-width="1.6" d="M12 10.3V6.5M13.6 11.5l3.6-1.2M13 13.4l2.2 3.1M11 13.4l-2.2 3.1M10.4 11.5l-3.6-1.2"/></svg>',
+  style: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="9" width="9" height="12.5" rx="2"/><path d="M7.5 9V6.5h4V9M9.5 6.5V4.5h-2"/><path stroke-linecap="round" d="M16.5 5.5h.01M19 4h.01M19 7h.01M21.5 5.5h.01M16.5 8.5h.01" stroke-width="2.4"/><path d="M5 13.5h9" stroke-width="1.4"/></svg>',
+} as const;
+
 const WRENCH = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true"><path d="M21.7 6.3l-3.4 3.4-3-1-1-3 3.4-3.4A6 6 0 0010.4 9.6L2.6 17.4a2 2 0 000 2.8l1.2 1.2a2 2 0 002.8 0l7.8-7.8a6 6 0 007.3-7.3z"/></svg>';
 
 /** Five stars, the first `n` lit (fractions light part of a star). */
@@ -320,9 +327,10 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
       const v = VINYLS[i]!;
       const have = ownsVinyl(s, viewing, i);
       const rank = vinylRank(i);
-      const price = i === 0 ? 'Free' : rank ? (have ? `${tierName(i)} rank` : `Reach ${tierName(i)}`) : have ? 'Unlocked' : h('span', null, svgEl(ICONS.coin, 'coin'), ` ${v.price.toLocaleString()}`);
-      const c = h('button', { class: `gcard design-card${i === applied ? ' on' : ''}${i === shown ? ' sel' : ''}${have ? '' : ' locked'}${rank ? ` rank rank-${rank}` : ''}`, 'data-nav': true, 'data-vinyl': i, style: '--c1:#3b3248;--c2:#141019', title: rank ? `${v.name}: ${tierName(i)} rank skin` : v.name },
+      const price = i === 0 ? 'Free' : rank ? (have ? 'Unlocked' : 'Locked') : have ? 'Unlocked' : h('span', null, svgEl(ICONS.coin, 'coin'), ` ${v.price.toLocaleString()}`);
+      const c = h('button', { class: `gcard design-card${i === applied ? ' on' : ''}${i === shown ? ' sel' : ''}${have ? '' : ' locked'}${rank ? ` rank rank-${rank}` : ''}`, 'data-nav': true, 'data-vinyl': i, style: rank ? undefined : '--c1:#3b3248;--c2:#141019', title: rank ? `${v.name}: ${tierName(i)} rank skin` : v.name },
         lateImg(carIcon(viewing, paintHex, i, wheelsOf(viewing)), 'gc-car'),
+        rank ? h('span', { class: 'gc-rank' }, `${tierName(i)} rank`) : '',
         h('span', { class: 'gc-name' }, v.name),
         h('span', { class: 'gc-foot' }, h('span', { class: 'gc-price' }, price)),
       );
@@ -356,8 +364,8 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
       }, { cls: 'small ghost' });
       vinylConfirm = vinylRank(pick)
         ? h('div', { class: 'paint-confirm' }, h('span', { class: 'dim' }, isOwned
-          ? `Rank skin: reach ${tierName(pick)} in multiplayer to wear it. It locks again if your rank drops.`
-          : `Rank skin: buy the car, then reach ${tierName(pick)} in multiplayer.`), cancel)
+          ? `Reach ${tierName(pick)} rank online`
+          : `Buy the car, reach ${tierName(pick)} rank`), cancel)
         : isOwned
           ? h('div', { class: 'paint-confirm' },
             btn(ctx, h('span', null, 'Unlock design ', svgEl(ICONS.coin, 'coin'), ` ${price.toLocaleString()}`), () => {
@@ -485,7 +493,7 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
     const def = getCarDef(viewing);
     const upg = upgOf(viewing);
     const tabs = h('div', { class: 'gtabs', role: 'tablist' }, ([['perf', 'Performance'], ['wheels', 'Wheels'], ['style', 'Skins']] as const).map(([k, label]) => {
-      const b = h('button', { class: `gtab${tab === k ? ' on' : ''}`, 'data-nav': true, 'data-tab': k, role: 'tab', 'aria-selected': tab === k ? 'true' : 'false' }, label);
+      const b = h('button', { class: `gtab${tab === k ? ' on' : ''}`, 'data-nav': true, 'data-tab': k, role: 'tab', 'aria-selected': tab === k ? 'true' : 'false', 'aria-label': label, title: label, html: TAB_ICONS[k] });
       b.addEventListener('click', () => setTab(k));
       return b;
     }));
