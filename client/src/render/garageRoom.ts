@@ -12,6 +12,7 @@ import { carFontsReady } from './carTextures';
 const BACK_Z = -8;
 const SIDE_X = 13;
 const CEIL = 7.6;
+const FRONT_Z = 14;
 
 /** The roll-up door in the back wall: centre x, width, height, how far it is open (gap) and the wall's z. */
 export const DOOR = { x: -0.4, w: 5.4, h: 3.7, gap: 2.3, z: BACK_Z };
@@ -137,6 +138,28 @@ function blockWallTexture(): THREE.CanvasTexture {
   }
   grain(g, 512, 512, 0.12, 23, [64, 16, 4]);
   return finish(c);
+}
+
+/** Corrugated roof sheet: long ribs with soft shading and a few darker seams (repeats along x). */
+function roofTexture(): THREE.CanvasTexture {
+  const W = 256, H = 64;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d')!;
+  for (let x = 0; x < W; x++) {
+    const v = 0.5 + 0.5 * Math.sin((x / W) * Math.PI * 2 * 8);
+    const l = Math.round(70 + v * 60);
+    g.fillStyle = `rgb(${l},${l + 2},${l + 6})`;
+    g.fillRect(x, 0, 1, H);
+  }
+  g.fillStyle = 'rgba(0,0,0,0.35)';
+  g.fillRect(0, 0, W, 2);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(6, 8);
+  t.anisotropy = 4;
+  return t;
 }
 
 /** Roll-up shutter: horizontal ribbed slats (tile height = 8 slats). */
@@ -496,13 +519,21 @@ export function buildGarageRoom(): GarageRoom {
   const sideMat = std({ map: sideTex, roughness: 0.85 });
   add(new THREE.PlaneGeometry(22, CEIL), sideMat, -SIDE_X, CEIL / 2, 3, Math.PI / 2);
   add(new THREE.PlaneGeometry(22, CEIL), sideMat, SIDE_X, CEIL / 2, 3, -Math.PI / 2);
-  const ceilMat = std({ color: 0x111317, roughness: 0.9 });
+  // Front wall (behind the usual camera): the showroom's low orbit looks this way, and without it the view
+  // went out into the black void above the floor's end.
+  const frontTex = blockTex.clone();
+  frontTex.repeat.set((SIDE_X * 2) / 1.6, CEIL / 1.6);
+  add(new THREE.PlaneGeometry(SIDE_X * 2, CEIL), std({ map: frontTex, roughness: 0.85 }), 0, CEIL / 2, FRONT_Z, Math.PI);
+  // Ribbed steel roof panels, a little lighter than before so the low showroom camera sees a roof, not a black band.
+  const ceilMat = std({ map: roofTexture(), color: 0x6a707a, roughness: 0.6, metalness: 0.3 });
   add(new THREE.PlaneGeometry(SIDE_X * 2, 22).rotateX(Math.PI / 2), ceilMat, 0, CEIL, 3);
   // Dark wainscot with an amber stripe along the walls.
   const wainMat = std({ color: 0x1b1d21, roughness: 0.7 });
   const stripeMat = std({ color: 0xffb21a, roughness: 0.5, emissive: 0x2a1800 });
   box(SIDE_X * 2, 1.1, 0.05, wainMat, 0, 0.55, BACK_Z + 0.03);
   box(SIDE_X * 2, 0.07, 0.06, stripeMat, 0, 1.13, BACK_Z + 0.03);
+  box(SIDE_X * 2, 1.1, 0.05, wainMat, 0, 0.55, FRONT_Z - 0.03);
+  box(SIDE_X * 2, 0.07, 0.06, stripeMat, 0, 1.13, FRONT_Z - 0.03);
   for (const sx of [-1, 1]) {
     box(0.05, 1.1, 22, wainMat, sx * (SIDE_X - 0.03), 0.55, 3);
     box(0.06, 0.07, 22, stripeMat, sx * (SIDE_X - 0.03), 1.13, 3);
