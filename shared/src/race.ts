@@ -418,7 +418,9 @@ export class LocalRaceSession implements RaceSession {
     if (r.finished) {
       r.finishedFor += dt;
       // A bot that has finished lifts off and coasts to a stop instead of lapping the field (the client fades it out).
-      if (r.config.kind === 'bot') {
+      // The player's car does the same under its finish autopilot: at full throttle the engine sat in one gear
+      // through the whole finish cinematic.
+      if (r.config.kind === 'bot' || r.config.kind === 'human') {
         r.input.throttle *= Math.max(0, 1 - r.finishedFor / 1.5);
         r.input.nitro = false;
         r.input.drift = false;
