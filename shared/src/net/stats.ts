@@ -1,7 +1,7 @@
 /**
  * Multiplayer record: how many online races a player won, came 2nd and 3rd, and a simple points ladder.
- * A win is +1 point; anything else (2nd, 3rd, leaving a race) is -1, never below 0. Tiers come from the
- * current points, so a losing run drops you back down.
+ * A win is +1 point, 2nd place keeps the points, 3rd (or leaving a race) is -1, never below 0. Tiers come from
+ * the current points, so a losing run drops you back down.
  *
  * The same rules are enforced by the Firebase database rules (`firebase/database.rules.json`), which only
  * accept one valid step per race and at most one race per STATS_MIN_GAP_MS.
@@ -84,7 +84,7 @@ export function applyOutcome(s: MpStats, place: MpOutcome): MpStats {
     first: s.first + (place === 1 ? 1 : 0),
     second: s.second + (place === 2 ? 1 : 0),
     third: s.third + (place === 3 ? 1 : 0),
-    points: place === 1 ? s.points + 1 : Math.max(0, s.points - 1),
+    points: place === 1 ? s.points + 1 : place === 2 ? s.points : Math.max(0, s.points - 1),
     streak: place === 1 ? s.streak + 1 : 0,
     best: place === 1 ? Math.max(s.best, s.streak + 1) : s.best,
   };

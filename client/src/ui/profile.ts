@@ -157,7 +157,7 @@ function overview(name: string, s: MpStats, sync: StatsSync, log: MpLog): HTMLEl
     ),
     pointsChart(s, log),
     h('div', { class: 'pc-foot' },
-      h('span', null, 'Win +1 · 2nd or 3rd −1 · points never drop below 0'),
+      h('span', null, 'Win +1 · 2nd ±0 · 3rd −1 · points never drop below 0'),
       h('span', { class: `pc-sync ${sync}` }, SYNC_TEXT[sync]),
     ),
   );
