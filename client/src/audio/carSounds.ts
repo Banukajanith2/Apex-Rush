@@ -51,6 +51,23 @@ export const GEAR_SPLITS: Record<4 | 5 | 6, number[]> = {
   6: [0.3, 0.47, 0.62, 0.76, 0.89],
 };
 
+/** How many gears a car's engine sound has (and the speedometer shows). */
+export function gearCount(carId: CarId): 4 | 5 | 6 {
+  return SOUND_PROFILES[CAR_SOUND_PROFILE[carId] ?? 'car-1']?.gears ?? 6;
+}
+
+/**
+ * The gear for a speed `r` (share of the car's top speed), shared by the engine sound and the speedometer. `current`
+ * (0 = none) adds hysteresis: a shift down waits until a little below the shift-up point, so the gear doesn't flicker.
+ */
+export function gearAt(r: number, gears: number, current: number): number {
+  const sp = GEAR_SPLITS[gears as 4 | 5 | 6] ?? GEAR_SPLITS[6];
+  let g = 1;
+  while (g < gears && r > sp[g - 1]!) g++;
+  if (current > g && r > sp[g - 1]! - 0.025) return current;
+  return g;
+}
+
 export type CarClip = 'start' | 'release' | 'idle' | `gear-${number}` | `rev-${number}`;
 
 export interface CarSoundBank {
@@ -333,12 +350,7 @@ export class PlayerEngine {
   }
 
   private gearFor(r: number): number {
-    const sp = this.splits;
-    let g = 1;
-    while (g < this.top && r > sp[g - 1]!) g++;
-    // Hysteresis: shift down only a little below the shift-up point, so the gear doesn't flicker on a boundary.
-    if (this.state === 'drive' && this.gear > g && r > sp[g - 1]! - 0.025) return this.gear;
-    return g;
+    return gearAt(r, this.top, this.state === 'drive' ? this.gear : 0);
   }
 
   private gearFrac(g: number, r: number): number {

@@ -75,13 +75,18 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 
 /* Lap and time (top centre, trapezoid). */
 .hud-in-topc { position: absolute; top: 0; left: 50%; transform: translateX(-50%); }
-.hud-topc { position: relative; width: 420px; padding: 8px 30px 10px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+.hud-topc { position: relative; width: 500px; padding: 8px 30px 10px; display: flex; flex-direction: column; align-items: center; gap: 4px;
   background: linear-gradient(180deg, rgba(14, 22, 28, 0.86), rgba(24, 36, 44, 0.8)); clip-path: polygon(0 0, 100% 0, calc(100% - 26px) 100%, 26px 100%); }
 .hud-topc::after { content: ''; position: absolute; left: 26px; right: 26px; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent); }
 .hud-topc-row { display: flex; align-items: baseline; gap: 18px; }
 .hud-lap { font: 700 15px var(--font-display); letter-spacing: 0.18em; color: var(--ink-dim); }
 .hud-lap b { font: 800 italic 30px var(--font-display); color: var(--ink); letter-spacing: 0; margin-left: 6px; }
 .hud-time { font: 800 italic 30px var(--font-display); color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.hud-bestlap { display: flex; align-items: baseline; gap: 7px; padding-left: 16px; border-left: 1px solid rgba(175, 225, 240, 0.22);
+  font: 700 italic 19px var(--font-display); font-variant-numeric: tabular-nums; color: var(--ink); }
+.hud-bestlap .label { font-style: normal; font-size: 11px; }
+.hud-bestlap .new { animation: bestNew 1.6s ease-out; }
+@keyframes bestNew { 0%, 40% { color: var(--good); text-shadow: 0 0 12px currentColor; } }
 .hud-best { font: 600 13px var(--font-display); letter-spacing: 0.12em; color: var(--ink-dim); }
 .hud-best .ahead { color: var(--good); } .hud-best .behind { color: var(--bad); }
 .hud-progress { width: 100%; padding: 4px 4px 0; }
@@ -140,7 +145,6 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .hud.unroll .nitro-cells path { animation: cellIgnite 0.5s calc(0.45s + var(--i) * 0.035s) ease-out backwards; }
 .hud.unroll .hud-speed-n { animation: digitsBoot 0.45s 0.5s steps(1, end) backwards; }
 .hud.unroll .hud-unit { animation: fadeUp 0.4s 0.75s ease-out backwards; }
-.hud.unroll .gauge-sub { animation: fadeUp 0.45s 1s cubic-bezier(0.16, 0.9, 0.24, 1) backwards; }
 .hud.unroll .hud-map-wrap { animation: mapIn 0.75s 0.05s cubic-bezier(0.2, 0.9, 0.3, 1.1) backwards; }
 .hud.unroll .map-world, .hud.unroll .map-north, .hud.unroll .map-me { animation: mapFade 0.9s backwards; }
 .hud.unroll .map-pill { animation: fadeUp 0.45s 0.7s cubic-bezier(0.16, 0.9, 0.24, 1) backwards; }
@@ -206,10 +210,17 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .hud-speed-n { font: 800 italic calc(var(--dial) * 0.27) / 0.9 var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: 0.01em;
   margin-top: -6%; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
 .hud-unit { font: 700 italic calc(var(--dial) * 0.06) var(--font-display); color: var(--ink-dim); letter-spacing: 0.12em; margin-top: 3px; }
-.gauge-sub { display: flex; align-items: baseline; gap: 7px; margin-top: -14px; padding: 3px 14px; border-radius: 13px; position: relative;
-  background: rgba(10, 16, 20, 0.88); box-shadow: inset 0 0 0 1px rgba(175, 225, 240, 0.25); font: 700 italic 15px var(--font-display);
-  font-variant-numeric: tabular-nums; white-space: nowrap; }
-.gauge-sub .label { font-style: normal; font-size: 10px; }
+.hud-gear { min-width: calc(var(--dial) * 0.1); margin-top: calc(var(--dial) * 0.025); padding: 1px 6px; border-radius: 5px; text-align: center;
+  font: 800 italic calc(var(--dial) * 0.085) / 1.1 var(--font-display); color: #e8fbff; background: rgba(143, 230, 255, 0.1);
+  box-shadow: inset 0 0 0 1.5px rgba(143, 230, 255, 0.55); }
+.hud-gear.rev { color: #ff8a7a; box-shadow: inset 0 0 0 1.5px rgba(255, 90, 70, 0.7); background: rgba(255, 90, 70, 0.12); }
+.hud.unroll .hud-gear.shift { animation: gearShift 0.32s cubic-bezier(0.3, 0.7, 0.4, 1); }
+.hud.unroll .hud-gear.shift.up { animation-name: gearUp; }
+@keyframes gearShift { from { transform: scale(1.25); } }
+@keyframes gearUp {
+  from { transform: scale(1.35); color: #fff; background: rgba(255, 178, 26, 0.45); box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 12px rgba(255, 178, 26, 0.8); }
+}
+.hud.unroll .hud-gear { animation: fadeUp 0.4s 0.85s ease-out backwards; }
 /* Slipstream chip, above the speedometer: fades in while drafting, turns amber for the slingshot. */
 .hud-draft { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 3px 12px 3px 14px; font: 700 13px var(--font-display);
   letter-spacing: 0.18em; text-transform: uppercase; color: var(--ice); background: rgba(14, 22, 28, 0.78);

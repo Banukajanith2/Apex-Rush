@@ -1,6 +1,7 @@
 import { createSample, sampleTrack, SLINGSHOT_TIME, SPEEDO_SCALE, type Racer, type RaceSession, type Track } from '@apex/shared';
 import { fmtTime, h, hexColor, ordinal, svgEl } from './dom';
 import { ICONS } from './icons';
+import { gearAt, gearCount } from '../audio/carSounds';
 
 export interface HudOptions {
   title: string;
@@ -34,6 +35,10 @@ export class Hud {
   private shownSpeed = 0;
   /** Seconds since GO: the dial's needle sweeps to the end stop and back once (ignition). */
   private sinceGo = -1;
+  /** Gear badge in the dial: N standing still, R reversing, else the gear the engine sound plays (same splits). */
+  private readonly gearEl: HTMLElement;
+  private gear = 0;
+  private lastBest = NaN;
   /** Slipstream chip above the speedometer: fills with the draft, reads SLINGSHOT while that lasts. */
   private readonly draftChip: HTMLElement;
   private readonly draftFill: HTMLElement;
@@ -178,25 +183,25 @@ export class Hud {
       const c = el('path', { d: arc(a0, a0 - 74 / 18 + 1, 96), style: `--i:${i}` }, cells);
       this.nitroCells.push(c);
     }
-    const bolt = el('g', { class: 'dial-nitro', transform: 'translate(0 58)' }, dial);
+    const bolt = el('g', { class: 'dial-nitro', transform: 'translate(0 80)' }, dial);
     el('path', { d: 'M-4.5 -12 h9 l1.5 3 v15 a3 3 0 0 1 -3 3 h-6 a3 3 0 0 1 -3 -3 v-15 Z M-2.5 -16 h5 v4 h-5 Z' }, bolt);
     el('path', { d: 'M1 -6 L-3 1 H0 L-1 6 L3 -1 H0 Z', class: 'dial-nitro-bolt' }, bolt);
     el('circle', { r: 104, class: 'dial-flash' }, dial);
 
+    this.gearEl = h('span', { class: 'hud-gear' }, 'N');
     this.draftFill = h('i');
     this.draftLabel = h('span', null, 'Slipstream');
     this.draftChip = h('div', { class: 'hud-draft' }, this.draftLabel, h('b', null, this.draftFill));
     this.gauge = h('div', { class: 'hud-gauge' },
       this.draftChip,
-      h('div', { class: 'gauge-main' }, dial, h('div', { class: 'hud-speed' }, this.speed, h('span', { class: 'hud-unit' }, 'KM/H'))),
-      h('div', { class: 'gauge-sub' }, h('span', { class: 'label' }, 'Best'), this.bestEl),
+      h('div', { class: 'gauge-main' }, dial, h('div', { class: 'hud-speed' }, this.speed, h('span', { class: 'hud-unit' }, 'KM/H'), this.gearEl)),
     );
     this.root = h(
       'div',
       { class: 'hud rolled' },
       // Panels with cut corners keep their own clip-path: a wrapper carries the position and the intro animation.
       opts.showPosition ? h('div', { class: 'hud-in-pos' }, h('div', { class: 'hud-pos panel' }, h('span', { class: 'label' }, 'POS'), this.pos, this.posOf)) : null,
-      h('div', { class: 'hud-in-topc' }, h('div', { class: 'hud-topc' }, h('div', { class: 'hud-topc-row' }, this.lap, this.time), this.best, bar)),
+      h('div', { class: 'hud-in-topc' }, h('div', { class: 'hud-topc' }, h('div', { class: 'hud-topc-row' }, this.lap, this.time, h('div', { class: 'hud-bestlap' }, h('span', { class: 'label' }, 'Best'), this.bestEl)), this.best, bar)),
       h('div', { class: 'hud-tr' },
         h('div', { class: 'hud-event panel' }, h('div', { class: 'hud-level' }, opts.title), h('div', { class: 'hud-sub' }, opts.subtitle)),
         opts.showCoins ? h('div', { class: 'hud-coins panel' }, svgEl(ICONS.coin, 'coin'), this.coins) : null,
@@ -286,7 +291,8 @@ export class Hud {
 
   /** The speed dial: the arc and its tip ease towards the speed; at GO the needle sweeps to the end stop and back. */
   private updateDial(dt: number, viewR: Racer): void {
-    const kmh = Math.max(0, viewR.car.v) * SPEEDO_SCALE;
+    // Reversing reads as a positive speed too (the gear badge shows R).
+    const kmh = Math.abs(viewR.car.v) * SPEEDO_SCALE;
     this.shownSpeed += (kmh - this.shownSpeed) * (1 - Math.exp(-dt * 14));
     let f = Math.min(1, this.shownSpeed / DIAL_MAX);
     if (this.sinceGo >= 0 && this.sinceGo < 1.3) {
@@ -304,6 +310,26 @@ export class Hud {
       this.lastTicks = lit;
     }
     this.speed.textContent = String(Math.round(this.shownSpeed));
+    this.updateGear(viewR);
+  }
+
+  private updateGear(viewR: Racer): void {
+    const v = viewR.car.v;
+    let g: number;
+    if (this.session.phase === 'countdown' || Math.abs(v) < 0.5) g = 0;
+    else if (v < 0) g = -1;
+    else g = gearAt(v / Math.max(10, viewR.baseStats.topSpeed), gearCount(viewR.config.carId), Math.max(0, this.gear));
+    if (g === this.gear) return;
+    const up = g > this.gear && this.gear > 0;
+    this.gear = g;
+    const el = this.gearEl;
+    el.textContent = g === 0 ? 'N' : g < 0 ? 'R' : String(g);
+    el.classList.toggle('rev', g < 0);
+    // A shift pops the badge (amber flash going up).
+    el.classList.remove('shift', 'up');
+    void el.offsetWidth;
+    el.classList.add('shift');
+    if (up) el.classList.add('up');
   }
 
   update(dt: number, local: Racer | null, focusCar: Racer, bestLap: number, ghostDelta: number | null): void {
@@ -342,7 +368,16 @@ export class Hud {
       this.best.textContent = '';
     }
     this.lapNow.textContent = fmtTime(cur);
-    this.bestEl.textContent = isFinite(bestLap) ? fmtTime(bestLap) : '--:--.---';
+    if (bestLap !== this.lastBest) {
+      // A new best lap: the time flashes in the top-centre panel.
+      if (isFinite(this.lastBest) || isFinite(bestLap)) {
+        this.bestEl.classList.remove('new');
+        void this.bestEl.offsetWidth;
+        if (isFinite(bestLap)) this.bestEl.classList.add('new');
+      }
+      this.lastBest = bestLap;
+      this.bestEl.textContent = isFinite(bestLap) ? fmtTime(bestLap) : '--:--.---';
+    }
     const n = viewR.car.nitro;
     const on = Math.round((n / 100) * this.nitroCells.length);
     if (on !== this.lastCells) {
