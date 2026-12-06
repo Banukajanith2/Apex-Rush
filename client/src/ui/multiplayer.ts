@@ -4,9 +4,9 @@ import { NetClient } from '../net/netClient';
 import { playerStats } from '../net/playerStats';
 import { profilePanel, rankLadder } from './profile';
 import { seatRank } from './rank';
-import { h, hexColor } from './dom';
+import { h, hexColor, svgEl } from './dom';
 import { ICONS } from './icons';
-import { btn, garage, header, mainMenu, row, segmented, type MenuCtx } from './menus';
+import { btn, garage, updateCoinPills, header, mainMenu, row, segmented, type MenuCtx } from './menus';
 
 /** The room this page is in, if any. Leaving the room screens closes it. */
 let current: NetClient | null = null;
@@ -187,25 +187,44 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
   const carName = h('b', { class: 'mp-car-name' });
   const swatches = h('div', { class: 'mp-swatches' });
   const myPick = (): PlayerPick => ({ carId: save.selectedCar, color: PAINTS[save.carColors[save.selectedCar] ?? 0]!.hex, ready: false });
+  // A click marks a paint; the coins are only taken on Confirm (like the garage).
+  let pendingPaint: number | null = null;
   const renderCar = (): void => {
     carName.textContent = getCarDef(save.selectedCar).name;
     const cur = save.carColors[save.selectedCar] ?? 0;
-    swatches.replaceChildren(...PAINTS.map((p, i) => {
-      const b = h('button', { class: `swatch-btn${i === cur ? ' on' : ''}`, 'data-nav': true, title: i === cur ? p.name : `${p.name} (${PAINT_COST} coins)`, style: `--sw:${hexColor(p.hex)}` });
-      b.addEventListener('click', () => {
+    const confirm = pendingPaint === null ? [] : [
+      btn(ctx, h('span', null, 'Confirm ', svgEl(ICONS.coin, 'coin'), ` ${PAINT_COST}`), () => {
+        const i = pendingPaint!;
         if (!repaint(save, ctx.audio, save.selectedCar, i)) return;
+        pendingPaint = null;
         ctx.persist();
-        client.lobby?.setPick({ color: p.hex });
+        updateCoinPills(save);
+        client.lobby?.setPick({ color: PAINTS[i]!.hex });
+        renderCar();
+        (swatches.children[i] as HTMLElement | undefined)?.focus();
+      }, { icon: ICONS.check, cls: `small primary${save.coins >= PAINT_COST ? '' : ' cant'}` }),
+      btn(ctx, 'Cancel', () => {
+        pendingPaint = null;
+        renderCar();
+        (swatches.children[cur] as HTMLElement | undefined)?.focus();
+      }, { cls: 'small ghost' }),
+    ];
+    swatches.replaceChildren(...PAINTS.map((p, i) => {
+      const b = h('button', { class: `swatch-btn${i === cur ? ' on' : ''}${i === pendingPaint ? ' pending' : ''}`, 'data-nav': true, title: i === cur ? p.name : `${p.name} (${PAINT_COST} coins)`, style: `--sw:${hexColor(p.hex)}` });
+      b.addEventListener('click', () => {
+        ctx.audio.click();
+        pendingPaint = i === cur ? null : i;
         renderCar();
         (swatches.children[i] as HTMLElement | undefined)?.focus();
       });
       return b;
-    }));
+    }), ...confirm);
   };
   const cycleCar = (dir: number): void => {
     const owned = CARS.filter((c) => save.ownedCars.includes(c.id));
     const i = owned.findIndex((c) => c.id === save.selectedCar);
     save.selectedCar = owned[(i + dir + owned.length) % owned.length]!.id;
+    pendingPaint = null;
     ctx.persist();
     const pick = myPick();
     client.lobby?.setPick({ carId: pick.carId, color: pick.color });

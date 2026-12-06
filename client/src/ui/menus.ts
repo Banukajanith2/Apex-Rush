@@ -119,7 +119,12 @@ export function btn(ctx: MenuCtx, label: string | Node, onClick: () => void, opt
 }
 
 function coinPill(save: SaveData): HTMLElement {
-  return h('div', { class: 'pill' }, svgEl(ICONS.coin, 'coin'), h('b', null, save.coins.toLocaleString()));
+  return h('div', { class: 'pill' }, svgEl(ICONS.coin, 'coin'), h('b', { 'data-coins': true }, save.coins.toLocaleString()));
+}
+
+/** Refresh every coin counter on screen after spending (header pills). */
+export function updateCoinPills(save: SaveData): void {
+  document.querySelectorAll('[data-coins]').forEach((el) => (el.textContent = save.coins.toLocaleString()));
 }
 
 function starPill(save: SaveData): HTMLElement {
@@ -478,6 +483,8 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
   const STAT_LABEL: Record<StatKey, string> = { speed: 'Speed', accel: 'Acceleration', handling: 'Handling', nitro: 'Nitro tank' };
   /** The stat just upgraded: its new box pops and its button keeps the focus after the redraw. */
   let justUpgraded: StatKey | null = null;
+  /** A paint being previewed on an owned car, not paid for yet. */
+  let pendingPaint: number | null = null;
   const upgrade = (k: StatKey): void => {
     const u = cleanUpgrades(viewing, s.upgrades[viewing]);
     if (u[k] >= upgradeSteps(viewing, k)) return;
@@ -527,26 +534,58 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
     const upgNote = h('div', { class: 'dim small-note upg-note' },
       owned ? (done >= total ? 'Fully upgraded.' : `Upgrades ${done}/${total}.`) : 'Stock ratings: outlined boxes are upgrades.',
       ' Online races use full upgrades.');
+    // Owned cars: a click previews the paint; coins are only taken on "Confirm paint". A car you don't own
+    // yet just picks the paint it comes in, free.
+    const shown = (): number => pendingPaint ?? paintOf(viewing);
     const swatches = h('div', { class: 'swatches' },
       PAINTS.map((p, i) => {
-        const sw = h('button', { class: `swatch-btn${paintOf(viewing) === i ? ' on' : ''}`, 'data-nav': true, title: owned ? `${p.name} (${PAINT_COST} coins)` : p.name, style: `--sw:${hexColor(p.hex)}` });
+        const sw = h('button', { class: `swatch-btn${paintOf(viewing) === i ? ' on' : ''}${pendingPaint === i ? ' pending' : ''}`, 'data-nav': true, title: p.name, style: `--sw:${hexColor(p.hex)}` });
         sw.addEventListener('click', () => {
-          if (!repaint(s, ctx.audio, viewing, i)) return;
+          if (owned) {
+            ctx.audio.click();
+            pendingPaint = i === paintOf(viewing) ? null : i;
+            scene.setColor(PAINTS[shown()]!.hex);
+            renderInfo();
+            info.querySelectorAll<HTMLElement>('.swatch-btn')[i]?.focus();
+            return;
+          }
+          repaint(s, ctx.audio, viewing, i);
           ctx.persist();
           scene.setColor(p.hex);
-          swatches.querySelectorAll('.swatch-btn').forEach((x) => x.classList.remove('on'));
-          sw.classList.add('on');
-          paintName.textContent = p.name;
-          refreshCoins();
+          renderInfo();
           renderList();
           info.querySelectorAll<HTMLElement>('.swatch-btn')[i]?.focus();
         });
         sw.addEventListener('focus', () => scene.setColor(p.hex));
-        sw.addEventListener('blur', () => scene.setColor(PAINTS[paintOf(viewing)]!.hex));
+        sw.addEventListener('blur', () => scene.setColor(PAINTS[shown()]!.hex));
         return sw;
       }),
     );
-    const paintName = h('span', { class: 'dim' }, PAINTS[paintOf(viewing)]!.name);
+    const paintName = h('span', { class: 'dim' }, PAINTS[shown()]!.name);
+    let paintConfirm: HTMLElement | null = null;
+    if (owned && pendingPaint !== null) {
+      const pick = pendingPaint;
+      const afford = s.coins >= PAINT_COST;
+      paintConfirm = h('div', { class: 'paint-confirm' },
+        btn(ctx, h('span', null, 'Confirm paint ', svgEl(ICONS.coin, 'coin'), ` ${PAINT_COST}`), () => {
+          if (!repaint(s, ctx.audio, viewing, pick)) return;
+          pendingPaint = null;
+          ctx.persist();
+          scene.setColor(PAINTS[pick]!.hex);
+          renderInfo();
+          renderList();
+          refreshCoins();
+          info.querySelectorAll<HTMLElement>('.swatch-btn')[pick]?.focus();
+        }, { icon: ICONS.check, cls: `small primary${afford ? '' : ' cant'}` }),
+        btn(ctx, 'Cancel', () => {
+          pendingPaint = null;
+          scene.setColor(PAINTS[paintOf(viewing)]!.hex);
+          renderInfo();
+          info.querySelectorAll<HTMLElement>('.swatch-btn')[paintOf(viewing)]?.focus();
+        }, { cls: 'small ghost' }),
+        afford ? null : h('span', { class: 'dim' }, `Need ${PAINT_COST - s.coins} more`),
+      );
+    }
     let action: HTMLElement;
     if (selected) action = h('div', { class: 'owned-note' }, svgEl(ICONS.check), 'Selected');
     else if (owned) {
@@ -576,7 +615,7 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
       h('div', { class: 'ci-tag' }, def.tagline),
       h('div', { class: 'stats' }, bars),
       upgNote,
-      h('div', { class: 'ci-paint' }, h('label', null, 'Paint ', paintName, h('span', { class: 'paint-cost' }, owned ? h('span', null, 'Repaint ', svgEl(ICONS.coin, 'coin'), ` ${PAINT_COST}`) : 'Comes in this paint')), swatches),
+      h('div', { class: 'ci-paint' }, h('label', null, 'Paint ', paintName, h('span', { class: 'paint-cost' }, owned ? h('span', null, 'Repaint ', svgEl(ICONS.coin, 'coin'), ` ${PAINT_COST}`) : 'Comes in this paint')), swatches, paintConfirm),
       owned ? '' : h('div', { class: 'dim small-note' }, s.coins >= def.price ? `Repainting it later costs ${PAINT_COST} coins.` : `You need ${(def.price - s.coins).toLocaleString()} more coins.`),
       action,
     );
@@ -594,6 +633,7 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
         const view = (): void => {
           if (viewing === c.id) return;
           viewing = c.id;
+          pendingPaint = null;
           ctx.audio.carSelect();
           scene.show(c.id, PAINTS[paintOf(c.id)]!.hex);
           list.querySelectorAll('.car-item').forEach((x) => x.classList.remove('sel'));
