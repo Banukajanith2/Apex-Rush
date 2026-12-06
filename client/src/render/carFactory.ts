@@ -567,9 +567,10 @@ function buildDesign(d: Design): BuiltDesign {
   const zFront = front.z - 0.062;
   const zRear = rear.z + 0.062;
 
-  // Chassis tub fills the space between the wheels under the body.
+  // Chassis tub fills the space between the wheels under the body. It stops just past the axles: running the whole
+  // length, its ends showed as a black block under the tail and nose where the body's underside rises (user).
   const tubW = d.track - d.tireW - 0.14;
-  parts.box('dark', tubW, 0.34, L * 0.92, 0, 0.3, d.shift);
+  parts.box('dark', tubW, 0.34, d.wheelBase + 0.3, 0, 0.3, 0);
 
   // A lamp unit: local x across the car (+x = car's right), y up, `o` outwards from the unit's face; the unit is
   // centred at (cx, cy, cz), turned by `ry` about Y, and faces -Z (front, face -1) or +Z (rear, face 1).
@@ -897,7 +898,7 @@ function buildDesign(d: Design): BuiltDesign {
     const p = new THREE.Vector3(sx * rear.hw * 0.42, 0.27, tipZ);
     // Closed tip (single-sided open tubes showed as half crescents), rolled lip and a dark bore.
     parts.add('metal', new THREE.CylinderGeometry(0.058, 0.052, 0.16, 18).rotateX(Math.PI / 2), p.x, p.y, p.z - 0.05);
-    parts.add('dark', new THREE.CylinderGeometry(0.035, 0.035, 0.5, 10).rotateX(Math.PI / 2), p.x, p.y + 0.01, p.z - 0.36);
+    parts.add('dark', new THREE.CylinderGeometry(0.035, 0.035, 0.8, 10).rotateX(Math.PI / 2), p.x, p.y + 0.01, p.z - 0.51);
     parts.add('metal', new THREE.TorusGeometry(0.054, 0.006, 6, 18), p.x, p.y, p.z + 0.03);
     parts.add('gloss', new THREE.CircleGeometry(0.048, 18), p.x, p.y, p.z + 0.031);
     exhausts.push(p);
