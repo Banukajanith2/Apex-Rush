@@ -126,12 +126,12 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
     };
     const l = left(list) + list.offsetWidth;
     const r = left(info);
-    if (r > l && window.innerWidth > 0) scene.setFrameCenter((l + r) / 2 / window.innerWidth);
+    if (r > l && window.innerWidth > 0) scene.setFrameCenter((l + r) / 2 / window.innerWidth, (r - l) / window.innerWidth);
   }
 
   const leave = (): void => {
     scene.setLift(0);
-    scene.setFrameCenter(0.5);
+    scene.setFrameCenter(0.5, 1);
     window.removeEventListener('resize', frameCar);
     ctx.leaveGarage();
     back();

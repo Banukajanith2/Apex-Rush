@@ -266,6 +266,8 @@ export class GarageScene {
   private frameNow = 0.5;
   private frameSet = 0;
   private frameAspect = 0;
+  private frameZoom = 1;
+  private zoomNow = 1;
 
   constructor(renderer: THREE.WebGLRenderer, private readonly factory: CarFactory, private readonly canvas: HTMLCanvasElement) {
     const s = this.scene;
@@ -498,8 +500,10 @@ export class GarageScene {
    * (car list) and right (info panel) unevenly, so it passes the middle of the free gap; the projection is shifted
    * (`setViewOffset`) rather than the camera moved, so the view angle stays the same. The showroom ignores it.
    */
-  setFrameCenter(fx: number): void {
+  setFrameCenter(fx: number, gap = 1): void {
     this.frameX = fx;
+    // Narrow gaps (small screens: the panels have minimum widths) zoom out a little so the car fits between them.
+    this.frameZoom = THREE.MathUtils.clamp(gap / 0.57, 0.8, 1);
   }
 
   /** Turn the car to show a part of it (radians on the turntable), e.g. a wheel for the rim options. */
@@ -575,13 +579,17 @@ export class GarageScene {
     // The turntable centre at car height (the turntable sits at x = -0.4, under the door).
     const c = this.turntable.position.clone().setY(0.5).applyMatrix4(this.camera.matrixWorldInverse);
     const aspect = this.camera.aspect;
-    const ndc = c.x / -c.z / (Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * aspect);
+    this.zoomNow += (THREE.MathUtils.lerp(this.frameZoom, 1, w) - this.zoomNow) * Math.min(1, dt * 5);
+    const zoomChanged = Math.abs(this.camera.zoom - this.zoomNow) > 1e-4;
+    if (zoomChanged) this.camera.zoom = this.zoomNow;
+    const ndc = (c.x / -c.z / (Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * aspect)) * this.camera.zoom;
     const shift = ((ndc + 1) / 2 - this.frameNow) * (1 - w);
-    if (Math.abs(shift - this.frameSet) > 1e-4 || aspect !== this.frameAspect) {
+    if (zoomChanged || Math.abs(shift - this.frameSet) > 1e-4 || aspect !== this.frameAspect) {
       this.frameSet = shift;
       this.frameAspect = aspect;
       if (Math.abs(shift) < 1e-4) this.camera.clearViewOffset();
       else this.camera.setViewOffset(aspect, 1, shift * aspect, 0, aspect, 1);
+      this.camera.updateProjectionMatrix();
     }
   }
 
