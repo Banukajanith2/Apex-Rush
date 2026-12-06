@@ -559,7 +559,8 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 #ui ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 #ui ::-webkit-scrollbar-corner { background: transparent; }
 #ui ::-webkit-scrollbar-track { margin: 24px 0; background: linear-gradient(90deg, transparent 4px, rgba(255, 255, 255, 0.07) 4px 6px, transparent 6px); }
-#ui ::-webkit-scrollbar-thumb { min-height: 40px; border: 3px solid transparent; background: rgba(255, 178, 26, 0.55) padding-box; }
+#ui ::-webkit-scrollbar-track:horizontal { margin: 0 24px; background: linear-gradient(180deg, transparent 4px, rgba(255, 255, 255, 0.07) 4px 6px, transparent 6px); }
+#ui ::-webkit-scrollbar-thumb { min-height: 40px; min-width: 40px; border: 3px solid transparent; background: rgba(255, 178, 26, 0.55) padding-box; }
 #ui ::-webkit-scrollbar-thumb:hover { background: var(--accent) padding-box; border-width: 2px; }
 #ui ::-webkit-scrollbar-thumb:active { background: #ffc54d padding-box; border-width: 2px; }
 @supports not selector(::-webkit-scrollbar) {
@@ -1254,7 +1255,6 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .pd-head b { font: 800 italic 26px/1 var(--font-display); text-transform: uppercase; }
 .pd-head .pstars i { width: 17px; height: 17px; }
 .pd-head .dim { margin-left: auto; font: 700 11px var(--font-display); letter-spacing: 0.2em; text-transform: uppercase; }
-.pd-blurb { margin: 0; color: var(--ink-dim); font-size: 14px; line-height: 1.35; }
 .pd-feeds { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font: 700 11px var(--font-display); letter-spacing: 0.16em; text-transform: uppercase; }
 .pd-feeds .chip { padding: 3px 8px; background: rgba(99, 240, 168, 0.12); color: var(--good); letter-spacing: 0.1em; }
 .pd-action { display: flex; flex-direction: column; gap: 4px; }
@@ -1278,7 +1278,35 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .upgrade-big.cant:hover, .upgrade-big.cant:focus { box-shadow: inset 0 0 0 2px rgba(255, 90, 90, 0.6); }
 
 /* Bottom card row: coloured tiles with a rendered part, its name and stars. */
-.garage-cards { min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 4px 2px 6px; scrollbar-width: thin; }
+.garage-cards { min-width: 0; display: flex; align-items: stretch; justify-content: center; gap: 18px; }
+.gc-scroll { flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 4px 2px 8px; }
+/* The car's main action: Select / Selected / Buy, set apart at the right end of the card row. */
+.gcard.go-card { flex: none; align-self: center; margin: 4px 2px 6px 0; width: clamp(168px, 13vw, 220px); justify-content: center; align-items: center; gap: 2px; text-align: center;
+  --c1: #ffc84a; --c2: #e08a00; color: #1a1205; animation-delay: 0.24s;
+  background: linear-gradient(135deg, var(--c1), var(--c2));
+  clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35), 0 0 28px rgba(255, 178, 26, 0.35); }
+.gcard.go-card::before { background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.35) 45%, transparent 60%); background-size: 250% 100%; animation: goSheen 2.8s ease-in-out infinite; }
+.gcard.go-card::after { content: ''; position: absolute; right: 12px; bottom: 10px; width: 22px; height: 22px; opacity: 0.55;
+  background: linear-gradient(135deg, transparent 50%, #1a1205 50%); clip-path: polygon(0 100%, 100% 0, 100% 100%); }
+.go-ico { position: relative; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: rgba(0, 0, 0, 0.18); margin-bottom: 4px; }
+.gcard.go-card .go-ico .icon { width: 24px; height: 24px; }
+.go-t { position: relative; font: 900 italic 30px/1 var(--font-display); letter-spacing: 0.06em; text-transform: uppercase; }
+.go-s { position: relative; display: inline-flex; align-items: center; gap: 4px; font: 800 13px var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.8; }
+.go-s .coin { width: 14px; height: 14px; }
+.go-need { position: relative; font: 700 11px var(--font-display); letter-spacing: 0.08em; text-transform: uppercase; color: #ff8a7a; margin-top: 2px; }
+.gcard.go-card:hover, .gcard.go-card:focus { transform: translateY(-4px) scale(1.02); box-shadow: inset 0 0 0 2px #fff, 0 0 36px rgba(255, 178, 26, 0.6); }
+.gcard.go-card.buy.cant { --c1: #5b5d66; --c2: #34363d; color: var(--ink); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
+.gcard.go-card.buy.cant::before { animation: none; background: none; }
+.gcard.go-card.buy.cant::after { background: linear-gradient(135deg, transparent 50%, var(--ink-dim) 50%); }
+.gcard.go-card.done { --c1: #1f6b4a; --c2: #0f3a28; color: #b9f5d6; cursor: default; box-shadow: inset 0 0 0 2px rgba(80, 230, 150, 0.45), 0 0 22px rgba(60, 200, 120, 0.25); }
+.gcard.go-card.done::before { animation: none; background: none; }
+.gcard.go-card.done::after { background: linear-gradient(135deg, transparent 50%, rgba(120, 240, 170, 0.8) 50%); }
+.gcard.go-card.done:hover { transform: none; }
+.gcard.go-card.done .go-ico { background: rgba(80, 230, 150, 0.18); }
+.gcard.go-card.pop { animation: goPop 0.45s var(--ease-snap); }
+@keyframes goSheen { 0% { background-position: 120% 0; } 60%, 100% { background-position: -120% 0; } }
+@keyframes goPop { 0% { transform: scale(0.92); } 60% { transform: scale(1.05); } 100% { transform: none; } }
 .gc-track { display: flex; gap: 10px; width: max-content; margin: 0 auto; }
 .gcard { position: relative; flex: none; width: clamp(128px, 11.2vw, 168px); height: clamp(118px, 17vh, 150px); display: flex; flex-direction: column; justify-content: flex-end;
   padding: 8px 10px; border: 0; cursor: pointer; outline: none; color: var(--ink); text-align: left; overflow: hidden;
@@ -1346,12 +1374,11 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 @keyframes srIn { from { opacity: 0; transform: translateX(-30px); } }
 @keyframes srName { from { opacity: 0; transform: translateX(-60px) skewX(-12deg); letter-spacing: 0.2em; } }
 @media (prefers-reduced-motion: reduce) {
-  .gcard, .sr-kicker, .sr-name, .sr-tag, .sr-stat, .sr-actions, .garage.showroom::before, .garage.showroom::after, .pstars.pop i { animation: none; }
+  .gcard::before, .gcard, .sr-kicker, .sr-name, .sr-tag, .sr-stat, .sr-actions, .garage.showroom::before, .garage.showroom::after, .pstars.pop i { animation: none; }
 }
 @media (max-height: 800px) {
   .car-info { gap: 8px; padding: 12px 16px; }
   .gstats { gap: 4px; padding: 8px 10px; }
-  .pd-blurb { font-size: 13px; }
   .upgrade-big { padding: 9px 14px; }
   .gcard { height: clamp(104px, 16vh, 128px); }
 }

@@ -178,7 +178,7 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
     const lvl = upg[part];
     const p = PARTS[part];
     let action: HTMLElement;
-    if (!owned()) action = h('div', { class: 'dim small-note' }, 'Buy the car to fit upgrades. The stats show it stock and fully upgraded.');
+    if (!owned()) action = h('div', { class: 'dim small-note' }, 'Buy to upgrade');
     else if (lvl >= PART_LEVELS) action = h('div', { class: 'owned-note' }, svgEl(ICONS.check), `${p.name} maxed`);
     else {
       const cost = upgradeCost(viewing, part, lvl);
@@ -189,13 +189,10 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
       b.addEventListener('click', () => upgrade(part));
       action = h('div', { class: 'pd-action' }, b, afford ? null : h('span', { class: 'dim' }, `Need ${(cost - s.coins).toLocaleString()} more`));
     }
-    const total = upgradeStars(upg);
     return h('div', { class: 'gpane part-detail' },
       h('div', { class: 'pd-head' }, h('b', null, p.name), stars(lvl, justUpgraded === part ? 'pop' : '')),
-      h('p', { class: 'pd-blurb' }, p.blurb),
       h('div', { class: 'pd-feeds' }, h('span', { class: 'dim' }, 'Improves'), partFeeds(part).map((k) => h('span', { class: 'chip' }, STAT_LABEL[k]))),
       action,
-      h('div', { class: 'dim small-note' }, owned() ? `${total}/${PART_KEYS.length * PART_LEVELS} stars fitted on this car. ` : '', 'Online races use full upgrades.'),
     );
   };
 
@@ -372,7 +369,7 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
             }, { icon: ICONS.check, cls: `small primary${afford ? '' : ' cant'}` }),
             cancel,
             afford ? null : h('span', { class: 'dim' }, `Need ${(price - s.coins).toLocaleString()} more`))
-          : h('div', { class: 'paint-confirm' }, h('span', { class: 'dim' }, 'Preview: buy the car to unlock designs.'), cancel);
+          : h('div', { class: 'paint-confirm' }, h('span', { class: 'dim' }, 'Preview only'), cancel);
     }
     const shownVinyl = pendingVinyl ?? vinylOf(viewing);
     const designHead = h('div', { class: 'ci-vinyl' },
@@ -486,29 +483,12 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
 
   const renderInfo = (): void => {
     const def = getCarDef(viewing);
-    const isOwned = owned();
-    const selected = s.selectedCar === viewing;
     const upg = upgOf(viewing);
-    const tabs = h('div', { class: 'gtabs', role: 'tablist' }, ([['perf', 'Performance'], ['wheels', 'Wheels'], ['style', 'Style']] as const).map(([k, label]) => {
+    const tabs = h('div', { class: 'gtabs', role: 'tablist' }, ([['perf', 'Performance'], ['wheels', 'Wheels'], ['style', 'Skins']] as const).map(([k, label]) => {
       const b = h('button', { class: `gtab${tab === k ? ' on' : ''}`, 'data-nav': true, 'data-tab': k, role: 'tab', 'aria-selected': tab === k ? 'true' : 'false' }, label);
       b.addEventListener('click', () => setTab(k));
       return b;
     }));
-    let action: HTMLElement;
-    if (selected) action = h('div', { class: 'owned-note' }, svgEl(ICONS.check), 'Selected');
-    else if (isOwned) {
-      action = btn(ctx, 'Select', () => {
-        s.selectedCar = viewing;
-        ctx.persist();
-        render();
-        renderList();
-      }, { icon: ICONS.check, cls: 'primary wide' });
-    } else {
-      const afford = s.coins >= def.price;
-      action = h('div', { class: 'buy-row' },
-        btn(ctx, h('span', null, 'Buy ', svgEl(ICONS.coin, 'coin'), ` ${def.price.toLocaleString()}`), () => buy(), { cls: `primary wide${afford ? '' : ' cant'}`, disabled: !afford }),
-        afford ? null : h('div', { class: 'dim small-note' }, `You need ${(def.price - s.coins).toLocaleString()} more coins.`));
-    }
     const carStars = (upgradeStars(upg) / (PART_KEYS.length * PART_LEVELS)) * PART_LEVELS;
     info.replaceChildren(
       h('div', { class: 'ci-top' },
@@ -518,14 +498,44 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
       tab === 'perf' ? statRows() : '',
       tabs,
       tab === 'perf' ? perfPane() : tab === 'wheels' ? wheelPane() : stylePane(),
-      action,
     );
   };
 
   const renderCards = (): void => {
     const list2 = tab === 'perf' ? partCards() : tab === 'wheels' ? wheelCards() : designCards();
     cards.dataset.tab = tab;
-    cards.replaceChildren(h('div', { class: 'gc-track' }, list2));
+    cards.replaceChildren(h('div', { class: 'gc-scroll' }, h('div', { class: 'gc-track' }, list2)), goCard());
+  };
+
+  /** The car's main action, set apart at the end of the card row: Select (owned), Selected, or Buy. */
+  const goCard = (): HTMLElement => {
+    const def = getCarDef(viewing);
+    if (s.selectedCar === viewing) {
+      return h('div', { class: 'gcard go-card done' },
+        h('span', { class: 'go-ico' }, svgEl(ICONS.check)),
+        h('span', { class: 'go-t' }, 'Selected'), h('span', { class: 'go-s' }, def.name));
+    }
+    if (owned()) {
+      const b = h('button', { class: 'gcard go-card', 'data-nav': true, title: `Race with the ${def.name}` },
+        h('span', { class: 'go-ico' }, svgEl(ICONS.check)),
+        h('span', { class: 'go-t' }, 'Select'), h('span', { class: 'go-s' }, def.name));
+      b.addEventListener('click', () => {
+        ctx.audio.click();
+        s.selectedCar = viewing;
+        ctx.persist();
+        render();
+        renderList();
+        cards.querySelector<HTMLElement>('.go-card')?.classList.add('pop');
+      });
+      return b;
+    }
+    const afford = s.coins >= def.price;
+    const b = h('button', { class: `gcard go-card buy${afford ? '' : ' cant'}`, 'data-nav': true, title: afford ? `Buy the ${def.name}` : `${(def.price - s.coins).toLocaleString()} more coins needed` },
+      h('span', { class: 'go-t' }, 'Buy'),
+      h('span', { class: 'go-s' }, svgEl(ICONS.coin, 'coin'), ` ${def.price.toLocaleString()}`),
+      afford ? '' : h('span', { class: 'go-need' }, `Need ${(def.price - s.coins).toLocaleString()}`));
+    b.addEventListener('click', () => buy());
+    return b;
   };
 
   const render = (): void => {
