@@ -1,4 +1,4 @@
-import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, cleanStats, cleanUpgrades, cleanVinyl, vinylRank, vinylsFor, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
+import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, cleanStats, cleanUpgrades, cleanNitro, cleanVinyl, vinylRank, vinylsFor, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
 import type { Quality } from '../render/renderer';
 import { cleanLog, emptyLog, type MpLog } from '../net/matchLog';
 import type { CameraMode } from '../render/chaseCamera';
@@ -30,6 +30,8 @@ export interface SaveData {
   carVinyls: Partial<Record<CarId, number>>;
   /** Body graphics unlocked per car (VINYLS indices; the factory livery is always there). */
   vinylsOwned: Partial<Record<CarId, number[]>>;
+  /** Nitro flame colour per car (NITRO_COLORS index; missing = blue). */
+  carNitro: Partial<Record<CarId, number>>;
   /** Upgrade levels per owned car (stock when bought). */
   upgrades: Partial<Record<CarId, CarUpgrades>>;
   campaign: {
@@ -64,6 +66,7 @@ export function defaultSave(): SaveData {
     carColors: { rookie: 0 },
     carVinyls: {},
     vinylsOwned: {},
+    carNitro: {},
     upgrades: { rookie: stockUpgrades() },
     campaign: { stars: new Array(CAMPAIGN_LENGTH).fill(0), passed: new Array(CAMPAIGN_LENGTH).fill(false) },
     bestLaps: {},
@@ -137,6 +140,12 @@ export function migrate(raw: Record<string, unknown>): SaveData {
     const on = cleanVinyl(vin[c.id]);
     // Rank skins stay chosen even while locked (they come back with the rank); bought ones must be owned.
     if (on > 0 && (list.includes(on) || vinylsFor(c.id).includes(on) && vinylRank(on))) out.carVinyls[c.id] = on;
+  }
+  const nit = (out.carNitro ?? {}) as Record<string, unknown>;
+  out.carNitro = {};
+  for (const c of CARS) {
+    const n = cleanNitro(nit[c.id]);
+    if (n > 0) out.carNitro[c.id] = n;
   }
   return out;
 }

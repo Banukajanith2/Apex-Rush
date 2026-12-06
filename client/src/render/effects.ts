@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CarEvent, type Racer } from '@apex/shared';
+import { CarEvent, NITRO_COLORS, cleanNitro, type Racer } from '@apex/shared';
 import { ParticleSystem, TrailRibbon, type ParticleSpec } from './particles';
 import type { CarView } from './carView';
 import type { ChaseCamera } from './chaseCamera';
@@ -28,11 +28,15 @@ export class Effects {
   private density = 1;
   /** Per car: touching a wall last frame (a scrape raises WALL every tick). */
   private readonly inContact: boolean[] = [];
+  /** Per car: nitro particles in its nitro colour (hot core at the nozzle, trailing flame). */
+  private readonly nitroFx: { hot: ParticleSpec; flame: ParticleSpec }[] = [];
 
   constructor(scene: THREE.Scene, private readonly camera: THREE.PerspectiveCamera, views: CarView[], racers: readonly Racer[], trailColor: number) {
     scene.add(this.smoke.points, this.glow.points);
     if (!camera.parent) scene.add(camera);
     views.forEach((_, i) => {
+      const nc = NITRO_COLORS[cleanNitro(racers[i]!.config.nitro)]!;
+      this.nitroFx.push({ hot: { ...FLAME_HOT, color: new THREE.Color(nc.core) }, flame: { ...FLAME, color: new THREE.Color(nc.tail) } });
       const color = new THREE.Color(racers[i]!.config.kind === 'human' ? trailColor : racers[i]!.config.color).multiplyScalar(0.9);
       const pair = [new TrailRibbon(220, color), new TrailRibbon(220, color)];
       for (const t of pair) scene.add(t.mesh);
@@ -93,7 +97,7 @@ export class Effects {
           for (let k = 0; k < n; k++) {
             if (!this.chance(0.9)) continue;
             const sp = 4 + Math.random() * 4;
-            this.glow.emit(_v.x, _v.y, _v.z, _back.x * sp, _back.y * sp + 0.5, _back.z * sp, k === 0 ? FLAME_HOT : st.nitroActive ? FLAME : BOOST);
+            this.glow.emit(_v.x, _v.y, _v.z, _back.x * sp, _back.y * sp + 0.5, _back.z * sp, k === 0 ? this.nitroFx[i]!.hot : st.nitroActive ? this.nitroFx[i]!.flame : BOOST);
           }
         }
       }

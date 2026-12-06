@@ -52,6 +52,8 @@ export interface RacerConfig {
   upgrades?: CarUpgrades;
   /** Body graphics (VINYLS index); omitted = the factory livery. */
   vinyl?: number;
+  /** Nitro flame colour (NITRO_COLORS index); omitted = blue. */
+  nitro?: number;
 }
 
 export interface RaceConfig {

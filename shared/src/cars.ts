@@ -48,6 +48,22 @@ export const PAINTS: readonly { name: string; hex: number }[] = [
   { name: 'Carbon', hex: 0x2a2d34 },
 ];
 
+/**
+ * Nitro flame colours (index 0, blue, is what every car comes with). `flame` tints the exhaust cones, `core` the hot
+ * particles at the nozzle and `tail` the particles trailing behind.
+ */
+export const NITRO_COLORS: readonly { name: string; flame: number; core: number; tail: number }[] = [
+  { name: 'Blue', flame: 0x4fc3ff, core: 0x9fdcff, tail: 0xff7a2a },
+  { name: 'Red', flame: 0xff3426, core: 0xffb0a0, tail: 0xff2a14 },
+  { name: 'Green', flame: 0x34ff6a, core: 0xc2ffcf, tail: 0x1fd85a },
+  { name: 'Orange', flame: 0xff8a1a, core: 0xffd896, tail: 0xff560e },
+];
+
+/** A nitro colour index from the save or the network (anything else: blue). */
+export function cleanNitro(v: unknown): number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < NITRO_COLORS.length ? v : 0;
+}
+
 export function getCarDef(id: CarId): CarDef {
   const c = CARS.find((x) => x.id === id);
   if (!c) throw new Error(`Unknown car ${id}`);

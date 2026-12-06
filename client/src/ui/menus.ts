@@ -14,6 +14,8 @@ import {
   getCarDef,
   tierOf,
   STAT_KEYS,
+  NITRO_COLORS,
+  NITRO_COST,
   PAINT_COST,
   SHOP_VINYLS,
   TIERS,
@@ -38,7 +40,7 @@ import type { NetInfo, RaceResult } from '../game/raceScreen';
 import type { GarageScene } from '../render/garage';
 import { fmtTime, h, hexColor, ordinal, svgEl } from './dom';
 import { ICONS } from './icons';
-import { ownsVinyl, repaint, unlockVinyl, wearVinyl, wornVinyl } from './paint';
+import { ownsVinyl, renitro, repaint, unlockVinyl, wearVinyl, wornVinyl } from './paint';
 import { vinylThumb } from '../render/carFactory';
 import { rankUpdate } from './rank';
 import type { StatsChange } from '../net/playerStats';
@@ -493,6 +495,9 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
   let pendingPaint: number | null = null;
   /** Body graphics being previewed on an owned car, not paid for yet. */
   let pendingVinyl: number | null = null;
+  /** A nitro colour being previewed on an owned car, not paid for yet. */
+  let pendingNitro: number | null = null;
+  const nitroOf = (id: CarId): number => s.carNitro[id] ?? 0;
   const vinylOf = (id: CarId): number => wornVinyl(s, id);
   const upgrade = (k: StatKey): void => {
     const u = cleanUpgrades(viewing, s.upgrades[viewing]);
@@ -661,6 +666,53 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
       tiles,
       vinylConfirm,
     );
+    // Nitro colour: same flow as paint (owned cars preview, then "Confirm nitro" charges NITRO_COST).
+    const shownNitro = pendingNitro ?? nitroOf(viewing);
+    const nitroBtns = h('div', { class: 'nitro-colors' },
+      NITRO_COLORS.map((n, i) => {
+        const b = h('button', { class: `nitro-btn${nitroOf(viewing) === i ? ' on' : ''}${pendingNitro === i ? ' pending' : ''}`, 'data-nav': true, 'data-nitro': i, title: `${n.name} nitro`, style: `--nf:${hexColor(n.flame)};--nc:${hexColor(n.core)}` },
+          h('i', { class: 'nf' }), h('span', null, n.name));
+        b.addEventListener('click', () => {
+          if (owned) {
+            ctx.audio.click();
+            pendingNitro = i === nitroOf(viewing) ? null : i;
+          } else {
+            renitro(s, ctx.audio, viewing, i);
+            ctx.persist();
+          }
+          scene.showNitro(i);
+          renderInfo();
+          info.querySelector<HTMLElement>(`[data-nitro="${i}"]`)?.focus();
+        });
+        return b;
+      }),
+    );
+    let nitroConfirm: HTMLElement | null = null;
+    if (owned && pendingNitro !== null) {
+      const pick = pendingNitro;
+      const afford = s.coins >= NITRO_COST;
+      nitroConfirm = h('div', { class: 'paint-confirm' },
+        btn(ctx, h('span', null, 'Confirm nitro ', svgEl(ICONS.coin, 'coin'), ` ${NITRO_COST}`), () => {
+          if (!renitro(s, ctx.audio, viewing, pick)) return;
+          pendingNitro = null;
+          ctx.persist();
+          renderInfo();
+          refreshCoins();
+          info.querySelector<HTMLElement>(`[data-nitro="${pick}"]`)?.focus();
+        }, { icon: ICONS.check, cls: `small primary${afford ? '' : ' cant'}` }),
+        btn(ctx, 'Cancel', () => {
+          pendingNitro = null;
+          scene.showNitro(nitroOf(viewing));
+          renderInfo();
+          info.querySelector<HTMLElement>(`[data-nitro="${nitroOf(viewing)}"]`)?.focus();
+        }, { cls: 'small ghost' }),
+        afford ? null : h('span', { class: 'dim' }, `Need ${NITRO_COST - s.coins} more`),
+      );
+    }
+    const nitroBlock = h('div', { class: 'ci-paint ci-nitro' },
+      h('label', null, 'Nitro ', h('span', { class: 'dim' }, NITRO_COLORS[shownNitro]!.name),
+        h('span', { class: 'paint-cost' }, owned ? h('span', null, 'Change ', svgEl(ICONS.coin, 'coin'), ` ${NITRO_COST}`) : 'Comes with this colour')),
+      nitroBtns, nitroConfirm);
     let action: HTMLElement;
     if (selected) action = h('div', { class: 'owned-note' }, svgEl(ICONS.check), 'Selected');
     else if (owned) {
@@ -692,6 +744,7 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
       upgNote,
       vinylBlock,
       h('div', { class: 'ci-paint' }, h('label', null, 'Paint ', paintName, h('span', { class: 'paint-cost' }, owned ? h('span', null, 'Repaint ', svgEl(ICONS.coin, 'coin'), ` ${PAINT_COST}`) : 'Comes in this paint')), swatches, paintConfirm),
+      nitroBlock,
       owned ? '' : h('div', { class: 'dim small-note' }, s.coins >= def.price ? `Repainting it later costs ${PAINT_COST} coins.` : `You need ${(def.price - s.coins).toLocaleString()} more coins.`),
       action,
     );
@@ -711,8 +764,9 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
           viewing = c.id;
           pendingPaint = null;
           pendingVinyl = null;
+          pendingNitro = null;
           ctx.audio.carSelect();
-          scene.show(c.id, PAINTS[paintOf(c.id)]!.hex, vinylOf(c.id));
+          scene.show(c.id, PAINTS[paintOf(c.id)]!.hex, vinylOf(c.id), nitroOf(c.id));
           list.querySelectorAll('.car-item').forEach((x) => x.classList.remove('sel'));
           item.classList.add('sel');
           renderInfo();
@@ -728,7 +782,7 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
     renderInfo();
     refreshCoins();
   };
-  scene.show(viewing, PAINTS[paintOf(viewing)]!.hex, vinylOf(viewing));
+  scene.show(viewing, PAINTS[paintOf(viewing)]!.hex, vinylOf(viewing), nitroOf(viewing));
   renderAll();
   const head = h('header', { class: 'screen-head' }, btn(ctx, 'Back', () => {
     document.body.dataset.navDir = 'back';

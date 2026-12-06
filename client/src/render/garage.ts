@@ -96,12 +96,16 @@ export class GarageScene {
     this.dragging = false;
   };
 
-  show(id: CarId, color: number, vinyl = 0): void {
+  /** Seconds the nitro flames keep burning after a nitro colour is shown. */
+  private flameTime = 0;
+
+  show(id: CarId, color: number, vinyl = 0, nitro = 0): void {
     if (this.model) {
       this.turntable.remove(this.model.root);
       this.model.dispose();
     }
-    this.model = this.factory.create(id, color, vinyl);
+    this.model = this.factory.create(id, color, vinyl, nitro);
+    this.flameTime = 0;
     this.model.root.position.y = 0.14;
     this.model.root.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;
@@ -153,7 +157,24 @@ export class GarageScene {
     this.model?.setVinyl(index);
   }
 
+  /** Sets the nitro colour and fires the flames for a moment so it can be seen. */
+  showNitro(index: number): void {
+    this.model?.setNitro(index);
+    this.flameTime = 2.4;
+  }
+
   update(dt: number, time: number): void {
+    if (this.model) {
+      this.flameTime = Math.max(0, this.flameTime - dt);
+      for (const fl of this.model.flames) {
+        fl.visible = this.flameTime > 0;
+        if (fl.visible) {
+          const fade = Math.min(1, this.flameTime / 0.4);
+          const flick = 0.75 + Math.sin(time * 61 + fl.id) * 0.15 + Math.random() * 0.2;
+          fl.scale.set(1.2 * fade, 1.2 * fade, flick * 1.5 * fade);
+        }
+      }
+    }
     if (!this.dragging) {
       this.spin *= Math.exp(-dt * 2);
       this.angle += dt * 0.25 + this.spin;

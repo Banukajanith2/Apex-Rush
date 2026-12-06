@@ -286,7 +286,7 @@ export class App implements M.MenuCtx, DevHost {
   private playerChoice(): PlayerChoice {
     const s = this.save;
     const id = s.selectedCar;
-    return { name: s.playerName, carId: id, color: PAINTS[s.carColors[id] ?? 0]!.hex, vinyl: wornVinyl(s, id), upgrades: cleanUpgrades(id, s.upgrades[id]) };
+    return { name: s.playerName, carId: id, color: PAINTS[s.carColors[id] ?? 0]!.hex, vinyl: wornVinyl(s, id), nitro: s.carNitro[id] ?? 0, upgrades: cleanUpgrades(id, s.upgrades[id]) };
   }
 
   startCampaign(level: number): void {

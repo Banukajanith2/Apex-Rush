@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { vinylFinish, type CarId } from '@apex/shared';
+import { NITRO_COLORS, cleanNitro, vinylFinish, type CarId } from '@apex/shared';
 import { drawVinyl, type VinylPen } from './vinyls';
 import { carFontsReady, grilleTexture, plateTexture, tyreTexture } from './carTextures';
 
@@ -22,12 +22,14 @@ export interface CarModel {
   setColor(hex: number): void;
   /** Body graphics (VINYLS index; 0 = factory livery). */
   setVinyl(index: number): void;
+  /** Nitro flame colour (NITRO_COLORS index). */
+  setNitro(index: number): void;
   setGhost(on: boolean): void;
   dispose(): void;
 }
 
 export interface CarFactory {
-  create(id: CarId, color: number, vinyl?: number): CarModel;
+  create(id: CarId, color: number, vinyl?: number, nitro?: number): CarModel;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1661,7 +1663,7 @@ export function vinylThumb(id: CarId, color: number, vinyl: number): string {
 }
 
 export class ProceduralCarFactory implements CarFactory {
-  create(id: CarId, color: number, vinyl = 0): CarModel {
+  create(id: CarId, color: number, vinyl = 0, nitro = 0): CarModel {
     const d = DESIGNS[id];
     const b = getBuilt(id);
     const root = new THREE.Group();
@@ -1739,7 +1741,7 @@ export class ProceduralCarFactory implements CarFactory {
     // Nitro flames.
     const flames: THREE.Mesh[] = [];
     const flameMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0x4fc3ff).multiplyScalar(3),
+      color: new THREE.Color(NITRO_COLORS[cleanNitro(nitro)]!.flame).multiplyScalar(3),
       transparent: true,
       opacity: 0.9,
       blending: THREE.AdditiveBlending,
@@ -1777,6 +1779,9 @@ export class ProceduralCarFactory implements CarFactory {
         vinylNow = index;
         livery.draw(current, vinylNow);
         plain.color.setHex(vinylFinish(vinylNow) ?? current);
+      },
+      setNitro(index: number) {
+        flameMat.color.setHex(NITRO_COLORS[cleanNitro(index)]!.flame).multiplyScalar(3);
       },
       setGhost(on: boolean) {
         root.traverse((o) => {

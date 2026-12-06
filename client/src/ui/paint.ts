@@ -1,4 +1,4 @@
-import { PAINT_COST, VINYLS, rankSkinOpen, vinylRank, type CarId } from '@apex/shared';
+import { NITRO_COST, PAINT_COST, VINYLS, rankSkinOpen, vinylRank, type CarId } from '@apex/shared';
 import type { AudioEngine } from '../audio/audio';
 import type { SaveData } from '../save/saveStore';
 
@@ -18,6 +18,25 @@ export function repaint(save: SaveData, audio: AudioEngine, id: CarId, paint: nu
     audio.purchase();
   } else audio.click();
   save.carColors[id] = paint;
+  return true;
+}
+
+/**
+ * Changes a car's nitro colour. A car you own pays NITRO_COST per change; a car you don't own yet just picks the
+ * colour it comes with. Returns false (with the error sound) when the coins don't cover it.
+ */
+export function renitro(save: SaveData, audio: AudioEngine, id: CarId, nitro: number): boolean {
+  if ((save.carNitro[id] ?? 0) === nitro) return true;
+  if (save.ownedCars.includes(id)) {
+    if (save.coins < NITRO_COST) {
+      audio.error();
+      return false;
+    }
+    save.coins -= NITRO_COST;
+    audio.purchase();
+  } else audio.click();
+  if (nitro > 0) save.carNitro[id] = nitro;
+  else delete save.carNitro[id];
   return true;
 }
 

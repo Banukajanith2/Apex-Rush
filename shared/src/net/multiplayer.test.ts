@@ -53,10 +53,11 @@ describe('lobby', () => {
 
     host.setSettings({ trackId: 'neon', laps: 1, timeOfDay: 'night' });
     g1.setPick({ ready: true });
-    g2.setPick({ ready: true, carId: 'bruiser' });
+    g2.setPick({ ready: true, carId: 'bruiser', nitro: 2 });
     await flush();
     expect(g1.state.settings.trackId).toBe('neon');
     expect(host.state.seats.find((s) => s.name === 'Ivy')!.carId).toBe('bruiser');
+    expect(g1.state.seats.find((s) => s.name === 'Ivy')!.nitro).toBe(2);
     expect(host.canStart()).toBe(true);
 
     const starts: RaceStart[] = [];
@@ -66,6 +67,10 @@ describe('lobby', () => {
     expect(starts.length).toBe(3);
     expect(new Set(starts.map((s) => JSON.stringify(s))).size).toBe(1);
     expect(starts[0]!.grid.filter((g) => g.peer).length).toBe(3);
+    // Nitro colours travel to every racer's config (Ivy's green); a bad value from the wire falls back to blue.
+    const ivy = starts[0]!.grid.findIndex((g) => g.name === 'Ivy');
+    expect(multiplayerConfig(starts[1]!, 'x', false).racers[ivy]!.nitro).toBe(2);
+    expect(multiplayerConfig({ ...starts[0]!, grid: starts[0]!.grid.map((g) => ({ ...g, nitro: 99 })) }, 'x', false).racers[ivy]!.nitro).toBe(0);
     // Ready resets for the next race.
     expect(host.state.seats.filter((s) => !s.host).every((s) => !s.ready)).toBe(true);
   });

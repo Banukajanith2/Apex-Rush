@@ -55,3 +55,6 @@ export function countStars(mask: number): number {
 
 /** Repainting a car you own (the first paint of a new car is chosen with the purchase, free). */
 export const PAINT_COST = 50;
+
+/** Changing the nitro flame colour of a car you own: more than paint, well under a body design (1500+). */
+export const NITRO_COST = 400;

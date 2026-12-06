@@ -56,7 +56,7 @@ export class RaceController {
     this.camera = new THREE.PerspectiveCamera(64, 16 / 9, 0.3, 6000);
     this.chase = new ChaseCamera(this.camera);
     for (const r of this.session.racers) {
-      const model = factory.create(r.config.carId, r.config.color, r.config.vinyl ?? 0);
+      const model = factory.create(r.config.carId, r.config.color, r.config.vinyl ?? 0, r.config.nitro ?? 0);
       const night = config.timeOfDay === 'night';
       model.root.traverse((o) => {
         if (!(o as THREE.Mesh).isMesh) return;
