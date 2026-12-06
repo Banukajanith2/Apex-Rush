@@ -139,6 +139,8 @@ export class RaceScreen {
   private tutorialIdx = 0;
   private promptTimer = 0;
   private finishedLocal = false;
+  /** When the local player crossed the line (performance.now(), ms; 0 = not yet). */
+  finishedAt = 0;
   private resultSent = false;
   private wasNitro = false;
   /** Pass-by whooshes: the focused car's s last frame, and how far inside a tunnel the sound is (0..1). */
@@ -398,6 +400,7 @@ export class RaceScreen {
 
   private localFinished(position: number): void {
     this.finishedLocal = true;
+    this.finishedAt = performance.now();
     this.deps.audio.finish(position);
     const isTT = this.rc.session.config.mode === 'timetrial';
     this.hud.banner(isTT ? 'FINISH' : `${position === 1 ? '1ST' : position === 2 ? '2ND' : '3RD'} PLACE`, isTT ? '' : position === 1 ? 'Victory!' : '');

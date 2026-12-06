@@ -583,7 +583,16 @@ export class App implements M.MenuCtx, DevHost {
           else this.mainMenu();
         },
       });
-    }, 600);
+    }, this.resultsDelay());
+  }
+
+  /**
+   * Time to hold the finish shot before the results: at least 2 s after the player crossed the line, and never less
+   * than 0.6 s after the race closed (when the finish grace already used that time up).
+   */
+  private resultsDelay(): number {
+    const at = this.race?.finishedAt ?? 0;
+    return at ? Math.max(600, 2000 - (performance.now() - at)) : 600;
   }
 
   /** Dev test race finished: show the results screen without touching the save. */
@@ -595,7 +604,7 @@ export class App implements M.MenuCtx, DevHost {
       this.race.hud.clearCenter();
       this.audio.pauseRace(true);
       M.resultsScreen(this, view, { retry: () => this.startDevRace(this.lastDev!), menu: () => this.mainMenu() });
-    }, 600);
+    }, this.resultsDelay());
   }
 
   // ---- Attract mode (menu background) ------------------------------------------
