@@ -1,5 +1,5 @@
 import { copyCarState, createCarState, type CarState } from './car.js';
-import { carStats, type CarId, type CarStats } from './cars.js';
+import { carStats, cleanUpgrades, type CarId, type CarStats, type CarUpgrades } from './cars.js';
 import { SIM_DT } from './constants.js';
 import { createInput, decodeFrame, encodeFrame, type Input } from './input.js';
 import { RacerProgress, driveTick, type ProgressSnapshot } from './progress.js';
@@ -10,6 +10,8 @@ export interface GhostData {
   version: 1;
   trackId: string;
   carId: CarId;
+  /** The car's upgrades when the lap was set; missing in ghosts from before upgrades (those were fully upgraded). */
+  upgrades?: CarUpgrades;
   color: number;
   seed: number;
   /** Lap time in seconds (ticks * SIM_DT). */
@@ -48,12 +50,13 @@ export class GhostRecorder {
     this.n++;
   }
 
-  finish(trackId: string, carId: CarId, color: number, seed: number): GhostData | null {
+  finish(trackId: string, carId: CarId, color: number, seed: number, upgrades?: CarUpgrades): GhostData | null {
     if (!this.progress) return null;
     return {
       version: 1,
       trackId,
       carId,
+      ...(upgrades ? { upgrades: { ...upgrades } } : {}),
       color,
       seed,
       lapTime: this.n * SIM_DT,
@@ -76,7 +79,7 @@ export class GhostPlayer {
   constructor(readonly data: GhostData, private readonly track: Track) {
     this.frames = fromBase64(data.frames);
     this.progress = new RacerProgress(track);
-    this.stats = carStats(data.carId);
+    this.stats = carStats(data.carId, false, data.upgrades ? cleanUpgrades(data.carId, data.upgrades) : undefined);
     this.restart();
   }
 

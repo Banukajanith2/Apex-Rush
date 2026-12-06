@@ -925,3 +925,34 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 /* The overview fills the tab body exactly: the points chart takes whatever height is left, so it never scrolls. */
 .pf-body > .player-card { flex: 1 1 auto; min-height: 0; height: 100%; }
 .pf-chart-svg { min-height: 30px; }
+
+/* Garage upgrades. */
+.stat-head { display: flex; align-items: center; gap: 10px; min-height: 24px; }
+.stat-head label { flex: 1; }
+.stat-val { font: 700 15px var(--font-display); color: var(--ink); letter-spacing: 0.04em; }
+.stat-val small { font-size: 12px; color: var(--ink-dim); }
+.stat-max { min-width: 112px; text-align: right; font: 700 10px var(--font-display); letter-spacing: 0.2em; text-transform: uppercase; color: var(--good); }
+.stat-max.dim { color: var(--ink-dim); letter-spacing: 0.12em; }
+.upg-btn { min-width: 112px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 4px 10px; border: 0; cursor: pointer; outline: none;
+  background: rgba(255, 178, 26, 0.14); color: var(--accent); font: 700 12px var(--font-display); letter-spacing: 0.1em; text-transform: uppercase;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); transition: background 0.12s, color 0.12s, transform 0.1s; }
+.upg-btn svg { flex: none; }
+.upg-btn b { font-weight: 800; letter-spacing: 0.04em; }
+.upg-btn:hover, .upg-btn:focus { background: var(--accent); color: #14181c; }
+.upg-btn:active { transform: translateY(1px); }
+.upg-btn.cant { background: rgba(255, 255, 255, 0.06); color: var(--ink-dim); }
+.upg-btn.cant:hover, .upg-btn.cant:focus { background: rgba(255, 90, 90, 0.18); color: #ff9c9c; }
+.bar i.up { background: transparent; box-shadow: inset 0 0 0 1px rgba(143, 230, 255, 0.4); }
+.bar i.new { animation: barPop 0.55s ease-out; }
+@keyframes barPop {
+  0% { background: #fff; box-shadow: 0 0 14px var(--ice); transform: skewX(-18deg) scaleY(2.2); }
+  100% { transform: skewX(-18deg) scaleY(1); }
+}
+.upg-note { margin-top: -8px; }
+@media (prefers-reduced-motion: reduce) { .bar i.new { animation: none; } }
+.paint-cost { float: right; color: var(--ink-dim); letter-spacing: 0.12em; }
+.paint-cost .coin { vertical-align: -2px; }
+.confirm { max-width: 520px; padding: 28px 30px; display: flex; flex-direction: column; gap: 12px; }
+.confirm h2 { margin: 0; font: 800 italic 34px var(--font-display); text-transform: uppercase; }
+.confirm p { margin: 0; line-height: 1.45; }
+.confirm-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px; }

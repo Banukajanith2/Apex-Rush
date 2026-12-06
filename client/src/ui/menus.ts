@@ -13,6 +13,13 @@ import {
   TRACKS,
   getCarDef,
   tierOf,
+  STAT_KEYS,
+  PAINT_COST,
+  cleanUpgrades,
+  stockUpgrades,
+  upgradeCost,
+  upgradeSteps,
+  type StatKey,
   type CarId,
   type LocalRaceSession,
   type PlayerCard,
@@ -26,6 +33,7 @@ import type { NetInfo, RaceResult } from '../game/raceScreen';
 import type { GarageScene } from '../render/garage';
 import { fmtTime, h, hexColor, ordinal, svgEl } from './dom';
 import { ICONS } from './icons';
+import { repaint } from './paint';
 import { rankUpdate } from './rank';
 import type { StatsChange } from '../net/playerStats';
 
@@ -467,27 +475,71 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
   const paintOf = (id: CarId): number => s.carColors[id] ?? 0;
   const refreshCoins = (): void => coins.replaceChildren(coinPill(s));
 
+  const STAT_LABEL: Record<StatKey, string> = { speed: 'Speed', accel: 'Acceleration', handling: 'Handling', nitro: 'Nitro tank' };
+  /** The stat just upgraded: its new box pops and its button keeps the focus after the redraw. */
+  let justUpgraded: StatKey | null = null;
+  const upgrade = (k: StatKey): void => {
+    const u = cleanUpgrades(viewing, s.upgrades[viewing]);
+    if (u[k] >= upgradeSteps(viewing, k)) return;
+    const cost = upgradeCost(viewing, u[k]);
+    if (s.coins < cost) {
+      ctx.audio.error();
+      return;
+    }
+    s.coins -= cost;
+    u[k]++;
+    s.upgrades[viewing] = u;
+    ctx.persist();
+    ctx.audio.purchase();
+    justUpgraded = k;
+    renderInfo();
+    refreshCoins();
+    const again = info.querySelector<HTMLElement>(`[data-upg="${k}"]`) ?? info.querySelector<HTMLElement>('[data-nav]');
+    again?.focus();
+    justUpgraded = null;
+  };
+
   const renderInfo = (): void => {
     const def = getCarDef(viewing);
     const owned = s.ownedCars.includes(viewing);
     const selected = s.selectedCar === viewing;
-    const bars = (['speed', 'accel', 'handling', 'nitro'] as const).map((k) =>
-      h('div', { class: 'stat' },
-        h('label', null, k === 'accel' ? 'Acceleration' : k === 'nitro' ? 'Nitro tank' : k[0]!.toUpperCase() + k.slice(1)),
-        h('div', { class: 'bar' }, Array.from({ length: 10 }, (_, i) => h('i', { class: i < def.rating[k] ? 'on' : '' }))),
-      ),
-    );
+    const upg = owned ? cleanUpgrades(viewing, s.upgrades[viewing]) : stockUpgrades();
+    const bars = STAT_KEYS.map((k) => {
+      const steps = upgradeSteps(viewing, k);
+      const max = def.rating[k];
+      const now = max - steps + upg[k];
+      let ctl: Node = h('span', { class: 'stat-max' }, 'Max');
+      if (owned && upg[k] < steps) {
+        const cost = upgradeCost(viewing, upg[k]);
+        const b = h('button', { class: `upg-btn${s.coins < cost ? ' cant' : ''}`, 'data-nav': true, 'data-upg': k, title: `Upgrade ${STAT_LABEL[k].toLowerCase()} for ${cost} coins` },
+          svgEl(ICONS.up), h('span', null, 'Upgrade'), svgEl(ICONS.coin, 'coin'), h('b', null, cost.toLocaleString()));
+        b.addEventListener('click', () => upgrade(k));
+        ctl = b;
+      } else if (!owned) ctl = h('span', { class: 'stat-max dim' }, `Up to ${max}`);
+      return h('div', { class: 'stat' },
+        h('div', { class: 'stat-head' }, h('label', null, STAT_LABEL[k]), h('span', { class: 'stat-val' }, `${now}`, h('small', null, ` / ${max}`)), ctl),
+        h('div', { class: 'bar' }, Array.from({ length: 10 }, (_, i) =>
+          h('i', { class: i < now ? `on${justUpgraded === k && i === now - 1 ? ' new' : ''}` : i < max ? 'up' : '' }))),
+      );
+    });
+    const done = STAT_KEYS.reduce((t, k) => t + upg[k], 0);
+    const total = STAT_KEYS.reduce((t, k) => t + upgradeSteps(viewing, k), 0);
+    const upgNote = h('div', { class: 'dim small-note upg-note' },
+      owned ? (done >= total ? 'Fully upgraded.' : `Upgrades ${done}/${total}.`) : 'Stock ratings: outlined boxes are upgrades.',
+      ' Online races use full upgrades.');
     const swatches = h('div', { class: 'swatches' },
       PAINTS.map((p, i) => {
-        const sw = h('button', { class: `swatch-btn${paintOf(viewing) === i ? ' on' : ''}`, 'data-nav': true, title: p.name, style: `--sw:${hexColor(p.hex)}` });
+        const sw = h('button', { class: `swatch-btn${paintOf(viewing) === i ? ' on' : ''}`, 'data-nav': true, title: owned ? `${p.name} (${PAINT_COST} coins)` : p.name, style: `--sw:${hexColor(p.hex)}` });
         sw.addEventListener('click', () => {
-          ctx.audio.click();
-          s.carColors[viewing] = i;
+          if (!repaint(s, ctx.audio, viewing, i)) return;
           ctx.persist();
           scene.setColor(p.hex);
           swatches.querySelectorAll('.swatch-btn').forEach((x) => x.classList.remove('on'));
           sw.classList.add('on');
           paintName.textContent = p.name;
+          refreshCoins();
+          renderList();
+          info.querySelectorAll<HTMLElement>('.swatch-btn')[i]?.focus();
         });
         sw.addEventListener('focus', () => scene.setColor(p.hex));
         sw.addEventListener('blur', () => scene.setColor(PAINTS[paintOf(viewing)]!.hex));
@@ -512,6 +564,7 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
         }
         s.coins -= def.price;
         s.ownedCars.push(viewing);
+        s.upgrades[viewing] = stockUpgrades();
         s.selectedCar = viewing;
         ctx.persist();
         ctx.audio.purchase();
@@ -522,8 +575,9 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
       h('div', { class: 'ci-name' }, def.name),
       h('div', { class: 'ci-tag' }, def.tagline),
       h('div', { class: 'stats' }, bars),
-      h('div', { class: 'ci-paint' }, h('label', null, 'Paint ', paintName), swatches),
-      owned ? '' : h('div', { class: 'dim small-note' }, s.coins >= def.price ? 'All paints are free once you own it.' : `You need ${def.price - s.coins} more coins.`),
+      upgNote,
+      h('div', { class: 'ci-paint' }, h('label', null, 'Paint ', paintName, h('span', { class: 'paint-cost' }, owned ? h('span', null, 'Repaint ', svgEl(ICONS.coin, 'coin'), ` ${PAINT_COST}`) : 'Comes in this paint')), swatches),
+      owned ? '' : h('div', { class: 'dim small-note' }, s.coins >= def.price ? `Repainting it later costs ${PAINT_COST} coins.` : `You need ${(def.price - s.coins).toLocaleString()} more coins.`),
       action,
     );
   };
@@ -694,15 +748,25 @@ export function settingsPanel(ctx: MenuCtx, onClose: () => void, inRace = false)
     });
     return el;
   };
-  let confirmReset = false;
-  const resetBtn = btn(ctx, 'Reset progress', () => {
-    if (!confirmReset) {
-      confirmReset = true;
-      resetBtn.querySelector('span:last-child')!.textContent = 'Press again to erase everything';
-      resetBtn.classList.add('danger');
-      return;
-    }
-    ctx.resetProgress();
+  const resetBtn = btn(ctx, 'Reset full game', () => {
+    const close = (): void => {
+      ctx.overlay(null);
+      resetBtn.focus();
+    };
+    ctx.overlay(h('div', { class: 'overlay' },
+      h('div', { class: 'panel confirm' },
+        h('h2', null, 'Reset full game?'),
+        h('p', null, 'This erases your coins, cars, upgrades and paints, campaign levels and stars, best laps and ghosts. You start again with a stock Rookie.'),
+        h('p', { class: 'dim' }, 'Your multiplayer rank, record and match history stay, and so do your settings and name.'),
+        h('div', { class: 'confirm-foot' },
+          btn(ctx, 'Cancel', close, { cls: 'ghost', auto: true }),
+          btn(ctx, 'Reset everything', () => {
+            ctx.overlay(null);
+            ctx.resetProgress();
+          }, { cls: 'danger' }),
+        ),
+      ),
+    ), close);
   }, { cls: 'ghost small' });
   return h('div', { class: 'settings panel' },
     h('h2', null, 'Settings'),

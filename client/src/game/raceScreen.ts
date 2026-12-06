@@ -353,7 +353,7 @@ export class RaceScreen {
     const local = this.rc.local!;
     if (this.recorder.recording) {
       const cfg = this.rc.session.config;
-      const g = this.recorder.finish(cfg.trackId, local.config.carId, local.config.color, cfg.seed);
+      const g = this.recorder.finish(cfg.trackId, local.config.carId, local.config.color, cfg.seed, local.config.upgrades);
       if (g && lapTime < this.bestLap) {
         const pb = isFinite(this.bestLap);
         this.bestLap = lapTime;

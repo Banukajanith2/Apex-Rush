@@ -3,7 +3,7 @@
 import { TRACKS } from '../shared/src/tracks/index.js';
 import { buildTrack } from '../shared/src/track/track.js';
 import { LEVELS } from '../shared/src/campaign.js';
-import { CARS } from '../shared/src/cars.js';
+import { CARS, STAT_KEYS, totalUpgradeCost, upgradeCost, upgradeSteps } from '../shared/src/cars.js';
 import { PLACEMENT_BONUS, STAR_BONUS } from '../shared/src/economy.js';
 
 const coinsPerLap: Record<string, number> = {};
@@ -16,6 +16,16 @@ const profiles = [
   { name: 'normal', pick: 0.65, place: 2, stars: [true, false, true] },
   { name: 'good', pick: 0.8, place: 1, stars: [true, true, true] },
 ];
+for (const c of CARS) {
+  const steps = STAT_KEYS.map((k) => `${k} ${c.rating[k] - upgradeSteps(c.id, k)}->${c.rating[k]}`).join(', ');
+  console.log(`${c.name.padEnd(9)} price ${String(c.price).padStart(5)}  upgrades ${String(totalUpgradeCost(c.id)).padStart(5)} (first step ${upgradeCost(c.id, 0)})  ${steps}`);
+}
+const allUpg = CARS.reduce((t, c) => t + totalUpgradeCost(c.id), 0);
+console.log('roster', CARS.reduce((t, c) => t + c.price, 0), '+ all upgrades', allUpg);
+// A replayed race (quick race, 3 laps, normal player: 65% of coins, 2nd place) pays roughly:
+const replay = Math.round(coinsPerLap.skyline! * 3 * 0.65) + PLACEMENT_BONUS[1];
+console.log('quick race (3 laps Skyline, 2nd, 65% coins) ~', replay);
+
 const prices = CARS.filter((c) => c.price > 0).map((c) => ({ id: c.id, price: c.price }));
 const cumPrice = prices.reduce<number[]>((a, c) => [...a, (a.at(-1) ?? 0) + c.price], []);
 

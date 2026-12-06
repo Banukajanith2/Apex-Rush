@@ -30,6 +30,7 @@ export interface DevHost {
   startDevRace(o: DevRaceOptions): void;
   devAddCoins(n: number): void;
   devUnlockCars(): void;
+  devMaxUpgrades(): void;
   devUnlockLevels(): void;
   mainMenu(): void;
 }
@@ -106,6 +107,7 @@ export class DevPanel {
         h('div', { class: 'dev-btns wrap' },
           button('+5000 coins', () => this.host.devAddCoins(5000)),
           button('Unlock all cars', () => this.host.devUnlockCars()),
+          button('Max upgrades', () => this.host.devMaxUpgrades()),
           button('Unlock all levels', () => this.host.devUnlockLevels()),
         ),
       ),

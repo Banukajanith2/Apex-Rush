@@ -1,4 +1,4 @@
-import type { CarId } from './cars.js';
+import { upgradesAt, type CarId, type CarUpgrades } from './cars.js';
 import type { RaceConfig, RacerConfig } from './race.js';
 import type { TimeOfDay } from './track/track.js';
 
@@ -33,6 +33,7 @@ const RIVALS: RivalDef[] = [
 
 type Row = [LevelDef['trackId'], boolean, number, TimeOfDay, number];
 // track, reversed, laps, time of day, hazard density
+const LEVELS_TOTAL = 30;
 const ROWS: Row[] = [
   ['skyline', false, 1, 'day', 0],
   ['skyline', false, 1, 'day', 0.2],
@@ -91,30 +92,44 @@ const BOT_NAMES = ['Rex', 'Juno', 'Piston', 'Nova', 'Blaze', 'Echo', 'Dash', 'Mi
 const BOT_CARS: CarId[] = ['rookie', 'sprinter', 'drifter', 'bruiser', 'phantom', 'apex'];
 const BOT_COLORS = [0x2d8cf0, 0xf5c518, 0x2ed3a0, 0xff7a1a, 0x8b4dff, 0xe8303a, 0xf0f2f5];
 
+/**
+ * Bots' upgrade share at a campaign level: stock cars early, ramping up late to 90% by level 30. The player starts
+ * on stock cars too, and with the coins of a normal run owns cheaper cars than the field at any level.
+ */
+export function botUpgradeShare(level: number): number {
+  const t = Math.max(0, Math.min(1, (level - 1) / 29));
+  return t * t * 0.9;
+}
+
 export function botRacer(index: number, level: number, skill: number, avoidColor: number): RacerConfig {
   const name = BOT_NAMES[(level * 3 + index * 5) % BOT_NAMES.length]!;
   const carTier = Math.min(BOT_CARS.length - 1, Math.floor((level - 1) / 6) + (index % 2));
   let color = BOT_COLORS[(level + index * 2) % BOT_COLORS.length]!;
   if (color === avoidColor) color = BOT_COLORS[(level + index * 2 + 1) % BOT_COLORS.length]!;
-  return { id: `bot${index}`, name, carId: BOT_CARS[carTier]!, color, kind: 'bot', skill };
+  const carId = BOT_CARS[carTier]!;
+  return { id: `bot${index}`, name, carId, color, kind: 'bot', skill, upgrades: upgradesAt(carId, botUpgradeShare(level)) };
 }
 
 export interface PlayerChoice {
   name: string;
   carId: CarId;
   color: number;
+  upgrades?: CarUpgrades;
 }
 
 export function levelRaceConfig(def: LevelDef, player: PlayerChoice, seed: number): RaceConfig {
   const racers: RacerConfig[] = [];
   const bot0 = botRacer(0, def.level, def.botSkill, player.color);
   if (def.rival) {
-    racers.push({ id: 'rival', name: def.rival.name, carId: def.rival.carId, color: def.rival.color, kind: 'bot', skill: def.rival.skill, boss: true });
+    const r = def.rival;
+    // Rivals have the field's upgrades; the final one is fully upgraded.
+    const share = def.level >= LEVELS_TOTAL ? 1 : botUpgradeShare(def.level);
+    racers.push({ id: 'rival', name: r.name, carId: r.carId, color: r.color, kind: 'bot', skill: r.skill, boss: true, upgrades: upgradesAt(r.carId, share) });
     racers.push(bot0);
   } else {
     racers.push(bot0, botRacer(1, def.level, Math.max(0.1, def.botSkill - 0.08), player.color));
   }
-  racers.push({ id: 'you', name: player.name, carId: player.carId, color: player.color, kind: 'human' });
+  racers.push({ id: 'you', name: player.name, carId: player.carId, color: player.color, kind: 'human', ...(player.upgrades ? { upgrades: player.upgrades } : {}) });
   return {
     mode: 'campaign',
     trackId: def.trackId,

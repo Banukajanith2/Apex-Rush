@@ -1,4 +1,7 @@
-/** Coin payout rules. Balanced so a normal player can afford the full roster (4400) over the campaign. */
+/**
+ * Coin payout rules. Car prices and upgrades (cars.ts) cost about 44k in all: a normal campaign run affords the
+ * Sprinter and the Drifter; the rest takes replays and quick races (npx tsx scripts/economy.ts).
+ */
 export const PLACEMENT_BONUS = [50, 30, 15] as const;
 export const STAR_BONUS = [20, 20, 25] as const;
 export const STAR_LABELS = ['Finish in the top 2', 'Collect 70% of coins', 'Land a trick'] as const;
@@ -49,3 +52,6 @@ export function payout(o: RaceOutcome, previousStars: number): Payout {
 export function countStars(mask: number): number {
   return (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1);
 }
+
+/** Repainting a car you own (the first paint of a new car is chosen with the purchase, free). */
+export const PAINT_COST = 50;

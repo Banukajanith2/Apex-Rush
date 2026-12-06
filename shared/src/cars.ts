@@ -14,6 +14,7 @@ export interface CarDef {
   name: string;
   price: number;
   tagline: string;
+  /** Fully upgraded ratings. A newly bought car starts lower (see `upgradeSteps`). */
   rating: CarRating;
   /** Mass factor: >1 loses less speed on impacts. */
   mass: number;
@@ -29,11 +30,11 @@ export interface CarStats {
 
 export const CARS: readonly CarDef[] = [
   { id: 'rookie', name: 'Rookie', price: 0, tagline: 'Forgiving all-rounder', rating: { speed: 5, accel: 5, handling: 6, nitro: 5 }, mass: 1 },
-  { id: 'sprinter', name: 'Sprinter', price: 150, tagline: 'Explosive off the line', rating: { speed: 5, accel: 9, handling: 5, nitro: 4 }, mass: 0.9 },
-  { id: 'drifter', name: 'Drifter', price: 350, tagline: 'Lives sideways', rating: { speed: 6, accel: 6, handling: 9, nitro: 5 }, mass: 0.95 },
-  { id: 'bruiser', name: 'Bruiser', price: 700, tagline: 'Shrugs off hits, huge tank', rating: { speed: 7, accel: 4, handling: 4, nitro: 10 }, mass: 1.5 },
-  { id: 'phantom', name: 'Phantom', price: 1200, tagline: 'Slippery top speed', rating: { speed: 9, accel: 6, handling: 6, nitro: 6 }, mass: 0.95 },
-  { id: 'apex', name: 'Apex', price: 2000, tagline: 'Peak pace, twitchy', rating: { speed: 10, accel: 8, handling: 5, nitro: 6 }, mass: 1 },
+  { id: 'sprinter', name: 'Sprinter', price: 1000, tagline: 'Explosive off the line', rating: { speed: 5, accel: 9, handling: 5, nitro: 4 }, mass: 0.9 },
+  { id: 'drifter', name: 'Drifter', price: 2200, tagline: 'Lives sideways', rating: { speed: 6, accel: 6, handling: 9, nitro: 5 }, mass: 0.95 },
+  { id: 'bruiser', name: 'Bruiser', price: 3800, tagline: 'Shrugs off hits, huge tank', rating: { speed: 7, accel: 4, handling: 4, nitro: 10 }, mass: 1.5 },
+  { id: 'phantom', name: 'Phantom', price: 6000, tagline: 'Slippery top speed', rating: { speed: 9, accel: 6, handling: 6, nitro: 6 }, mass: 0.95 },
+  { id: 'apex', name: 'Apex', price: 9000, tagline: 'Peak pace, twitchy', rating: { speed: 10, accel: 8, handling: 5, nitro: 6 }, mass: 1 },
 ];
 
 export const PAINTS: readonly { name: string; hex: number }[] = [
@@ -53,6 +54,76 @@ export function getCarDef(id: CarId): CarDef {
   return c;
 }
 
+export type StatKey = keyof CarRating;
+export const STAT_KEYS: readonly StatKey[] = ['speed', 'accel', 'handling', 'nitro'];
+
+/** Upgrade level per stat, 0 (stock) to `upgradeSteps(car, stat)` (the rating in CARS). */
+export type CarUpgrades = Record<StatKey, number>;
+
+/** Share of each maxed rating that is bought back with upgrades (Rookie speed 5: stock 3, two upgrades). */
+export const UPGRADE_SHARE = 0.4;
+
+export function upgradeSteps(id: CarId, k: StatKey): number {
+  return Math.max(1, Math.round(getCarDef(id).rating[k] * UPGRADE_SHARE));
+}
+
+export function stockUpgrades(): CarUpgrades {
+  return { speed: 0, accel: 0, handling: 0, nitro: 0 };
+}
+
+export function maxUpgrades(id: CarId): CarUpgrades {
+  return { speed: upgradeSteps(id, 'speed'), accel: upgradeSteps(id, 'accel'), handling: upgradeSteps(id, 'handling'), nitro: upgradeSteps(id, 'nitro') };
+}
+
+/** Upgrades at a share (0..1) of every stat's steps, for bots that get better through the campaign. */
+export function upgradesAt(id: CarId, share: number): CarUpgrades {
+  const f = Math.max(0, Math.min(1, share));
+  const u = stockUpgrades();
+  for (const k of STAT_KEYS) u[k] = Math.round(upgradeSteps(id, k) * f);
+  return u;
+}
+
+/** Valid upgrade levels from untrusted data (a save, a ghost); missing stats are stock. */
+export function cleanUpgrades(id: CarId, raw: unknown): CarUpgrades {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const u = stockUpgrades();
+  for (const k of STAT_KEYS) {
+    const v = o[k];
+    u[k] = typeof v === 'number' && isFinite(v) ? Math.max(0, Math.min(upgradeSteps(id, k), Math.floor(v))) : 0;
+  }
+  return u;
+}
+
+/** Ratings with these upgrades; no upgrades given means fully upgraded. */
+export function upgradedRating(id: CarId, upg?: CarUpgrades): CarRating {
+  const r = getCarDef(id).rating;
+  if (!upg) return { ...r };
+  const out = { ...r };
+  for (const k of STAT_KEYS) out[k] = r[k] - upgradeSteps(id, k) + Math.max(0, Math.min(upgradeSteps(id, k), upg[k]));
+  return out;
+}
+
+export function isMaxed(id: CarId, upg: CarUpgrades): boolean {
+  return STAT_KEYS.every((k) => upg[k] >= upgradeSteps(id, k));
+}
+
+/** Price of one step per car: grows with the car's price. */
+function upgradeBase(id: CarId): number {
+  return 100 + getCarDef(id).price * 0.04;
+}
+
+/** Cost of buying upgrade level `level + 1` of a stat (each further step costs half the first one more). */
+export function upgradeCost(id: CarId, level: number): number {
+  return Math.round((upgradeBase(id) * (1 + 0.5 * level)) / 10) * 10;
+}
+
+/** Everything a car's upgrades cost from stock to max. */
+export function totalUpgradeCost(id: CarId): number {
+  let t = 0;
+  for (const k of STAT_KEYS) for (let l = 0; l < upgradeSteps(id, k); l++) t += upgradeCost(id, l);
+  return t;
+}
+
 export function statsFromRating(r: CarRating, mass: number): CarStats {
   return {
     topSpeed: 37 + r.speed * 1.4,
@@ -69,9 +140,13 @@ export function statsFromRating(r: CarRating, mass: number): CarStats {
  */
 export const BALANCE_KEEP = 0.28;
 
-export function carStats(id: CarId, balanced = false): CarStats {
+/**
+ * Physical stats. `upgrades` omitted = fully upgraded (multiplayer, old ghosts). Balanced cars ignore upgrades:
+ * every car races at its full spec pulled towards the roster average.
+ */
+export function carStats(id: CarId, balanced = false, upgrades?: CarUpgrades): CarStats {
   const d = getCarDef(id);
-  if (!balanced) return statsFromRating(d.rating, d.mass);
+  if (!balanced) return statsFromRating(upgradedRating(id, upgrades), d.mass);
   const avg = (k: keyof CarRating): number => CARS.reduce((t, c) => t + c.rating[k], 0) / CARS.length;
   const pull = (v: number, mean: number): number => mean + (v - mean) * BALANCE_KEEP;
   const r = d.rating;

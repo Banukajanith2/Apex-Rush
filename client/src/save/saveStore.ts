@@ -1,9 +1,9 @@
-import { CAMPAIGN_LENGTH, EMPTY_STATS, cleanStats, type CarId, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
+import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, cleanStats, cleanUpgrades, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
 import type { Quality } from '../render/renderer';
 import { cleanLog, emptyLog, type MpLog } from '../net/matchLog';
 import type { CameraMode } from '../render/chaseCamera';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 export interface Settings {
   volume: number;
@@ -26,6 +26,8 @@ export interface SaveData {
   selectedCar: CarId;
   /** Paint index per car. */
   carColors: Partial<Record<CarId, number>>;
+  /** Upgrade levels per owned car (stock when bought). */
+  upgrades: Partial<Record<CarId, CarUpgrades>>;
   campaign: {
     /** Star bitmask per level (bit0 top 2, bit1 coins, bit2 trick). */
     stars: number[];
@@ -56,6 +58,7 @@ export function defaultSave(): SaveData {
     ownedCars: ['rookie'],
     selectedCar: 'rookie',
     carColors: { rookie: 0 },
+    upgrades: { rookie: stockUpgrades() },
     campaign: { stars: new Array(CAMPAIGN_LENGTH).fill(0), passed: new Array(CAMPAIGN_LENGTH).fill(false) },
     bestLaps: {},
     ghosts: {},
@@ -78,7 +81,15 @@ type Migration = (data: Record<string, unknown>) => Record<string, unknown>;
  * Migrations keyed by the version they upgrade FROM. Add an entry whenever SaveData changes shape,
  * e.g. `1: (d) => ({ ...d, version: 2, newField: default })`.
  */
-const MIGRATIONS: Record<number, Migration> = {};
+const MIGRATIONS: Record<number, Migration> = {
+  // Upgrades arrived: the cars were bought when they were what is now fully upgraded, so owned cars stay maxed.
+  1: (d) => {
+    const owned = Array.isArray(d.ownedCars) ? (d.ownedCars as CarId[]) : ['rookie' as CarId];
+    const upgrades: Partial<Record<CarId, CarUpgrades>> = {};
+    for (const id of owned) if (CARS.some((c) => c.id === id)) upgrades[id] = maxUpgrades(id);
+    return { ...d, version: 2, upgrades };
+  },
+};
 
 export function migrate(raw: Record<string, unknown>): SaveData {
   let d = raw;
@@ -104,8 +115,12 @@ export function migrate(raw: Record<string, unknown>): SaveData {
     stars: Array.from({ length: CAMPAIGN_LENGTH }, (_, i) => out.campaign?.stars?.[i] ?? 0),
     passed: Array.from({ length: CAMPAIGN_LENGTH }, (_, i) => out.campaign?.passed?.[i] ?? false),
   };
+  out.ownedCars = out.ownedCars.filter((id, i, a) => CARS.some((c) => c.id === id) && a.indexOf(id) === i);
   if (!out.ownedCars.includes('rookie')) out.ownedCars.unshift('rookie');
   if (!out.ownedCars.includes(out.selectedCar)) out.selectedCar = 'rookie';
+  const upg = (out.upgrades ?? {}) as Record<string, unknown>;
+  out.upgrades = {};
+  for (const id of out.ownedCars) out.upgrades[id] = cleanUpgrades(id, upg[id]);
   return out;
 }
 

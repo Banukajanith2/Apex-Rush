@@ -13,6 +13,7 @@ import {
   passed,
   payout,
   starsFor,
+  type PlayerChoice,
   type RaceConfig,
   type TimeOfDay,
 } from '@apex/shared';
@@ -31,7 +32,7 @@ import { h } from './ui/dom';
 import { MenuNav } from './ui/nav';
 import * as M from './ui/menus';
 import { DevPanel, type DevHost, type DevRaceOptions } from './ui/devPanel';
-import { CAMPAIGN_LENGTH, CARS, countsForStats, humansIn, outcomeOf, parseRoomCode } from '@apex/shared';
+import { CAMPAIGN_LENGTH, CARS, cleanUpgrades, countsForStats, maxUpgrades, stockUpgrades, humansIn, outcomeOf, parseRoomCode } from '@apex/shared';
 import { playerStats } from './net/playerStats';
 import { addMatch, makeEntry } from './net/matchLog';
 
@@ -137,7 +138,15 @@ export class App implements M.MenuCtx, DevHost {
   }
 
   devUnlockCars(): void {
-    this.save.ownedCars = CARS.map((c) => c.id);
+    for (const c of CARS) if (!this.save.ownedCars.includes(c.id)) {
+      this.save.ownedCars.push(c.id);
+      this.save.upgrades[c.id] = stockUpgrades();
+    }
+    this.persist();
+  }
+
+  devMaxUpgrades(): void {
+    for (const id of this.save.ownedCars) this.save.upgrades[id] = maxUpgrades(id);
     this.persist();
   }
 
@@ -252,10 +261,10 @@ export class App implements M.MenuCtx, DevHost {
   }
 
   resetProgress(): void {
-    // The multiplayer record isn't progress: it lives online too, so it stays.
-    const mp = this.save.mp;
+    // Singleplayer progress only: the multiplayer record (it lives online too), the settings and the name stay.
+    const { mp, settings, playerName } = this.save;
     this.save = this.store.reset();
-    this.save.mp = mp;
+    Object.assign(this.save, { mp, settings, playerName });
     this.persist();
     this.applySettings();
     this.mainMenu();
@@ -273,9 +282,10 @@ export class App implements M.MenuCtx, DevHost {
     if (this.attract) this.renderer.setView(this.attract.world.scene, this.attract.camera, this.attract.world.sky.grade);
   }
 
-  private playerChoice(): { name: string; carId: SaveData['selectedCar']; color: number } {
+  private playerChoice(): PlayerChoice {
     const s = this.save;
-    return { name: s.playerName, carId: s.selectedCar, color: PAINTS[s.carColors[s.selectedCar] ?? 0]!.hex };
+    const id = s.selectedCar;
+    return { name: s.playerName, carId: id, color: PAINTS[s.carColors[id] ?? 0]!.hex, upgrades: cleanUpgrades(id, s.upgrades[id]) };
   }
 
   startCampaign(level: number): void {

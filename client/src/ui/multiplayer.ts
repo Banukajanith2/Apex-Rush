@@ -1,4 +1,5 @@
-import { CARS, MAX_PLAYERS, PAINTS, ROOM_ERROR_TEXT, TRACKS, getCarDef, getTrackDef, parseRoomCode, type LobbySettings, type PlayerPick, type RoomError, type TimeOfDay } from '@apex/shared';
+import { CARS, MAX_PLAYERS, PAINT_COST, PAINTS, ROOM_ERROR_TEXT, TRACKS, getCarDef, getTrackDef, parseRoomCode, type LobbySettings, type PlayerPick, type RoomError, type TimeOfDay } from '@apex/shared';
+import { repaint } from './paint';
 import { NetClient } from '../net/netClient';
 import { playerStats } from '../net/playerStats';
 import { profilePanel, rankLadder } from './profile';
@@ -190,10 +191,9 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
     carName.textContent = getCarDef(save.selectedCar).name;
     const cur = save.carColors[save.selectedCar] ?? 0;
     swatches.replaceChildren(...PAINTS.map((p, i) => {
-      const b = h('button', { class: `swatch-btn${i === cur ? ' on' : ''}`, 'data-nav': true, title: p.name, style: `--sw:${hexColor(p.hex)}` });
+      const b = h('button', { class: `swatch-btn${i === cur ? ' on' : ''}`, 'data-nav': true, title: i === cur ? p.name : `${p.name} (${PAINT_COST} coins)`, style: `--sw:${hexColor(p.hex)}` });
       b.addEventListener('click', () => {
-        ctx.audio.click();
-        save.carColors[save.selectedCar] = i;
+        if (!repaint(save, ctx.audio, save.selectedCar, i)) return;
         ctx.persist();
         client.lobby?.setPick({ color: p.hex });
         renderCar();

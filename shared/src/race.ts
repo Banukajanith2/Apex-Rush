@@ -1,6 +1,6 @@
 import { BotDriver } from './bot.js';
 import { CarEvent, createCarState, copyCarState, placeCar, type CarState } from './car.js';
-import { carStats, copyStats, type CarId, type CarStats } from './cars.js';
+import { carStats, copyStats, type CarId, type CarStats, type CarUpgrades } from './cars.js';
 import {
   BUMP_NITRO,
   BUMP_NITRO_MIN_DV,
@@ -48,6 +48,8 @@ export interface RacerConfig {
   boss?: boolean;
   /** Multiplayer: a bot filling an empty place (its kind is 'remote' on guests). */
   netBot?: boolean;
+  /** Upgrade levels; omitted = fully upgraded (multiplayer races everyone at full spec). */
+  upgrades?: CarUpgrades;
 }
 
 export interface RaceConfig {
@@ -183,7 +185,7 @@ export class LocalRaceSession implements RaceSession {
       placeCar(car, s, config.racers.length === 1 ? 0 : GRID_LANES[i % 3]!, 0);
       // An empty tank at the start (user): the first gears are heard, not skipped with nitro.
       car.nitro = 0;
-      const baseStats = carStats(rc.carId, !!config.balancedCars);
+      const baseStats = carStats(rc.carId, !!config.balancedCars, rc.upgrades);
       const progress = new RacerProgress(this.track);
       progress.init(car.s);
       const bot =
