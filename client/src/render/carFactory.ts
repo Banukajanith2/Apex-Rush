@@ -65,7 +65,6 @@ interface Design {
   vents?: boolean;
   scoop?: boolean;
   fin?: boolean;
-  intakes?: boolean;
   fenderVents?: boolean;
   rim: number;
   /** Rim design: solid star spokes, split twin spokes, cross-laced mesh, or deep dish with a wide lip. */
@@ -118,13 +117,13 @@ const DESIGNS: Record<CarId, Design> = {
     roof: [0.49, 0.67], wing: 'duck', splitter: 0.08, scoop: true,
     rim: 0x1c1d22, rimStyle: 'star', spokes: 5, caliper: 0xff7a1a, livery: 'muscle', number: '88', head: 0.4, headStyle: 'round', tailStyle: 'segments', plate: 'BRUISER',
   },
-  // Mid-engine supercar: cab-forward, low nose, side intakes.
+  // Mid-engine supercar: cab-forward, low nose.
   phantom: {
     length: 4.6, shift: 0.1, wheelR: 0.35, wheelBase: 2.7, track: 1.72, tireW: 0.3, flare: 0.08, fenderLift: 0.02,
     body: [[0, 0.13, 0.44, 0.46, 0.8], [0.04, 0.12, 0.52, 0.56, 0.9], [0.2, 0.14, 0.6, 0.62, 0.92], [0.3, 0.14, 0.64, 0.68, 0.93],
       [0.55, 0.14, 0.7, 0.78, 0.95], [0.8, 0.15, 0.74, 0.84, 0.95], [0.95, 0.2, 0.76, 0.86, 0.92], [1, 0.3, 0.72, 0.8, 0.84]],
     glass: [[0.28, 0.68, 0.78, 0.52], [0.42, 1.14, 0.7, 0.52], [0.54, 1.14, 0.66, 0.5], [0.8, 0.84, 0.58, 0.44]],
-    roof: [0.41, 0.55], wing: 'lip', splitter: 0.08, intakes: true,
+    roof: [0.41, 0.55], wing: 'lip', splitter: 0.08,
     rim: 0x7d838f, rimStyle: 'mesh', spokes: 10, caliper: 0xe8e8ea, livery: 'pin', number: '00', head: 0.3, headStyle: 'slit', tailStyle: 'line', plate: 'PHANTOM',
   },
   // Hypercar: very low, bubble canopy, shark fin, big wing.
@@ -133,7 +132,7 @@ const DESIGNS: Record<CarId, Design> = {
     body: [[0, 0.12, 0.4, 0.4, 0.82], [0.04, 0.11, 0.48, 0.46, 0.92], [0.2, 0.12, 0.56, 0.52, 0.94], [0.3, 0.12, 0.6, 0.6, 0.95],
       [0.55, 0.12, 0.66, 0.7, 0.96], [0.8, 0.13, 0.7, 0.76, 0.96], [0.95, 0.18, 0.72, 0.78, 0.94], [1, 0.28, 0.68, 0.72, 0.86]],
     glass: [[0.27, 0.6, 0.62, 0.42], [0.41, 1.06, 0.56, 0.42], [0.52, 1.06, 0.52, 0.4], [0.74, 0.76, 0.46, 0.32]],
-    roof: [0.4, 0.53], wing: 'big', splitter: 0.16, fin: true, intakes: true, fenderVents: true,
+    roof: [0.4, 0.53], wing: 'big', splitter: 0.16, fin: true, fenderVents: true,
     rim: 0x16171b, rimStyle: 'split', spokes: 10, caliper: 0x36e2ff, livery: 'chevron', number: '01', head: 0.32, headStyle: 'arrow', tailStyle: 'chevron', plate: 'APEX',
   },
 };
@@ -954,12 +953,6 @@ function buildDesign(d: Design): BuiltDesign {
     parts.box('paint', 0.66, 0.12, 0.85, 0, s.yt + 0.03, s.z, -slope);
     parts.box('gloss', 0.56, 0.07, 0.04, 0, s.yt + 0.055, s.z - 0.42, -slope);
   }
-  if (d.intakes) {
-    const s = S(0.57);
-    for (const sx of [-1, 1]) {
-      parts.box('gloss', 0.06, 0.2, 0.72, sx * s.hw * 0.985, (s.yb + s.ys) / 2 + 0.05, s.z, 0, sx * 0.05, sx * 0.1);
-    }
-  }
   if (d.fenderVents) {
     const t = tAt(d, -d.wheelBase / 2 + archR + 0.12);
     const s = S(t);
@@ -1277,6 +1270,7 @@ class LiveryPainter {
         }
         this.side([...up, ...down], neon);
         this.topRect(d.roof[0] - 0.02, d.roof[1] + 0.02, 0, 3, dark);
+        this.roundel(0.57, 0.4, 0.15, d.number, '#f2f3f6', '#17181d');
         this.text(0.82, 0.32, 0.07, 'PHANTOM', contrast);
         break;
       }
@@ -1288,7 +1282,7 @@ class LiveryPainter {
         this.side([[0.7, 0], [1, 0], [1, 1.5], [0.6, 1.5], [0.66, 0.5]], dark);
         this.topRect(0.74, 1, 0, 3, dark);
         this.sideRect(0.02, 0.62, 0.17, 0.2, neon);
-        this.roundel(0.35, 0.42, 0.13, d.number, '#f2f3f6', '#17181d');
+        this.roundel(0.57, 0.4, 0.15, d.number, '#f2f3f6', '#17181d');
         break;
     }
     this.sponsors();
