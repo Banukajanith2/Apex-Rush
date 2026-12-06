@@ -889,13 +889,24 @@ function buildDesign(d: Design): BuiltDesign {
   }
   parts.box('gloss', plateW + 0.03, plateH + 0.024, 0.014, 0, rPlateY, rPlateZ - 0.002);
   parts.add('plate', plateFace(true), 0, rPlateY, rPlateZ + 0.006);
-  const lowH = rear.yb - 0.14;
-  if (lowH > 0.02) parts.box('dark', rear.hw * 1.7, lowH, 0.05, 0, 0.14 + lowH / 2, zRear - 0.01);
-  parts.box('dark', rear.hw * 1.6, 0.025, 0.5, 0, 0.16, zRear - 0.2);
-  for (let i = 0; i < 5; i++) parts.box('dark', 0.02, 0.13, 0.42, (i - 2) * rear.hw * 0.32, 0.22, zRear - 0.18);
+  let tipZ = zRear + 0.03;
+  if (d.bumper) {
+    // Full-width black lower valance tucked under the bumper (a narrower diffuser block hung there on its own),
+    // with short fins under it; the tips poke out through it.
+    const vw = S(0.99).hw * 2 - 0.02;
+    const vd = 0.32;
+    parts.add('dark', new RoundedBoxGeometry(vw, 0.2, vd, 3, 0.04), 0, 0.25, zRear + 0.02 - vd / 2);
+    for (let i = 0; i < 4; i++) parts.box('dark', 0.02, 0.06, 0.26, (i - 1.5) * 0.2, 0.14, zRear - 0.12);
+    tipZ = zRear + 0.07;
+  } else {
+    const lowH = rear.yb - 0.14;
+    if (lowH > 0.02) parts.box('dark', rear.hw * 1.7, lowH, 0.05, 0, 0.14 + lowH / 2, zRear - 0.01);
+    parts.box('dark', rear.hw * 1.6, 0.025, 0.5, 0, 0.16, zRear - 0.2);
+    for (let i = 0; i < 5; i++) parts.box('dark', 0.02, 0.13, 0.42, (i - 2) * rear.hw * 0.32, 0.22, zRear - 0.18);
+  }
   const exhausts: THREE.Vector3[] = [];
   for (const sx of [-1, 1]) {
-    const p = new THREE.Vector3(sx * rear.hw * 0.42, 0.27, zRear + 0.03);
+    const p = new THREE.Vector3(sx * rear.hw * 0.42, 0.27, tipZ);
     // Closed tip (single-sided open tubes showed as half crescents), rolled lip and a dark bore.
     parts.add('metal', new THREE.CylinderGeometry(0.058, 0.052, 0.16, 18).rotateX(Math.PI / 2), p.x, p.y, p.z - 0.05);
     parts.add('metal', new THREE.TorusGeometry(0.054, 0.006, 6, 18), p.x, p.y, p.z + 0.03);
