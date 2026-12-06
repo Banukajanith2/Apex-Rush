@@ -1,4 +1,6 @@
+import type { CarId } from '@apex/shared';
 import GAINS from './gains.json';
+import { CAR_CLIPS, CAR_SOUND_PROFILE, PlayerEngine, type CarSoundBank, type PlayerEngineInput } from './carSounds';
 
 /**
  * All game audio. Music and the sampled effects live in public/audio (see CREDITS.md); engines, drift screech, nitro
@@ -29,8 +31,29 @@ const CROSSFADE = 6;
 /** Race music fades in over this many seconds after the start. */
 const RACE_FADE_IN = 7;
 
-export type SampleName = 'ui/move' | 'ui/select' | 'ui/back' | 'ui/purchase' | 'ui/car-select' | 'race/brake' | 'race/coin' | 'race/crash' | 'race/nitro' | 'race/start';
-const SAMPLES: SampleName[] = ['ui/move', 'ui/select', 'ui/back', 'ui/purchase', 'ui/car-select', 'race/brake', 'race/coin', 'race/crash', 'race/nitro', 'race/start'];
+export type SampleName =
+  | 'ui/move' | 'ui/select' | 'ui/back' | 'ui/purchase' | 'ui/car-select'
+  | 'race/brake' | 'race/coin' | 'race/crash' | 'race/nitro' | 'race/start'
+  | 'race/door' | 'race/horn' | 'race/drift-1' | 'race/drift-2' | 'race/drift-3' | 'race/drift-4';
+const SAMPLES: SampleName[] = [
+  'ui/move', 'ui/select', 'ui/back', 'ui/purchase', 'ui/car-select',
+  'race/brake', 'race/coin', 'race/crash', 'race/nitro', 'race/start',
+  'race/door', 'race/horn', 'race/drift-1', 'race/drift-2', 'race/drift-3', 'race/drift-4',
+];
+const DRIFTS: SampleName[] = ['race/drift-1', 'race/drift-2', 'race/drift-3', 'race/drift-4'];
+/** Player engine samples, relative to the other race sounds. */
+const PLAYER_ENGINE_LEVEL = 0.85;
+/** Drift screech samples. */
+const DRIFT_LEVEL = 0.5;
+/** The door shuts, then the starter turns this many seconds later. */
+const DOOR_TO_START = 0.65;
+
+/** The player's car for a race: its engine plays samples instead of the synth voice. */
+export interface PlayerCarSound {
+  index: number;
+  carId: CarId;
+  topSpeed: number;
+}
 
 /** One streamed music file: an <audio> element routed through its own fade gain. */
 interface Deck {
@@ -78,6 +101,17 @@ export class AudioEngine {
   private lastUi = 0;
   /** Car count of a race started before the first user gesture; its voices are created on unlock. */
   private pendingRace = 0;
+  private pendingPlayer: PlayerCarSound | undefined;
+  /** Decoded engine profiles (public/audio/cars/<profile>), loaded in the background after the startup sounds. */
+  private banks = new Map<string, Promise<CarSoundBank | null>>();
+  private playerEngine: PlayerEngine | null = null;
+  private playerIndex = -1;
+  /** Bumped by every startRace/stopRace, so a bank that finishes loading late doesn't start an old race's engine. */
+  private raceToken = 0;
+  /** The drift screech currently playing (a chain of samples while the slide lasts). */
+  private driftVoice: { src: AudioBufferSourceNode; gain: GainNode; name: SampleName; started: number; len: number } | null = null;
+  private lastDrift: SampleName | null = null;
+  private hornVoice: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   /** Menu theme element created at page load so it is already buffered when the first gesture arrives. */
   private menuEl: HTMLAudioElement | null = null;
 
@@ -104,6 +138,34 @@ export class AudioEngine {
     this.loadTotal = tasks.length;
     for (const t of tasks) void t.then(() => this.loadDone++);
     this.loaded = Promise.all(tasks).then(() => undefined);
+    // Engine sounds aren't needed on the title screen: fetch them once the startup sounds are in.
+    void this.loaded.then(() => this.loadBank(CAR_SOUND_PROFILE.rookie));
+  }
+
+  /** Fetches and decodes one engine profile (cached). Null if it can't be loaded: the synth engine plays instead. */
+  private loadBank(profile: string): Promise<CarSoundBank | null> {
+    let p = this.banks.get(profile);
+    if (p) return p;
+    p = (async () => {
+      const OAC = window.OfflineAudioContext || (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+      if (!OAC) return null;
+      const ctx = new OAC(2, 1, 48000);
+      const bank: CarSoundBank = { profile, buffers: new Map(), gains: new Map() };
+      await Promise.all(CAR_CLIPS.map(async (clip) => {
+        const file = `cars/${profile}/${clip}.mp3`;
+        try {
+          const res = await fetch(`${AUDIO_BASE}${file}`);
+          if (!res.ok) return;
+          bank.buffers.set(clip, await ctx.decodeAudioData(await res.arrayBuffer()));
+          bank.gains.set(clip, FILE_GAIN[file] ?? 1);
+        } catch {
+          // Missing clip: that state stays silent or keeps the previous clip.
+        }
+      }));
+      return bank.buffers.has('start') && bank.buffers.has('gear-1') ? bank : null;
+    })();
+    this.banks.set(profile, p);
+    return p;
   }
 
   /** 0..1 share of the startup audio that is ready. */
@@ -139,7 +201,7 @@ export class AudioEngine {
       this.musicMode = 'off';
       if (mode === 'menu') this.playMenuMusic();
       else if (mode === 'race') this.prepareRaceMusic();
-      if (this.pendingRace) this.startRace(this.pendingRace);
+      if (this.pendingRace) this.startRace(this.pendingRace, this.pendingPlayer);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
@@ -363,12 +425,30 @@ export class AudioEngine {
     return { src, gain, filter };
   }
 
-  /** Create continuous voices for a race with `cars` cars. Index `local` is the player. */
-  startRace(cars: number): void {
+  /**
+   * Create continuous voices for a race with `cars` cars. With `player`, that car's engine plays its sampled sound
+   * profile: the door shuts, the engine starts and idles, then gears follow the speed.
+   */
+  startRace(cars: number, player?: PlayerCarSound): void {
     this.pendingRace = cars;
+    this.pendingPlayer = player;
     if (!this.ctx) return;
     this.stopRace();
+    this.pendingRace = cars;
+    this.pendingPlayer = player;
     const ctx = this.ctx;
+    const token = this.raceToken;
+    if (player) {
+      this.playerIndex = player.index;
+      this.play('race/door', 0.8);
+      const t0 = performance.now();
+      void this.loadBank(CAR_SOUND_PROFILE[player.carId] ?? 'car-1').then((bank) => {
+        if (!bank || token !== this.raceToken || !this.ctx) return;
+        // A slow download: start the engine straight away instead of waiting the rest of the door delay.
+        const late = (performance.now() - t0) / 1000;
+        this.playerEngine = new PlayerEngine(this.ctx, this.raceBus, bank, player.topSpeed, PLAYER_ENGINE_LEVEL, Math.max(0, DOOR_TO_START - late));
+      });
+    }
     this.raceBus.gain.cancelScheduledValues(0);
     this.raceBus.gain.setValueAtTime(1, ctx.currentTime);
     for (let i = 0; i < cars; i++) {
@@ -410,13 +490,26 @@ export class AudioEngine {
   pauseRace(paused: boolean): void {
     if (!this.ctx) return;
     this.raceBus.gain.setTargetAtTime(paused ? 0 : 1, this.ctx.currentTime, 0.06);
-    if (paused) this.brake(false);
+    if (paused) {
+      this.brake(false);
+      this.drift(false);
+    }
   }
 
   stopRace(): void {
     this.pendingRace = 0;
+    this.pendingPlayer = undefined;
+    this.raceToken++;
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
+    this.playerEngine?.dispose();
+    this.playerEngine = null;
+    this.playerIndex = -1;
+    this.drift(false);
+    if (this.hornVoice) {
+      this.hornVoice.src.stop(t + 0.1);
+      this.hornVoice = null;
+    }
     for (const e of this.engines) {
       e.gain.gain.setTargetAtTime(0, t, 0.05);
       e.osc1.stop(t + 0.3);
@@ -434,6 +527,11 @@ export class AudioEngine {
   engine(i: number, speed: number, throttle: number, nitro: boolean, distance: number, pan: number, airborne: boolean): void {
     const e = this.engines[i];
     if (!e || !this.ctx) return;
+    if (i === this.playerIndex && this.playerEngine?.running) {
+      // The sampled engine has taken over this car.
+      e.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+      return;
+    }
     const v = Math.max(0, speed);
     let g = 1;
     while (g < GEARS.length - 1 && v > GEARS[g]!) g++;
@@ -452,6 +550,71 @@ export class AudioEngine {
     const base = distance < 1 ? 0.09 + throttle * 0.06 : 0.13;
     e.gain.gain.setTargetAtTime(base * att, t, 0.05);
     e.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.05);
+  }
+
+  /** Per-frame update of the player's sampled engine (no-op until its sounds are loaded). */
+  playerCar(input: PlayerEngineInput): void {
+    this.playerEngine?.update(input);
+  }
+
+  /**
+   * Drift screech from the recorded samples: a random one starts when the slide starts; a long slide chains the next
+   * one in before the current one dies away; the end of the slide lets it fade.
+   */
+  drift(on: boolean, speed = 0): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const cur = this.driftVoice;
+    if (!on) {
+      if (cur) {
+        cur.gain.gain.setTargetAtTime(0, t, 0.09);
+        cur.src.stop(t + 0.5);
+        this.driftVoice = null;
+      }
+      return;
+    }
+    if (cur && t - cur.started < cur.len * 0.55) return;
+    let name = DRIFTS[Math.floor(Math.random() * DRIFTS.length)]!;
+    if (name === this.lastDrift) name = DRIFTS[(DRIFTS.indexOf(name) + 1) % DRIFTS.length]!;
+    const buf = this.buffers.get(name);
+    if (!buf) return;
+    this.lastDrift = name;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = 0.96 + Math.random() * 0.08;
+    const g = this.ctx.createGain();
+    const level = DRIFT_LEVEL * Math.min(1, 0.55 + speed / 60) * (FILE_GAIN[`sfx/${name}.mp3`] ?? 1);
+    // A chained sample fades in over the old one's tail; the first of a slide bites at once.
+    g.gain.setValueAtTime(cur ? 0 : level * 0.6, t);
+    g.gain.linearRampToValueAtTime(level, t + (cur ? 0.25 : 0.05));
+    src.connect(g).connect(this.raceBus);
+    // The recordings open with a short quiet lead-in: skip it.
+    src.start(t, cur ? 0.12 : 0.18);
+    if (cur) {
+      cur.gain.gain.setTargetAtTime(0, t + 0.1, 0.12);
+      cur.src.stop(t + 0.8);
+    }
+    this.driftVoice = { src, gain: g, name, started: t, len: buf.duration / src.playbackRate.value };
+  }
+
+  /** H: the horn. A new press restarts it. */
+  horn(): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (this.hornVoice) {
+      this.hornVoice.gain.gain.setTargetAtTime(0, t, 0.02);
+      this.hornVoice.src.stop(t + 0.1);
+    }
+    const v = this.play('race/horn', 0.7);
+    if (!v) {
+      this.tone('square', 415, 415, 0.5, 0.06);
+      this.tone('square', 523, 523, 0.5, 0.05);
+      return;
+    }
+    // Through the race bus, so pausing silences it like the engine.
+    v.gain.disconnect();
+    v.gain.connect(this.raceBus);
+    this.hornVoice = v;
   }
 
   /** `draft`: 0-1 slipstream strength (an airy swell on the wind loop). */
@@ -490,7 +653,9 @@ export class AudioEngine {
   loops(drift: number, nitro: boolean, speed: number, draft = 0, tunnel = 0): void {
     if (!this.ctx || !this.screech || !this.whoosh || !this.wind) return;
     const t = this.ctx.currentTime;
-    this.screech.gain.gain.setTargetAtTime(drift * 0.16, t, 0.04);
+    // The recorded drift samples (drift()) replace the synth screech once they are loaded.
+    const sampled = this.buffers.has('race/drift-1');
+    this.screech.gain.gain.setTargetAtTime(sampled ? 0 : drift * 0.16, t, 0.04);
     // A slow wobble, not a new random pitch every frame (that sounded like static).
     this.screech.filter.frequency.setTargetAtTime(1800 + Math.sin(t * 7) * 140 + Math.sin(t * 2.3) * 90, t, 0.06);
     this.whoosh.gain.gain.setTargetAtTime(nitro ? 0.22 : 0, t, 0.08);

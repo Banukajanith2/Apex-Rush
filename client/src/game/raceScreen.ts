@@ -135,6 +135,7 @@ export class RaceScreen {
   /** Time of the last whoosh per side (left, centre, right): dense streets would otherwise hiss continuously. */
   private readonly passAt = [0, 0, 0];
   private wasBraking = false;
+  private slideHold = 0;
   onResult: ((r: RaceResult) => void) | null = null;
 
   constructor(readonly setup: RaceSetup, private readonly deps: RaceDeps) {
@@ -166,7 +167,8 @@ export class RaceScreen {
       this.ghostView.hidden = true;
     }
 
-    deps.audio.startRace(s.racers.length);
+    const me = s.localIndex >= 0 ? s.racers[s.localIndex] : undefined;
+    deps.audio.startRace(s.racers.length, me ? { index: s.localIndex, carId: me.config.carId, topSpeed: me.baseStats.topSpeed } : undefined);
     rc.hooks = {
       onTick: () => this.onTick(),
       onEvent: (e) => this.onEvent(e),
@@ -437,6 +439,17 @@ export class RaceScreen {
       const silent = rc.paused || v.hidden;
       a.engine(i, silent ? 0 : r.car.v, silent ? 0 : r.input.throttle, r.car.nitroActive, v.hidden ? 1e4 : dist, pan, r.car.airborne);
     });
+    if (local && !rc.paused) {
+      a.playerCar({
+        v: local.car.v,
+        throttle: local.input.throttle,
+        brake: local.input.brake,
+        nitro: local.car.nitroActive,
+        airborne: local.car.airborne,
+        countdown: s.phase === 'countdown',
+      });
+      if (this.deps.keyboard.consume('KeyH') && !s.over) a.horn();
+    }
     const fr = s.racers[rc.focus]!;
     const ev = this.frameEvents[rc.focus]!;
     const str = this.frameStrength[rc.focus]!;
@@ -446,6 +459,9 @@ export class RaceScreen {
       const inTunnel = (sampleTrack(track, fr.car.s, _ts).flags & TrackFlag.TUNNEL) !== 0;
       this.tunnelMix += ((inTunnel ? 1 : 0) - this.tunnelMix) * Math.min(1, dt * 5);
       a.loops(sliding, fr.car.nitroActive, fr.car.v, fr.car.draft * fr.car.towPower, this.tunnelMix);
+      // A short hold: a slide that drops out for a frame or two keeps its screech instead of restarting a sample.
+      this.slideHold = sliding ? 0.15 : this.slideHold - dt;
+      a.drift(this.slideHold > 0, fr.car.v);
       // Whoosh past lamp posts, trees, signs, gantries, pylons and tunnel mouths.
       if (this.passS !== null && !fr.car.falling) {
         const moved = loopDelta(this.passS, fr.car.s, track.length);
@@ -497,6 +513,7 @@ export class RaceScreen {
       }
     } else {
       a.loops(0, false, 0);
+      a.drift(false);
     }
     for (let i = 0; i < this.frameEvents.length; i++) {
       this.frameEvents[i] = 0;

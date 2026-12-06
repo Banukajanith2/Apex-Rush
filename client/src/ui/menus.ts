@@ -727,7 +727,7 @@ export function settingsPanel(ctx: MenuCtx, onClose: () => void, inRace = false)
       h('div', { class: 'ctl-grid' },
         ...([
           [['W', '↑'], 'Accelerate'], [['S', '↓'], 'Brake / reverse'], [['A', 'D'], 'Steer'], [['Space'], 'Drift'],
-          [['Shift'], 'Nitro'], [['T'], 'Trick in the air'], [['R'], 'Back to checkpoint'], [['C'], 'Camera'], [['Esc'], 'Pause'],
+          [['Shift'], 'Nitro'], [['T'], 'Trick in the air'], [['R'], 'Back to checkpoint'], [['H'], 'Horn'], [['C'], 'Camera'], [['Esc'], 'Pause'],
         ] as [string[], string][]).map(([k, l]) => h('div', { class: 'ctl' }, h('span', null, k.map((x) => h('kbd', null, x))), h('span', null, l))),
       ),
     ),

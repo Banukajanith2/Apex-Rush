@@ -1,6 +1,6 @@
 /* global fetch, OfflineAudioContext -- these run inside page.evaluate (browser). */
 /**
- * Measures the loudness of every file in public/audio (K-weighted, gated RMS, an approximation of LUFS)
+ * Measures the loudness of every file in public/audio (music, sfx, cars/<profile>) (K-weighted, gated RMS, an approximation of LUFS)
  * and writes src/audio/gains.json with the gain that brings each file to its group's target.
  * Needs the dev server on :5180. Usage: node e2e/loudness.mjs
  */
@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const files = ['music', 'sfx/ui', 'sfx/race'].flatMap((g) => readdirSync(join(root, 'public/audio', g)).filter((f) => f.endsWith('.mp3')).map((f) => `${g}/${f}`));
+const carDirs = readdirSync(join(root, 'public/audio/cars')).map((d) => `cars/${d}`);
+const files = ['music', 'sfx/ui', 'sfx/race', ...carDirs].flatMap((g) => readdirSync(join(root, 'public/audio', g)).filter((f) => f.endsWith('.mp3')).map((f) => `${g}/${f}`));
 
 const browser = await chromium.launch();
 const page = await browser.newPage();
@@ -67,7 +68,7 @@ const result = await page.evaluate(async (list) => {
 await browser.close();
 
 // Targets: music sits under the engines, sfx are short and need a little more level.
-const TARGET = { music: -20, sfx: -18 };
+const TARGET = { music: -20, sfx: -18, cars: -18 };
 const gains = {};
 for (const [f, m] of Object.entries(result)) {
   const g = f.split('/')[0];
