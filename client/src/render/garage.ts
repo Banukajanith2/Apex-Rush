@@ -569,11 +569,11 @@ export class GarageScene {
     if (w > 0) {
       // A slow low arc round the front; the car sits right of centre, leaving the left for its name.
       const a = showroomOrbit(t);
-      const r = 8.4 - Math.min(1, t / 5) * 0.7;
+      const r = 8.9 - Math.min(1, t / 5) * 0.6;
       const orbit = new THREE.Vector3(-0.4 + Math.sin(a) * r, 0.9 + Math.sin(t * 0.35) * 0.12, Math.cos(a) * r);
       const right = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a));
       home.lerp(orbit, w);
-      look.lerp(new THREE.Vector3(-0.4, 0.55, 0).addScaledVector(right, -1.9), w);
+      look.lerp(new THREE.Vector3(-0.4, 0.55, 0).addScaledVector(right, -1.2), w);
     }
     this.camera.position.copy(home);
     this.camera.lookAt(look);
