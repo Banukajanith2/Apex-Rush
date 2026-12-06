@@ -1,6 +1,7 @@
 import { CARS, MAX_PLAYERS, PAINT_COST, PAINTS, ROOM_ERROR_TEXT, TRACKS, getCarDef, getTrackDef, parseRoomCode, type LobbySettings, type PlayerPick, type RoomError, type TimeOfDay } from '@apex/shared';
 import { repaint, wornVinyl } from './paint';
 import { NetClient } from '../net/netClient';
+import { randomName } from '../save/saveStore';
 import { playerStats } from '../net/playerStats';
 import { profilePanel, rankLadder } from './profile';
 import { seatRank } from './rank';
@@ -28,9 +29,9 @@ function watchStats(ctx: MenuCtx, fn: () => void): void {
 
 function playerName(ctx: MenuCtx): string {
   const s = ctx.save;
-  // 'You' is the singleplayer default; online the others need something to call you.
-  if (!s.playerName || s.playerName === 'You') {
-    s.playerName = `Racer${10 + Math.floor(Math.random() * 90)}`;
+  // One name for singleplayer and multiplayer (the profile card edits the same field).
+  if (!s.playerName) {
+    s.playerName = randomName();
     ctx.persist();
   }
   return s.playerName;

@@ -28,6 +28,7 @@ import { AudioEngine } from './audio/audio';
 import { RaceScreen, type RaceResult, type RaceSetup } from './game/raceScreen';
 import { RaceController } from './game/raceController';
 import { GarageScene } from './render/garage';
+import { awardRace } from './save/profile';
 import { LocalStorageSaveStore, type SaveData, type SaveStore } from './save/saveStore';
 import { h } from './ui/dom';
 import { MenuNav } from './ui/nav';
@@ -542,6 +543,14 @@ export class App implements M.MenuCtx, DevHost {
         view.pbBonus = TIME_TRIAL_PB_BONUS;
         s.coins += TIME_TRIAL_PB_BONUS;
       }
+    }
+    // Profile: XP, career and titles (every mode; dev races returned above).
+    if (cfg.mode !== 'attract') {
+      const rival = cfg.mode === 'campaign' && r.beatRival ? r.setup.level?.rival?.name ?? null : null;
+      view.xp = awardRace(s, {
+        mode: cfg.mode, position: r.position, laps: cfg.laps, ...r.feats, tricks: r.tricks, coins: r.coinsCollected,
+        rivalBeaten: rival, personalBest: view.newBest && cfg.mode === 'timetrial',
+      });
     }
     this.persist();
     this.nav.enabled = true;

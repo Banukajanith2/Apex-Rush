@@ -77,6 +77,18 @@ export interface RaceResult {
   /** Best lap ghost recorded this race (time trial). */
   bestGhost: GhostData | null;
   beatRival: boolean | null;
+  /** The player's race in numbers (profile XP and career). */
+  feats: RaceTally;
+}
+
+/** Counted for the local player while racing (until they finish). */
+export interface RaceTally {
+  driftTime: number;
+  drifts: number;
+  overtakes: number;
+  closePasses: number;
+  slingshots: number;
+  nitroTime: number;
 }
 
 export interface RaceDeps {
@@ -113,6 +125,7 @@ export class RaceScreen {
   private netTimer = 0;
   /** Nitro bottles picked up in a run (one toast counts them up). */
   private bottleRun = 0;
+  private readonly tally: RaceTally = { driftTime: 0, drifts: 0, overtakes: 0, closePasses: 0, slingshots: 0, nitroTime: 0 };
   private bottleAt = -Infinity;
   private readonly tagLayer: HTMLElement | null = null;
   readonly effects: Effects;
@@ -317,6 +330,8 @@ export class RaceScreen {
         break;
       case 'nitroBonus':
         if (e.racer === li && local && !local.finished) {
+          if (e.kind === 'overtake') this.tally.overtakes++;
+          else if (e.kind === 'closePass') this.tally.closePasses++;
           a.nitroBonus(e.kind === 'closePass');
           const what = e.kind === 'overtake' ? 'OVERTAKE' : e.kind === 'closePass' ? 'CLOSE PASS' : 'BUMP';
           this.hud.toast(`${what}  +${e.amount} NITRO`, 'good');
@@ -419,6 +434,7 @@ export class RaceScreen {
       bestLap: local?.bestLap ?? Infinity,
       bestGhost: this.bestGhost,
       beatRival: boss && local ? local.position < boss.position : null,
+      feats: { ...this.tally },
     });
   }
 
@@ -434,6 +450,13 @@ export class RaceScreen {
     }
     if (!rc.paused) {
       this.effects.update(dt, rc.views, rc.focus, rc.chase, this.frameEvents, this.frameStrength);
+      if (local && s.phase === 'racing' && !local.finished) {
+        const le = this.frameEvents[s.localIndex] ?? 0;
+        if (local.car.drifting) this.tally.driftTime += dt;
+        if (local.car.nitroActive) this.tally.nitroTime += dt;
+        if (le & CarEvent.DRIFT_BOOST) this.tally.drifts++;
+        if (le & CarEvent.SLINGSHOT) this.tally.slingshots++;
+      }
     }
     this.updateNameTags();
     this.updateNet(dt);

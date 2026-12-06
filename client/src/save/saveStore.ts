@@ -1,4 +1,4 @@
-import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, cleanStats, cleanUpgrades, cleanNitro, cleanVinyl, vinylRank, vinylsFor, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
+import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, cleanProfile, countStars, earnedTitles, levelOf, newProfile, type Profile, cleanStats, cleanUpgrades, cleanNitro, cleanVinyl, vinylRank, vinylsFor, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
 import type { Quality } from '../render/renderer';
 import { cleanLog, emptyLog, type MpLog } from '../net/matchLog';
 import type { CameraMode } from '../render/chaseCamera';
@@ -44,6 +44,8 @@ export interface SaveData {
   ghosts: Record<string, GhostData>;
   settings: Settings;
   stats: { races: number; wins: number; coinsEarned: number };
+  /** Level, XP, career tally and titles (shared/profile.ts). */
+  profile: Profile;
   /** Multiplayer record (see playerStats.ts): the latest known record with unsent results already applied. */
   mp: {
     stats: MpStats;
@@ -59,7 +61,7 @@ export interface SaveData {
 export function defaultSave(): SaveData {
   return {
     version: SAVE_VERSION,
-    playerName: 'You',
+    playerName: randomName(),
     coins: 0,
     ownedCars: ['rookie'],
     selectedCar: 'rookie',
@@ -73,8 +75,29 @@ export function defaultSave(): SaveData {
     ghosts: {},
     settings: { volume: 0.8, musicVolume: 0.7, sfxVolume: 1, muted: false, quality: 'high', autoQuality: true, autoAccelerate: false, camera: 'chase', showFps: false },
     stats: { races: 0, wins: 0, coinsEarned: 0 },
+    profile: newProfile(),
     mp: { stats: { ...EMPTY_STATS }, pending: [], uid: null, log: emptyLog() },
   };
+}
+
+/** A name to start with (the player types over it on the profile card or the Multiplayer screen). */
+export function randomName(): string {
+  return `Racer${10 + Math.floor(Math.random() * 90)}`;
+}
+
+/**
+ * The profile arrived after the player may have raced a lot: start it from the record they have (races, wins,
+ * stars), so a veteran doesn't start at level 1. The titles that already count are marked seen (no flood of "new").
+ */
+function backfillProfile(s: SaveData): Profile {
+  const p = newProfile();
+  const stars = s.campaign.stars.reduce((a, m) => a + countStars(m), 0);
+  p.career.races = s.stats.races;
+  p.career.wins = s.stats.wins;
+  p.career.podiums = s.stats.wins;
+  p.xp = s.stats.races * 180 + s.stats.wins * 80 + stars * 40;
+  p.seen = earnedTitles({ career: p.career, level: levelOf(p.xp).level, stars, mpWins: s.mp.stats.first });
+  return p;
 }
 
 /** Game progress persistence. Phase 1: localStorage. */
@@ -124,6 +147,10 @@ export function migrate(raw: Record<string, unknown>): SaveData {
     stars: Array.from({ length: CAMPAIGN_LENGTH }, (_, i) => out.campaign?.stars?.[i] ?? 0),
     passed: Array.from({ length: CAMPAIGN_LENGTH }, (_, i) => out.campaign?.passed?.[i] ?? false),
   };
+  out.profile = cleanProfile(out.profile) ?? backfillProfile(out);
+  // 'You' was the old singleplayer default; it is a real name now, shared with multiplayer.
+  if (typeof out.playerName !== 'string' || !out.playerName.trim() || out.playerName === 'You') out.playerName = randomName();
+  out.playerName = out.playerName.trim().slice(0, 16);
   out.ownedCars = out.ownedCars.filter((id, i, a) => CARS.some((c) => c.id === id) && a.indexOf(id) === i);
   if (!out.ownedCars.includes('rookie')) out.ownedCars.unshift('rookie');
   if (!out.ownedCars.includes(out.selectedCar)) out.selectedCar = 'rookie';

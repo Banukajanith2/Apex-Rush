@@ -43,7 +43,10 @@ import { ICONS } from './icons';
 import { ownsVinyl, renitro, repaint, unlockVinyl, wearVinyl, wornVinyl } from './paint';
 import { vinylThumb } from '../render/carFactory';
 import { rankUpdate } from './rank';
+import { playerCard, playerColor, xpStrip } from './playerCard';
+import { campaignMap } from './campaignMap';
 import type { StatsChange } from '../net/playerStats';
+import type { XpGain } from '../save/profile';
 
 export interface QuickOptions {
   trackId: string;
@@ -182,10 +185,6 @@ function toggle(ctx: MenuCtx, on: boolean, onChange: (v: boolean) => void): HTML
   return b;
 }
 
-function stars(mask: number, size = ''): HTMLElement {
-  return h('div', { class: `stars ${size}` }, [0, 1, 2].map((i) => svgEl(mask & (1 << i) ? ICONS.star : ICONS.starOutline, mask & (1 << i) ? 'star-on' : 'star-off')));
-}
-
 /** Which GPU the game runs on, and how to switch to the gaming GPU when it is an integrated one. */
 function gpuRow(ctx: MenuCtx): HTMLElement {
   const gpu = ctx.gpuInfo();
@@ -250,7 +249,7 @@ export function mainMenu(ctx: MenuCtx): void {
         item('Settings', 'Audio, graphics, controls', () => settings(ctx, () => mainMenu(ctx))),
       ),
     ),
-    h('div', { class: 'mm-top-right' }, starPill(s), coinPill(s)),
+    h('div', { class: 'mm-top-right' }, playerCard(ctx, () => mainMenu(ctx)), h('div', { class: 'mm-pills' }, starPill(s), coinPill(s))),
     h('div', { class: 'mm-foot' },
       h('span', null, h('kbd', null, '↑'), h('kbd', null, '↓'), ' Navigate'),
       h('span', null, h('kbd', null, 'Enter'), ' Select'),
@@ -403,7 +402,6 @@ export function campaign(ctx: MenuCtx, focusLevel?: number): void {
   const firstOpen = Math.min(LEVELS.length, s.campaign.passed.filter(Boolean).length + 1);
   let selected = focusLevel ?? firstOpen;
   const detail = h('aside', { class: 'level-detail panel' });
-  const grid = h('div', { class: 'level-grid' });
 
   const renderDetail = (): void => {
     const def = LEVELS[selected - 1]!;
@@ -439,37 +437,32 @@ export function campaign(ctx: MenuCtx, focusLevel?: number): void {
     );
   };
 
-  for (const def of LEVELS) {
-    const unlocked = levelUnlocked(s, def.level);
-    const mask = s.campaign.stars[def.level - 1] ?? 0;
-    const card = h('button', {
-      class: `level-card${unlocked ? '' : ' locked'}${def.rival ? ' rival-card' : ''}${s.campaign.passed[def.level - 1] ? ' passed' : ''}`,
-      'data-nav': true,
-      'data-autofocus': def.level === selected,
-      style: `--tc:${TRACK_COLORS[def.trackId]}${def.rival ? `;--rc:${hexColor(def.rival.color)}` : ''}`,
-    },
-      h('div', { class: 'lc-num' }, String(def.level)),
-      unlocked ? stars(mask, 'small') : h('div', { class: 'lc-lock' }, svgEl(ICONS.lock)),
-      def.rival ? h('div', { class: 'lc-rival' }, def.rival.name) : h('div', { class: 'lc-laps' }, `${def.laps} lap${def.laps > 1 ? 's' : ''}`),
-    );
+  const map = campaignMap({
+    stars: s.campaign.stars,
+    passed: s.campaign.passed,
+    unlocked: (l) => levelUnlocked(s, l),
+    selected,
+    next: firstOpen,
+    playerColor: playerColor(ctx),
+    trackColor: (def) => TRACK_COLORS[def.trackId]!,
+  });
+  for (const node of map.querySelectorAll<HTMLButtonElement>('.cnode')) {
+    const level = Number(node.dataset.level);
     const pick = (): void => {
-      selected = def.level;
-      grid.querySelectorAll('.level-card').forEach((c) => c.classList.remove('sel'));
-      card.classList.add('sel');
+      selected = level;
+      map.querySelectorAll('.cnode').forEach((c) => c.classList.toggle('sel', c === node));
       renderDetail();
     };
-    card.addEventListener('focus', () => pick());
-    card.addEventListener('click', () => {
+    node.addEventListener('focus', pick);
+    node.addEventListener('click', () => {
       ctx.audio.click();
       pick();
-      if (unlocked) (detail.querySelector('.btn.primary') as HTMLElement | null)?.focus();
+      if (levelUnlocked(s, level)) (detail.querySelector('.btn.primary') as HTMLElement | null)?.focus();
     });
-    if (def.level === selected) card.classList.add('sel');
-    grid.append(card);
   }
   renderDetail();
   ctx.show(
-    h('div', { class: 'screen campaign' }, header(ctx, 'Campaign', () => mainMenu(ctx), [starPill(s)]), h('div', { class: 'campaign-body' }, h('div', { class: 'grid-wrap' }, grid), detail)),
+    h('div', { class: 'screen campaign' }, header(ctx, 'Campaign', () => mainMenu(ctx), [starPill(s)]), h('div', { class: 'campaign-body' }, map, detail)),
     () => mainMenu(ctx),
   );
 }
@@ -792,7 +785,7 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
   const head = h('header', { class: 'screen-head' }, btn(ctx, 'Back', () => {
     document.body.dataset.navDir = 'back';
     leave();
-  }, { icon: ICONS.back, cls: 'ghost back-btn' }), h('h1', null, 'Garage'), h('div', { class: 'head-right' }, coins));
+  }, { icon: ICONS.back, cls: 'ghost back-btn' }), h('h1', null, 'Garage'), h('div', { class: 'head-right' }, playerCard(ctx, () => garage(ctx, back), true), coins));
   ctx.show(h('div', { class: 'screen garage' }, head, h('div', { class: 'garage-body' }, list, h('div', { class: 'garage-hint dim' }, 'Drag to rotate'), info)), leave);
 }
 
@@ -1016,6 +1009,8 @@ export interface ResultsView {
   rank?: StatsChange | null;
   /** Why this race paid nothing (ranked 3rd place). */
   noCoins?: string;
+  /** XP the race paid into the profile. */
+  xp?: XpGain;
 }
 
 export function resultsScreen(ctx: MenuCtx, v: ResultsView, actions: { next?: () => void; retry(): void; menu(): void; retryLabel?: string; menuLabel?: string }): void {
@@ -1085,6 +1080,7 @@ export function resultsScreen(ctx: MenuCtx, v: ResultsView, actions: { next?: ()
       h('div', { class: 'res-box panel' },
         h('div', { class: 'res-title' }, h('div', { class: 'big' }, title), sub ? h('div', { class: 'small' }, sub) : null),
         h('div', { class: 'res-grid' }, table, h('div', { class: 'res-side' }, starBox, v.rank ? rankUpdate(v.rank) : null, pay)),
+        v.xp ? xpStrip(ctx, v.xp) : null,
         buttons,
       ),
     ),
