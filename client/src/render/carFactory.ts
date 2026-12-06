@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { vinylFinish, type CarId } from '@apex/shared';
 import { createFlames } from './nitroFlame';
 import { drawVinyl, type VinylPen } from './vinyls';
@@ -69,6 +70,8 @@ interface Design {
   scoop?: boolean;
   fin?: boolean;
   fenderVents?: boolean;
+  /** A body-coloured rear bumper standing out from the tail panel, plate on it, black garnish between the lamps. */
+  bumper?: boolean;
   rim: number;
   /** Rim design: solid star spokes, split twin spokes, cross-laced mesh, or deep dish with a wide lip. */
   rimStyle: 'star' | 'split' | 'mesh' | 'deep';
@@ -88,9 +91,10 @@ const DESIGNS: Record<CarId, Design> = {
   rookie: {
     length: 4.25, shift: -0.02, wheelR: 0.33, wheelBase: 2.56, track: 1.56, tireW: 0.24, flare: 0.04, fenderLift: 0,
     body: [[0, 0.15, 0.48, 0.52, 0.76], [0.04, 0.14, 0.6, 0.66, 0.85], [0.2, 0.15, 0.68, 0.75, 0.87], [0.33, 0.15, 0.74, 0.82, 0.88],
-      [0.6, 0.15, 0.8, 0.88, 0.88], [0.84, 0.16, 0.84, 0.93, 0.87], [0.96, 0.21, 0.85, 0.92, 0.84], [1, 0.3, 0.82, 0.86, 0.78]],
+      [0.6, 0.15, 0.8, 0.88, 0.88], [0.84, 0.16, 0.84, 0.93, 0.87], [0.94, 0.19, 0.85, 0.92, 0.86], [0.975, 0.25, 0.84, 0.9, 0.83],
+      [0.993, 0.31, 0.81, 0.86, 0.78], [1, 0.36, 0.78, 0.82, 0.73]],
     glass: [[0.31, 0.84, 0.78, 0.6], [0.45, 1.28, 0.75, 0.61], [0.66, 1.27, 0.73, 0.59], [0.83, 0.95, 0.71, 0.57]],
-    roof: [0.445, 0.68], wing: 'pedestal', splitter: 0.03,
+    roof: [0.445, 0.68], wing: 'pedestal', splitter: 0.03, bumper: true,
     rim: 0xc9cdd6, rimStyle: 'star', spokes: 6, caliper: 0x3a3d45, livery: 'twotone', number: '11', head: 0.3, headStyle: 'twin', tailStyle: 'bars', plate: 'ROOKIE',
   },
   // Front-engine GT: long hood, fastback, ducktail.
@@ -863,10 +867,28 @@ function buildDesign(d: Design): BuiltDesign {
   } else if (d.tailStyle === 'chevron') {
     center('tail', slab(rear.hw * 0.62, 0.006, 0.008), 0, 0.04, 0.016);
   }
-  // Rear plate between the lamps and the diffuser.
-  const rPlateY = Math.max(0.4, (rear.yb + rear.ys - 0.16) / 2);
-  parts.box('gloss', plateW + 0.03, plateH + 0.024, 0.014, 0, rPlateY, zRear - 0.002);
-  parts.add('plate', plateFace(true), 0, rPlateY, zRear + 0.006);
+  // Rear plate between the lamps and the diffuser (on the bumper when there is one).
+  let rPlateY = Math.max(0.4, (rear.yb + rear.ys - 0.16) / 2);
+  let rPlateZ = zRear;
+  if (d.bumper) {
+    // Rounded bumper across the tail, standing ~4 cm proud of the panel and tucked into the corners, so the tail reads
+    // as boot lid, lamp panel and bumper instead of one flat wall.
+    const bw = S(0.99).hw * 2 + 0.02;
+    const by0 = 0.34;
+    const by1 = 0.52;
+    const bd = 0.3;
+    parts.add('paint', new RoundedBoxGeometry(bw, by1 - by0, bd, 4, 0.05), 0, (by0 + by1) / 2, zRear + 0.045 - bd / 2);
+    // Shadow line where the bumper meets the panel.
+    parts.box('dark', bw - 0.12, 0.012, 0.02, 0, by1 + 0.004, zRear - 0.004);
+    // Black garnish between the lamps, chrome edge under it.
+    const gw = rear.hw * 2 * 0.66 - 0.38;
+    center('gloss', slab(gw, 0.04, 0.01), 0, 0.012, 0.01);
+    center('metal', slab(gw, 0.006, 0.01), 0, -0.012, 0.012);
+    rPlateY = (by0 + by1) / 2;
+    rPlateZ = zRear + 0.047;
+  }
+  parts.box('gloss', plateW + 0.03, plateH + 0.024, 0.014, 0, rPlateY, rPlateZ - 0.002);
+  parts.add('plate', plateFace(true), 0, rPlateY, rPlateZ + 0.006);
   const lowH = rear.yb - 0.14;
   if (lowH > 0.02) parts.box('dark', rear.hw * 1.7, lowH, 0.05, 0, 0.14 + lowH / 2, zRear - 0.01);
   parts.box('dark', rear.hw * 1.6, 0.025, 0.5, 0, 0.16, zRear - 0.2);
