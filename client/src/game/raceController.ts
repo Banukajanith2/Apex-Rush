@@ -64,7 +64,9 @@ export class RaceController {
         if (night) for (const m of ([] as THREE.Material[]).concat((o as THREE.Mesh).material)) dimHeadlightsOn(m);
       });
       this.world.scene.add(model.root);
-      this.views.push(new CarView(model, this.session.track));
+      const view = new CarView(model, this.session.track);
+      view.groundAt = this.world.groundAt;
+      this.views.push(view);
       if (config.timeOfDay === 'night' && (r.config.kind === 'human' || renderer.profile.shadowSize > 0)) addHeadlights(model.root);
     }
     this.focus = Math.max(0, this.session.localIndex);

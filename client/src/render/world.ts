@@ -5,10 +5,11 @@ import { SKIES, THEMES, type SkyStyle, type ThemeStyle } from './themes';
 import { createLighting, createSky, skyEnvironment, type Lighting } from './sky';
 import { buildTrackVisual, type TrackVisual } from './trackMesh';
 import { coinTextures, nitroBottleTexture, roadblockTexture } from './textures';
-import { addBeacons, addGantries, addLamps, addMesas, addPeaks, addPiers, addPylons, addTowers, hazardModel, type PassBy } from './scenery';
+import { addBeacons, addGantries, addLamps, addMesas, addPiers, addPylons, addTowers, hazardModel, type PassBy } from './scenery';
 import type { QualityProfile } from './renderer';
 import { buildDowntown, type Downtown } from './downtown';
 import { addRoadDetail } from './roadDetail';
+import { buildTerrain, type Terrain } from './terrain';
 
 const _S = createSample();
 const _m = new THREE.Matrix4();
@@ -43,6 +44,8 @@ export interface World {
   coins: THREE.InstancedMesh;
   /** Roadside objects for pass-by whooshes, sorted by s. */
   passBys: PassBy[];
+  /** Ground height under a world point (tracks with real ground), for cars that fall off the road. */
+  groundAt: ((x: number, z: number) => number) | null;
   update(time: number, cameraPos: THREE.Vector3, taken: PickupsTaken | null): void;
   dispose(): void;
 }
@@ -69,7 +72,9 @@ export function buildWorld(
   scene.background = new THREE.Color(sky.fog);
   const disposables: { dispose(): void }[] = [];
 
-  const env = skyEnvironment(renderer, sky);
+  const valley = theme.scenery === 'valley';
+  // Valley tracks reflect green-brown ground, not a cloud sea.
+  const env = skyEnvironment(renderer, sky, valley ? (sky.sky ? 0x3d4632 : 0x0c0f0c) : undefined);
   scene.environment = env;
   scene.environmentIntensity = sky.envIntensity;
   disposables.push(env);
@@ -100,10 +105,12 @@ export function buildWorld(
   const street = theme.scenery === 'street';
   // Street level: haze sets in sooner, so the far cells can be dropped without a visible edge.
   if (street) (scene.fog as THREE.FogExp2).density = sky.fogDensity * 2.4;
+  // Valley: the mountains need to read through the haze (at dusk the full density turned them to orange smoke).
+  if (theme.scenery === 'valley') (scene.fog as THREE.FogExp2).density = sky.fogDensity * 0.75;
   const cloudY = box.min.y - 48;
   const groundY = city ? box.min.y - 170 : cloudY - 140;
 
-  const skyRig = createSky(sky, center, radius, cloudY, () => rng.next(), city || street ? 0 : Math.round(34 * quality.scenery), !city && !street);
+  const skyRig = createSky(sky, center, radius, cloudY, () => rng.next(), city || street || valley ? 0 : Math.round(34 * quality.scenery), !city && !street && !valley);
   scene.add(skyRig.group, skyRig.world);
   disposables.push(skyRig);
 
@@ -127,18 +134,24 @@ export function buildWorld(
   }
 
   const sc = quality.scenery;
-  if (theme.scenery === 'peaks') {
-    addPeaks(scene, rng, center, radius, cloudY, Math.round(9 * sc) + 3, disposables);
-    // A distant cluster of super-tall towers rising out of the clouds.
-    const a = rng.range(0, Math.PI * 2);
-    const cx = center.x + Math.cos(a) * (radius + 900);
-    const cz = center.z + Math.sin(a) * (radius + 900);
+  let terrain: Terrain | null = null;
+  if (valley) {
+    terrain = buildTerrain(scene, track, sky, quality, center, radius, () => rng.next());
+    disposables.push(terrain);
+    // The city: a cluster of towers on the valley floor where the mountains open up.
+    const t = terrain;
+    const cx = center.x + Math.cos(t.cityAngle) * (radius + 1700);
+    const cz = center.z + Math.sin(t.cityAngle) * (radius + 1700);
     const spots = [];
-    for (let i = 0; i < Math.round(26 * sc); i++) {
-      const w = rng.range(26, 46);
-      spots.push({ x: cx + rng.range(-260, 260), z: cz + rng.range(-260, 260), h: rng.range(180, 460), w, d: w * rng.range(0.7, 1.2) });
+    let base = Infinity;
+    for (let i = 0; i < Math.round(30 * sc); i++) {
+      const w = rng.range(24, 44);
+      const x = cx + rng.range(-320, 320);
+      const z = cz + rng.range(-320, 320);
+      base = Math.min(base, Math.max(t.waterY, t.heightAt(x, z)));
+      spots.push({ x, z, h: rng.range(140, 420), w, d: w * rng.range(0.7, 1.2) });
     }
-    beacons.push(...addTowers(scene, rng, spots, cloudY - 120, sky.lampsOn ? 0.35 : 0.02, sky.lampsOn ? 1.4 : 0, disposables));
+    beacons.push(...addTowers(scene, rng, spots, base - 20, sky.lampsOn ? 0.35 : 0.02, sky.lampsOn ? 1.4 : 0, disposables));
   }
   if (theme.scenery === 'mesas') addMesas(scene, rng, center, radius, cloudY, Math.round(30 * sc) + 6, disposables);
   if (city) {
@@ -277,10 +290,12 @@ export function buildWorld(
     trackVisual,
     coins,
     passBys: passBys.sort((a, b) => a.s - b.s),
+    groundAt: terrain ? (x, z) => Math.max(terrain!.heightAt(x, z), terrain!.waterY - 0.9) : null,
     update(time: number, cameraPos: THREE.Vector3, taken: PickupsTaken | null) {
       trackVisual.update(time);
       skyRig.update(time, cameraPos);
       downtown?.update(cameraPos);
+      terrain?.update(time, cameraPos);
       if (coins.count > 0) {
         spin.makeRotationY(time * 3);
         for (let i = 0; i < coinBase.length; i++) {

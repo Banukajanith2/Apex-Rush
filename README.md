@@ -139,7 +139,9 @@ short-lived or usage-limited credentials. `client/.env.example` lists every sett
 ## Built with
 
 TypeScript, [Three.js](https://threejs.org/), [postprocessing](https://github.com/pmndrs/postprocessing) and [Vite](https://vite.dev/).
-The cars, tracks and scenery are all generated in code; there are no 3D model files.
+The cars, tracks and most scenery are generated in code. The Skyline valley uses free CC0 ground textures and rocks from
+[Poly Haven](https://polyhaven.com/) and trees baked with [EZ-Tree](https://github.com/dgreenheck/ez-tree); ambient occlusion
+is [N8AO](https://github.com/N8python/n8ao).
 
 ## Credits
 

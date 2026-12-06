@@ -203,7 +203,7 @@ export function createSky(style: SkyStyle, center: THREE.Vector3, radius: number
 }
 
 /** Environment map from the sky (so paint and glass reflect the actual sky, with clouds below). */
-export function skyEnvironment(renderer: THREE.WebGLRenderer, style: SkyStyle): THREE.Texture {
+export function skyEnvironment(renderer: THREE.WebGLRenderer, style: SkyStyle, groundColor?: number): THREE.Texture {
   const scene = new THREE.Scene();
   const dome = style.sky ? physicalSky(style) : nightDome(style);
   dome.scale.setScalar(50);
@@ -214,7 +214,7 @@ export function skyEnvironment(renderer: THREE.WebGLRenderer, style: SkyStyle): 
   scene.add(dome);
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(90, 32).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(style.cloudLit).lerp(new THREE.Color(style.cloudShade), 0.4) }),
+    new THREE.MeshBasicMaterial({ color: groundColor ?? new THREE.Color(style.cloudLit).lerp(new THREE.Color(style.cloudShade), 0.4) }),
   );
   floor.position.y = -12;
   scene.add(floor);

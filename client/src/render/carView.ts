@@ -64,6 +64,8 @@ export class CarView {
   hidden = false;
   /** A finished bot on its way out: drawn as a translucent ghost, then hidden. */
   retiring = false;
+  /** Ground (or water) height under a point, on tracks with real ground: a car that falls off stops there. */
+  groundAt: ((x: number, z: number) => number) | null = null;
 
   constructor(readonly model: CarModel, private readonly track: Track) {}
 
@@ -72,6 +74,7 @@ export class CarView {
     const st = interpCar(prev, cur, alpha, this.track.length, this.state);
     const f = sampleTrack(this.track, st.s, this.frame);
     this.position.set(f.px + f.rx * st.d + f.ux * st.y, f.py + f.ry * st.d + f.uy * st.y, f.pz + f.rz * st.d + f.uz * st.y);
+    if (st.falling && this.groundAt) this.position.y = Math.max(this.position.y, this.groundAt(this.position.x, this.position.z) + 0.25);
     _r.set(f.rx, f.ry, f.rz);
     _u.set(f.ux, f.uy, f.uz);
     _b.set(-f.tx, -f.ty, -f.tz);

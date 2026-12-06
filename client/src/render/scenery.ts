@@ -24,7 +24,7 @@ function hash3(x: number, y: number, z: number, seed: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-function noise2(x: number, y: number, seed: number): number {
+export function noise2(x: number, y: number, seed: number): number {
   const xi = Math.floor(x);
   const yi = Math.floor(y);
   const fx = x - xi;
@@ -38,7 +38,7 @@ function noise2(x: number, y: number, seed: number): number {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
-function fbm2(x: number, y: number, seed: number, oct = 5): number {
+export function fbm2(x: number, y: number, seed: number, oct = 5): number {
   let s = 0;
   let a = 0.5;
   for (let i = 0; i < oct; i++) {
@@ -50,7 +50,7 @@ function fbm2(x: number, y: number, seed: number, oct = 5): number {
   return s;
 }
 
-function ridged(x: number, y: number, seed: number): number {
+export function ridged(x: number, y: number, seed: number): number {
   let s = 0;
   let a = 0.5;
   for (let i = 0; i < 5; i++) {
@@ -83,45 +83,6 @@ function heightfield(res: number, height: (x: number, z: number) => number, pale
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;
-}
-
-/** Snow-capped peaks that rise out of the cloud sea. */
-export function addPeaks(scene: THREE.Scene, rng: Rng, center: THREE.Vector3, radius: number, cloudY: number, count: number, disp: Disp): void {
-  const geos: THREE.BufferGeometry[] = [];
-  const rock = new THREE.Color(0x5d5a57);
-  const rockDark = new THREE.Color(0x3b3a3c);
-  const snow = new THREE.Color(0xf1f4f8);
-  for (let i = 0; i < count; i++) {
-    const seed = 100 + i * 7;
-    const g = heightfield(
-      90,
-      (x, z) => {
-        const r = Math.hypot(x, z);
-        const base = Math.max(0, 1 - r);
-        const shape = Math.pow(base, 1.5);
-        return shape * (0.55 + 0.6 * ridged(x * 1.6 + seed, z * 1.6, seed)) - 0.02;
-      },
-      (h, slope, n, out) => {
-        out.copy(rock).lerp(rockDark, n * 0.6);
-        const snowLine = 0.42 + n * 0.12;
-        if (h > snowLine && slope < 0.55) out.lerp(snow, Math.min(1, (h - snowLine) * 6) * (1 - slope * 1.2));
-      },
-      seed,
-    );
-    const R = rng.range(420, 900);
-    const H = rng.range(520, 1050);
-    const a = rng.range(0, Math.PI * 2);
-    const d = radius + rng.range(700, 2200);
-    g.scale(R, H, R);
-    g.rotateY(rng.range(0, 6));
-    g.translate(center.x + Math.cos(a) * d, cloudY - 60, center.z + Math.sin(a) * d);
-    geos.push(g);
-  }
-  const merged = mergeGeometries(geos, false)!;
-  for (const g of geos) g.dispose();
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-  scene.add(new THREE.Mesh(merged, mat));
-  disp.push(merged, mat);
 }
 
 /** Desert buttes with layered strata, standing out of the cloud sea. */

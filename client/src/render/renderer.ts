@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
+import { N8AOPostPass } from 'n8ao';
 import type { Grade } from './themes';
 
 export type Quality = 'low' | 'medium' | 'high';
@@ -11,12 +12,14 @@ export interface QualityProfile {
   pixelRatio: number;
   msaa: number;
   scenery: number;
+  /** Screen-space ambient occlusion (N8AO): 'full', 'half' resolution, or off. */
+  ao: 'full' | 'half' | 'off';
 }
 
 export const QUALITY: Record<Quality, QualityProfile> = {
-  low: { shadowSize: 0, bloom: false, particles: 0.35, pixelRatio: 1, msaa: 0, scenery: 0.5 },
-  medium: { shadowSize: 1024, bloom: true, particles: 0.7, pixelRatio: 1.5, msaa: 0, scenery: 0.8 },
-  high: { shadowSize: 2048, bloom: true, particles: 1, pixelRatio: 2, msaa: 4, scenery: 1 },
+  low: { shadowSize: 0, bloom: false, particles: 0.35, pixelRatio: 1, msaa: 0, scenery: 0.5, ao: 'off' },
+  medium: { shadowSize: 1024, bloom: true, particles: 0.7, pixelRatio: 1.5, msaa: 0, scenery: 0.8, ao: 'off' },
+  high: { shadowSize: 2048, bloom: true, particles: 1, pixelRatio: 2, msaa: 4, scenery: 1, ao: 'full' },
 };
 
 const gradeFrag = /* glsl */ `
@@ -176,6 +179,19 @@ export class GameRenderer {
     r.toneMapping = THREE.NoToneMapping;
     const composer = new EffectComposer(r, { frameBufferType: THREE.HalfFloatType, multisampling: this.profile.msaa });
     composer.addPass(new RenderPass(this.scene, this.camera));
+    if (this.profile.ao !== 'off') {
+      // Contact shadows where things meet: under cars, along barriers, between rocks and trees and the ground.
+      const ao = new N8AOPostPass(this.scene, this.camera, 1, 1);
+      ao.configuration.aoRadius = 2.2;
+      ao.configuration.distanceFalloff = 1;
+      ao.configuration.intensity = 2.2;
+      ao.configuration.gammaCorrection = false;
+      // Glass, particles and sprites would be drawn a second time for it: not worth it.
+      ao.configuration.transparencyAware = false;
+      ao.setQualityMode(this.profile.ao === 'full' ? 'Medium' : 'Low');
+      ao.configuration.halfRes = this.profile.ao === 'half';
+      composer.addPass(ao);
+    }
     const bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.95, luminanceSmoothing: 0.3, intensity: 0.9, radius: 0.75 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
     const vignette = new VignetteEffect({ offset: 0.3, darkness: 0.5 });

@@ -1,0 +1,624 @@
+import * as THREE from 'three';
+import { createSample, sampleTrack, type Track } from '@apex/shared';
+import type { SkyStyle } from './themes';
+import type { QualityProfile } from './renderer';
+import { fbm2, ridged } from './scenery';
+import { envPackIfReady, envTexture, loadEnvPack, type EnvPack } from './envPack';
+
+/**
+ * A valley around a raised highway (Skyline): a height field that stays under the deck near the road and climbs into
+ * hills and snowy mountains further out, a lake in the low ground, pine and aspen forest, boulders and rock faces.
+ * Textures are Poly Haven scans (CC0), trees come from the baked pack (ez-tree, MIT): see public/env/ and tools/envbake.ts.
+ */
+
+const S = createSample();
+type Disp = { dispose(): void }[];
+
+const smooth = (x: number, a: number, b: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/** Polynomial smooth minimum: no crease where the road cap meets the hills. */
+const smin = (a: number, b: number, k: number): number => {
+  const h = Math.max(k - Math.abs(a - b), 0) / k;
+  return Math.min(a, b) - h * h * k * 0.25;
+};
+
+/** Distance to the track's centre line and the road height there, on a grid around the track. */
+class TrackField {
+  private readonly dist: Float32Array;
+  private readonly y: Float32Array;
+  private readonly nx: number;
+  private readonly nz: number;
+  constructor(track: Track, private readonly x0: number, private readonly z0: number, x1: number, z1: number, private readonly cell: number, reach: number, step = 3) {
+    this.nx = Math.ceil((x1 - x0) / cell) + 1;
+    this.nz = Math.ceil((z1 - z0) / cell) + 1;
+    this.dist = new Float32Array(this.nx * this.nz).fill(1e6);
+    this.y = new Float32Array(this.nx * this.nz);
+    const r = Math.ceil(reach / cell);
+    for (let s = 0; s < track.length; s += step) {
+      sampleTrack(track, s, S);
+      const ci = Math.round((S.px - x0) / cell);
+      const cj = Math.round((S.pz - z0) / cell);
+      for (let j = Math.max(0, cj - r); j <= Math.min(this.nz - 1, cj + r); j++) {
+        for (let i = Math.max(0, ci - r); i <= Math.min(this.nx - 1, ci + r); i++) {
+          const dx = x0 + i * cell - S.px;
+          const dz = z0 + j * cell - S.pz;
+          const d = Math.sqrt(dx * dx + dz * dz);
+          const k = j * this.nx + i;
+          if (d < this.dist[k]!) {
+            this.dist[k] = d;
+            this.y[k] = S.py;
+          }
+        }
+      }
+    }
+  }
+  /** Bilinear distance (m) and road height; far from the road: dist 1e6. */
+  at(x: number, z: number, out: { d: number; y: number }): void {
+    const fx = (x - this.x0) / this.cell;
+    const fz = (z - this.z0) / this.cell;
+    const i = Math.floor(fx);
+    const j = Math.floor(fz);
+    if (i < 0 || j < 0 || i >= this.nx - 1 || j >= this.nz - 1) {
+      out.d = 1e6;
+      out.y = 0;
+      return;
+    }
+    const u = fx - i;
+    const v = fz - j;
+    const k = j * this.nx + i;
+    const D = this.dist;
+    const Y = this.y;
+    out.d = (D[k]! * (1 - u) + D[k + 1]! * u) * (1 - v) + (D[k + this.nx]! * (1 - u) + D[k + this.nx + 1]! * u) * v;
+    // Road height from the nearest corner that saw the road (heights do not blend well across two road parts).
+    let best = 1e9;
+    for (const kk of [k, k + 1, k + this.nx, k + this.nx + 1]) {
+      if (D[kk]! < best) {
+        best = D[kk]!;
+        out.y = Y[kk]!;
+      }
+    }
+  }
+}
+
+export interface Terrain {
+  /** Ground height (m) at a world point, for things that fall off the road. */
+  heightAt(x: number, z: number): number;
+  waterY: number;
+  /** Direction (radians) of the valley opening, where the far city sits. */
+  cityAngle: number;
+  update(time: number, cameraPos: THREE.Vector3): void;
+  dispose(): void;
+}
+
+export function buildTerrain(scene: THREE.Scene, track: Track, sky: SkyStyle, quality: QualityProfile, center: THREE.Vector3, radius: number, rand: () => number): Terrain {
+  const disp: Disp = [];
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const tb = new THREE.Box3();
+  for (let s = 0; s < track.length; s += 10) {
+    sampleTrack(track, s, S);
+    minY = Math.min(minY, S.py);
+    maxY = Math.max(maxY, S.py);
+    tb.expandByPoint(new THREE.Vector3(S.px, S.py, S.pz));
+  }
+  const waterY = minY - 15;
+  const cityAngle = rand() * Math.PI * 2;
+  // Fine grid near the road (cap, tree band), coarse one out to the mountains (hills grow with distance).
+  const fine = new TrackField(track, tb.min.x - 320, tb.min.z - 320, tb.max.x + 320, tb.max.z + 320, 10, 280);
+  const coarse = new TrackField(track, tb.min.x - 1300, tb.min.z - 1300, tb.max.x + 1300, tb.max.z + 1300, 25, 1250, 12);
+  const field = {
+    at(x: number, z: number, out: { d: number; y: number }): void {
+      fine.at(x, z, out);
+      if (out.d > 260) coarse.at(x, z, out);
+    },
+  };
+  const fd = { d: 0, y: 0 };
+
+  // Lakes: a noise mask whose threshold is set so about a fifth of the lap crosses open water.
+  const lakeNoise = (x: number, z: number): number => fbm2(x / 380 + 7.7, z / 380 - 3.1, 640, 3);
+  const along: number[] = [];
+  for (let s = 0; s < track.length; s += 20) {
+    sampleTrack(track, s, S);
+    along.push(lakeNoise(S.px, S.pz));
+  }
+  along.sort((a, b) => a - b);
+  const lakeCut = along[Math.floor(along.length * 0.8)]!;
+  const lakeAt = (x: number, z: number): number => smooth(lakeNoise(x, z), lakeCut - 0.035, lakeCut + 0.03);
+
+  /**
+   * Hills and mountains before the road is cut in. Near the road (d = distance to it) the land stays low and rolling,
+   * so the view goes over the roadside trees to the mountains instead of into a bare hillside.
+   */
+  const natural = (x: number, z: number, d: number, roadY: number): number => {
+    const tall = smooth(d, 320, 1200);
+    const hills = (fbm2(x / 620 + 11.3, z / 620 - 7.1, 501, 4) - 0.5) * (34 + 106 * tall) + (fbm2(x / 160, z / 160, 502, 3) - 0.5) * 18;
+    const dx = x - center.x;
+    const dz = z - center.z;
+    const rc = Math.sqrt(dx * dx + dz * dz);
+    let da = Math.atan2(dz, dx) - cityAngle;
+    da = Math.atan2(Math.sin(da), Math.cos(da));
+    const open = Math.exp(-(da * da) / 0.22);
+    // Mountains stand back from the road everywhere, also where the lap runs along the edge of the map.
+    const m = smooth(rc, radius + 150, radius + 1700) * (1 - 0.85 * open) * smooth(d, 300, 1100);
+    const peaks = m * (220 + 1000 * ridged(x / 1400 + 3.7, z / 1400 - 1.9, 503));
+    // Near the road the land rises with it: on the high sections the roadside woods would otherwise sit 30 m down,
+    // their tops hidden behind the barrier.
+    const lake = lakeAt(x, z) * (1 - smooth(d, 350, 700));
+    const lift = (roadY - minY) * (1 - smooth(d, 120, 450)) * (1 - lake);
+    return minY - 4 + lift + hills + peaks - lake * 34;
+  };
+  /** Final ground height: never closer than 8.5 m under the deck, rising away from the road like valley sides. */
+  const heightAt = (x: number, z: number): number => {
+    field.at(x, z, fd);
+    const n = fd.d > 5e5 ? natural(x, z, 2000, minY) : natural(x, z, fd.d, fd.y);
+    if (fd.d > 5e5) return n;
+    const cap = fd.y - 8.5 + Math.max(0, fd.d - 22) * 0.8;
+    return smin(n, cap, 10);
+  };
+  /**
+   * Woods (0..1): only in a band along the road, like the Downtown buildings. From the deck you see the trees on
+   * both sides, the water and rocks in the gaps, and the mountains behind; nobody can tell the hills beyond are bare.
+   * Clusters leave clearings so the lake and the mountains show through.
+   */
+  const forestAt = (x: number, z: number): number => {
+    field.at(x, z, fd);
+    const band = 1 - smooth(fd.d, 80, 170);
+    if (band <= 0) return 0;
+    return band * (0.3 + 0.7 * smooth(fbm2(x / 200 + 40, z / 200, 610, 3), 0.36, 0.52));
+  };
+
+  // ---- Ground mesh: a grid warped so vertices crowd towards the middle (5-6 m spacing on the track, ~60 m at the rim).
+  const R = radius + 4200;
+  const res = quality.scenery >= 1 ? 460 : quality.scenery >= 0.8 ? 380 : 300;
+  const warp = (u: number): number => R * (0.22 * u + 0.78 * u * u * u);
+  const nv = res + 1;
+  const pos = new Float32Array(nv * nv * 3);
+  const aux = new Float32Array(nv * nv * 2);
+  for (let j = 0; j < nv; j++) {
+    const z = center.z + warp((j / res) * 2 - 1);
+    for (let i = 0; i < nv; i++) {
+      const x = center.x + warp((i / res) * 2 - 1);
+      const k = j * nv + i;
+      pos[k * 3] = x;
+      pos[k * 3 + 1] = heightAt(x, z);
+      pos[k * 3 + 2] = z;
+      aux[k * 2] = forestAt(x, z);
+      aux[k * 2 + 1] = fbm2(x / 90, z / 90, 620, 3);
+    }
+  }
+  const idx = new Uint32Array(res * res * 6);
+  let o = 0;
+  for (let j = 0; j < res; j++) {
+    for (let i = 0; i < res; i++) {
+      const a = j * nv + i;
+      idx.set([a, a + nv, a + 1, a + 1, a + nv, a + nv + 1], o);
+      o += 6;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aux', new THREE.BufferAttribute(aux, 2));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.computeVertexNormals();
+  const ground = new THREE.Mesh(geo, groundMaterial(waterY, quality.scenery < 0.8));
+  ground.receiveShadow = true;
+  ground.frustumCulled = false;
+  scene.add(ground);
+  disp.push(geo, ground.material as THREE.Material);
+
+  // ---- Lake.
+  const water = new THREE.Mesh(new THREE.CircleGeometry(R, 64).rotateX(-Math.PI / 2), waterMaterial(sky));
+  water.position.set(center.x, waterY, center.z);
+  water.frustumCulled = false;
+  scene.add(water);
+  disp.push(water.geometry, water.material as THREE.Material);
+
+  // ---- Trees and rocks: placed now, meshes added when the pack is in (usually already, it preloads on the title screen).
+  const slope = (x: number, z: number): { ny: number; gx: number; gz: number } => {
+    const e = 3;
+    const gx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e);
+    const gz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
+    return { ny: 1 / Math.sqrt(1 + gx * gx + gz * gz), gx, gz };
+  };
+  const treeLine = maxY + 260;
+  const trees: TreeSpot[] = [];
+  const spacing = 6.5 / Math.sqrt(Math.max(0.4, quality.scenery));
+  for (let z = tb.min.z - 180; z < tb.max.z + 180; z += spacing) {
+    for (let x = tb.min.x - 180; x < tb.max.x + 180; x += spacing) {
+      const px = x + (rand() - 0.5) * spacing * 0.9;
+      const pz = z + (rand() - 0.5) * spacing * 0.9;
+      const forest = forestAt(px, pz);
+      if (forest <= 0 || rand() > forest) continue;
+      field.at(px, pz, fd);
+      if (fd.d < 15) continue;
+      const h = heightAt(px, pz);
+      if (h < waterY + 2.2 || h > treeLine - rand() * 60) continue;
+      const sl = slope(px, pz);
+      if (sl.ny < 0.78) continue;
+      const low = h < waterY + 26;
+      const aspen = rand() < (low ? 0.45 : 0.08);
+      const variant = aspen ? 4 + Math.floor(rand() * 2) : Math.floor(rand() * 4);
+      const height = (aspen ? 13 : 15) + rand() * (aspen ? 7 : 13);
+      trees.push({ x: px, y: h - 0.4, z: pz, variant, height, yaw: rand() * Math.PI * 2 });
+    }
+  }
+
+  const rocks: RockSpot[] = [];
+  const rockStep = 20 / Math.sqrt(Math.max(0.4, quality.scenery));
+  for (let z = tb.min.z - 280; z < tb.max.z + 280; z += rockStep) {
+    for (let x = tb.min.x - 280; x < tb.max.x + 280; x += rockStep) {
+      const px = x + (rand() - 0.5) * rockStep;
+      const pz = z + (rand() - 0.5) * rockStep;
+      field.at(px, pz, fd);
+      // Only where they can be made out from the road; the ground texture does the rest.
+      if (fd.d < 14 || fd.d > 260) continue;
+      const h = heightAt(px, pz);
+      if (h < waterY - 1) continue;
+      const sl = slope(px, pz);
+      const shore = h < waterY + 3;
+      const steep = sl.ny < 0.8;
+      if (steep && rand() < 0.55) {
+        // Rock face turned to look down the slope, tilted back into it.
+        rocks.push({ x: px, y: h - 1.5, z: pz, kind: 6, scale: 2.4 + rand() * 3.2, yaw: Math.atan2(-sl.gx, -sl.gz) + (rand() - 0.5) * 0.6, tilt: (rand() - 0.5) * 0.3 });
+      } else if (rand() < (shore ? 0.5 : steep ? 0.5 : 0.1)) {
+        rocks.push({ x: px, y: h - 0.35, z: pz, kind: Math.floor(rand() * 6), scale: 0.8 + rand() * rand() * 3.6, yaw: rand() * Math.PI * 2, tilt: (rand() - 0.5) * 0.5 });
+      }
+    }
+  }
+
+  let flora: Flora | null = null;
+  let disposed = false;
+  const nearR = quality.scenery >= 1 ? 90 : quality.scenery >= 0.8 ? 55 : 0;
+  const attach = (pack: EnvPack): void => {
+    if (disposed) return;
+    // Tree shadows only on High: the shadow pass draws every near tree again.
+    flora = buildFlora(scene, pack, trees, rocks, sky, nearR, quality.shadowSize > 0, quality.shadowSize >= 2048);
+  };
+  const pack = envPackIfReady();
+  if (pack) attach(pack);
+  else void loadEnvPack().then(attach, (e: unknown) => console.warn('Environment pack failed to load', e));
+
+  return {
+    heightAt,
+    waterY,
+    cityAngle,
+    update(time, cam) {
+      (water.material as THREE.Material).userData['time'].value = time;
+      flora?.update(cam);
+    },
+    dispose() {
+      disposed = true;
+      flora?.dispose();
+      for (const d of disp) d.dispose();
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ground and water shading
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Splat material: grass (two scales against tiling), cliff rock on steep ground (projected from the side), forest
+ * floor under the woods, sand along the shore, snow up high. Normal maps perturb the world normal directly.
+ */
+function groundMaterial(waterY: number, low: boolean): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, envMapIntensity: 0.35 });
+  // Low quality: one grass scale, no normal maps (the ground was the single biggest cost on an Intel iGPU).
+  if (low) mat.defines = { TERRAIN_LOW: '' };
+  const t = (f: string): { value: THREE.Texture } => ({ value: envTexture(f) });
+  const uniforms = {
+    tGrass: t('ground-grass.jpg'),
+    nGrass: t('ground-grass-n.jpg'),
+    tCliff: t('ground-cliff.jpg'),
+    nCliff: t('ground-cliff-n.jpg'),
+    tForest: t('ground-forest.jpg'),
+    nForest: t('ground-forest-n.jpg'),
+    tSand: t('ground-sand.jpg'),
+    nSand: t('ground-sand-n.jpg'),
+    waterY: { value: waterY },
+  };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aux;\nvarying vec3 vTW;\nvarying vec3 vTN;\nvarying vec2 vAux;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTW = (modelMatrix * vec4(position, 1.0)).xyz;\nvTN = normalize(mat3(modelMatrix) * normal);\nvAux = aux;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        uniform sampler2D tGrass, nGrass, tCliff, nCliff, tForest, nForest, tSand, nSand;
+        uniform float waterY;
+        varying vec3 vTW; varying vec3 vTN; varying vec2 vAux;
+        vec3 gN; float gRough;
+        // Explicit gradients: the layers below are only sampled where they show (branches), and implicit
+        // derivatives are undefined inside non-uniform control flow.
+        vec4 tg(sampler2D s, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(s, uv, dx, dy); }
+        vec3 ng(sampler2D s, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(s, uv, dx, dy).xyz * 2.0 - 1.0; }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `
+        {
+          vec3 N = normalize(vTN);
+          vec3 dX = dFdx(vTW);
+          vec3 dY = dFdy(vTW);
+          float dist = length(vTW - cameraPosition);
+          #ifdef TERRAIN_LOW
+          float detail = 0.0;
+          #else
+          float detail = 1.0 - smoothstep(250.0, 1400.0, dist);
+          #endif
+          vec2 p = vTW.xz;
+          float steep = smoothstep(0.82, 0.68, N.y);
+          float wet = 1.0 - smoothstep(waterY + 0.6, waterY + 3.2 + vAux.y * 2.0, vTW.y);
+          float wood = vAux.x * (1.0 - steep) * (1.0 - wet);
+          float snow = smoothstep(380.0, 470.0, vTW.y + (vAux.y - 0.5) * 90.0) * smoothstep(0.55, 0.8, N.y);
+          // Grass, and a second scale so the repeats do not line up; a slow tint on top.
+          vec3 col = tg(tGrass, p / 17.0, dX.xz / 17.0, dY.xz / 17.0).rgb;
+          #ifndef TERRAIN_LOW
+          col = mix(col, tg(tGrass, p / 67.0 + 0.37, dX.xz / 67.0, dY.xz / 67.0).rgb, 0.45);
+          #endif
+          col *= 0.85 + vAux.y * 0.3;
+          vec3 nn = vec3(0.0, 0.0, 1.0);
+          if (detail > 0.01) nn = ng(nGrass, p / 17.0, dX.xz / 17.0, dY.xz / 17.0);
+          if (wood > 0.01) {
+            col = mix(col, tg(tForest, p / 9.0, dX.xz / 9.0, dY.xz / 9.0).rgb * 0.9, wood);
+            if (detail > 0.01) nn = mix(nn, ng(nForest, p / 9.0, dX.xz / 9.0, dY.xz / 9.0), wood);
+          }
+          if (wet > 0.01) {
+            col = mix(col, tg(tSand, p / 8.0, dX.xz / 8.0, dY.xz / 8.0).rgb * (1.0 - wet * 0.35), wet);
+            if (detail > 0.01) nn = mix(nn, ng(nSand, p / 8.0, dX.xz / 8.0, dY.xz / 8.0), wet);
+          }
+          vec3 nWorld = N + detail * 0.9 * (1.0 - steep) * vec3(nn.x, 0.0, -nn.y);
+          if (steep > 0.01) {
+            // Cliff: projected along x and z so steep faces are not smeared.
+            vec2 wxz = abs(N.xz) + 0.001; wxz /= (wxz.x + wxz.y);
+            vec2 ua = vTW.zy / 33.0, ub = vTW.xy / 33.0;
+            vec2 uax = dX.zy / 33.0, uay = dY.zy / 33.0, ubx = dX.xy / 33.0, uby = dY.xy / 33.0;
+            vec3 cliff = vec3(0.0);
+            if (wxz.x > 0.05) {
+              cliff += tg(tCliff, ua, uax, uay).rgb * wxz.x;
+              if (detail > 0.01) { vec3 c = ng(nCliff, ua, uax, uay); nWorld += detail * 0.9 * steep * wxz.x * vec3(0.0, c.y, c.x); }
+            }
+            if (wxz.y > 0.05) {
+              cliff += tg(tCliff, ub, ubx, uby).rgb * wxz.y;
+              if (detail > 0.01) { vec3 c = ng(nCliff, ub, ubx, uby); nWorld += detail * 0.9 * steep * wxz.y * vec3(c.x, c.y, 0.0); }
+            }
+            #ifndef TERRAIN_LOW
+            // A larger scale over it so whole mountainsides do not repeat.
+            vec3 big = tg(tCliff, (wxz.x > wxz.y ? ua : ub) / 4.0 + 0.5, (wxz.x > wxz.y ? uax : ubx) / 4.0, (wxz.x > wxz.y ? uay : uby) / 4.0).rgb;
+            cliff = (cliff + big) * 0.5;
+            #endif
+            // The scan has orange sediment bands: pull it towards grey granite so big slopes do not stripe.
+            float cl = dot(cliff, vec3(0.299, 0.587, 0.114));
+            cliff = mix(vec3(cl), cliff, 0.35) * vec3(0.98, 0.96, 0.93) * (0.8 + vAux.y * 0.4);
+            col = mix(col, cliff, steep);
+          }
+          col = mix(col, vec3(0.86, 0.9, 0.95), snow);
+          nWorld = mix(nWorld, N, snow * 0.7);
+          gN = normalize(nWorld);
+          gRough = mix(0.96, 0.6, wet * wet) * (1.0 - snow * 0.4);
+          diffuseColor.rgb *= col;
+        }`,
+      )
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
+      .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.0)).xyz);');
+  };
+  return mat;
+}
+
+/** Lake: dark, glossy, reflecting the sky through the environment map, with moving ripples. */
+function waterMaterial(sky: SkyStyle): THREE.MeshStandardMaterial {
+  const night = !sky.sky;
+  const mat = new THREE.MeshStandardMaterial({ color: night ? 0x04070a : 0x0f2228, roughness: 0.12, metalness: 0.0, envMapIntensity: night ? 0.7 : 1.0 });
+  const time = { value: 0 };
+  mat.userData['time'] = time;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms['wTime'] = time;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWW = (modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float wTime; varying vec3 vWW;
+        float wHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+        float wNoise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(wHash(i), wHash(i + vec2(1, 0)), u.x), mix(wHash(i + vec2(0, 1)), wHash(i + vec2(1, 1)), u.x), u.y);
+        }
+        float wh(vec2 p) { return wNoise(p + vec2(wTime * 0.35, wTime * 0.2)) + 0.5 * wNoise(p * 2.3 - vec2(wTime * 0.5, -wTime * 0.3)); }`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `{
+          vec2 p = vWW.xz * 0.22;
+          float e = 0.2;
+          float d = length(vWW - cameraPosition);
+          float k = 0.05 * (1.0 - smoothstep(40.0, 420.0, d));
+          vec3 n = normalize(vec3(-(wh(p + vec2(e, 0.0)) - wh(p - vec2(e, 0.0))) * k / e, 1.0, -(wh(p + vec2(0.0, e)) - wh(p - vec2(0.0, e))) * k / e));
+          normal = normalize((viewMatrix * vec4(n, 0.0)).xyz);
+        }`,
+      );
+  };
+  return mat;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Trees (near meshes + far billboards) and rocks
+// ---------------------------------------------------------------------------------------------
+
+interface TreeSpot {
+  x: number;
+  y: number;
+  z: number;
+  variant: number;
+  height: number;
+  yaw: number;
+}
+
+interface RockSpot {
+  x: number;
+  y: number;
+  z: number;
+  /** 0-5 boulders, 6 rock face. */
+  kind: number;
+  scale: number;
+  yaw: number;
+  tilt: number;
+}
+
+interface Flora {
+  update(cam: THREE.Vector3): void;
+  dispose(): void;
+}
+
+const TREE_IDS = ['pine1', 'pine2', 'pine3', 'pine4', 'aspen1', 'aspen2'];
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _p = new THREE.Vector3();
+const _s = new THREE.Vector3();
+
+function buildFlora(scene: THREE.Scene, pack: EnvPack, trees: TreeSpot[], rocks: RockSpot[], sky: SkyStyle, nearR: number, shadows: boolean, treeShadows: boolean): Flora {
+  const disp: Disp = [];
+  const group = new THREE.Group();
+  group.name = 'flora';
+  scene.add(group);
+  const night = !sky.sky;
+
+  // Far trees: one instanced billboard per tree, turned to the camera around its own vertical axis.
+  const atlas = envTexture('trees-impostor.png');
+  atlas.wrapS = atlas.wrapT = THREE.ClampToEdgeWrapping;
+  const tiles = TREE_IDS.length;
+  const aspects = TREE_IDS.map((id) => pack.manifest.impostors.trees[id]?.aspect ?? 0.5);
+  const bbGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+  const tile = new Float32Array(trees.length);
+  const bbMat = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.45, roughness: 1, metalness: 0, envMapIntensity: 0.25, color: night ? 0x9aa4b0 : 0xffffff });
+  const nearU = { value: nearR };
+  bbMat.onBeforeCompile = (sh) => {
+    sh.uniforms['nearR'] = nearU;
+    sh.vertexShader = sh.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute float aTile; uniform float nearR;
+        vec3 bbOrigin() { return (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; }
+        vec3 bbPos() {
+          vec3 o = bbOrigin();
+          vec3 toCam = cameraPosition - o;
+          float hide = step(length(toCam), nearR);
+          vec3 right = normalize(vec3(toCam.z, 0.0, -toCam.x) + 1e-5);
+          float sx = length(instanceMatrix[0].xyz); float sy = length(instanceMatrix[1].xyz);
+          return o + (right * position.x * sx + vec3(0.0, position.y * sy, 0.0)) * (1.0 - hide);
+        }`,
+      )
+      .replace(
+        '#include <defaultnormal_vertex>',
+        `vec3 bbToCam = cameraPosition - bbOrigin(); bbToCam.y = 0.0;
+        vec3 transformedNormal = normalize((viewMatrix * vec4(normalize(normalize(bbToCam + 1e-5) * 0.55 + vec3(0.0, 0.8, 0.0)), 0.0)).xyz);`,
+      )
+      .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv.x = (aTile + vMapUv.x) / ${tiles}.0;`)
+      .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(bbPos(), 1.0);\ngl_Position = projectionMatrix * mvPosition;');
+  };
+  const bb = new THREE.InstancedMesh(bbGeo, bbMat, Math.max(1, trees.length));
+  trees.forEach((t, i) => {
+    tile[i] = t.variant;
+    bb.setMatrixAt(i, _m.compose(_p.set(t.x, t.y, t.z), _q.identity(), _s.set(t.height * aspects[t.variant]!, t.height, 1)));
+  });
+  bbGeo.setAttribute('aTile', new THREE.InstancedBufferAttribute(tile, 1));
+  bb.count = trees.length;
+  bb.frustumCulled = false;
+  group.add(bb);
+  disp.push(bbGeo, bbMat);
+
+  // Near trees: real meshes within nearR of the camera (picked from a grid a few times a second).
+  const barkPine = new THREE.MeshStandardMaterial({ map: envTexture('bark-pine.jpg'), normalMap: envTexture('bark-pine-n.jpg'), roughness: 0.95 });
+  const barkBirch = new THREE.MeshStandardMaterial({ map: envTexture('bark-birch.jpg'), normalMap: envTexture('bark-birch-n.jpg'), roughness: 0.9 });
+  const leafPine = new THREE.MeshStandardMaterial({ map: envTexture('leaves-pine.png'), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85, color: night ? 0x8a95a0 : 0xffffff });
+  const leafAspen = new THREE.MeshStandardMaterial({ map: envTexture('leaves-aspen.png'), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, color: night ? 0x7a8a70 : 0xa8d878 });
+  disp.push(barkPine, barkBirch, leafPine, leafAspen);
+  const CAP = 120;
+  const near: THREE.InstancedMesh[] = [];
+  if (nearR > 0) {
+    TREE_IDS.forEach((id, v) => {
+      const g = pack.geometry('tree_' + id);
+      const aspen = v >= 4;
+      const mesh = new THREE.InstancedMesh(g, [aspen ? barkBirch : barkPine, aspen ? leafAspen : leafPine], CAP);
+      mesh.count = 0;
+      mesh.castShadow = treeShadows;
+      mesh.frustumCulled = false;
+      group.add(mesh);
+      near.push(mesh);
+      disp.push(g);
+    });
+  }
+  const CELL = 60;
+  const grid = new Map<number, number[]>();
+  const key = (i: number, j: number): number => (i + 4096) * 8192 + (j + 4096);
+  trees.forEach((t, i) => {
+    const k = key(Math.floor(t.x / CELL), Math.floor(t.z / CELL));
+    let list = grid.get(k);
+    if (!list) grid.set(k, (list = []));
+    list.push(i);
+  });
+  let lastPick = new THREE.Vector3(1e9, 0, 0);
+  const pick = (cam: THREE.Vector3): void => {
+    for (const m of near) m.count = 0;
+    // A little past the billboards' cut-off, so the camera can move 8 m between picks without a gap.
+    const reach = nearR + 10;
+    const r = Math.ceil(reach / CELL);
+    const ci = Math.floor(cam.x / CELL);
+    const cj = Math.floor(cam.z / CELL);
+    const r2 = reach * reach;
+    for (let j = cj - r; j <= cj + r; j++) {
+      for (let i = ci - r; i <= ci + r; i++) {
+        for (const ti of grid.get(key(i, j)) ?? []) {
+          const t = trees[ti]!;
+          const dx = t.x - cam.x;
+          const dz = t.z - cam.z;
+          if (dx * dx + dz * dz > r2) continue;
+          const m = near[t.variant]!;
+          if (m.count >= CAP) continue;
+          _q.setFromEuler(_e.set(0, t.yaw, 0));
+          m.setMatrixAt(m.count++, _m.compose(_p.set(t.x, t.y, t.z), _q, _s.setScalar(t.height)));
+        }
+      }
+    }
+    for (const m of near) m.instanceMatrix.needsUpdate = true;
+    lastPick = cam.clone();
+  };
+
+  // Rocks: six mossy boulders and a rock face, instanced per shape.
+  const rockMat = new THREE.MeshStandardMaterial({ map: envTexture('rock-moss.jpg'), normalMap: envTexture('rock-moss-n.jpg'), roughness: 0.92 });
+  const faceMat = new THREE.MeshStandardMaterial({ map: envTexture('rock-face.jpg'), normalMap: envTexture('rock-face-n.jpg'), roughness: 0.9, side: THREE.DoubleSide });
+  disp.push(rockMat, faceMat);
+  for (let kind = 0; kind <= 6; kind++) {
+    const list = rocks.filter((r) => r.kind === kind);
+    if (!list.length) continue;
+    const g = pack.geometry(kind === 6 ? 'cliff_0' : `rock_${kind}`);
+    const mesh = new THREE.InstancedMesh(g, kind === 6 ? faceMat : rockMat, list.length);
+    list.forEach((r, i) => {
+      _q.setFromEuler(_e.set(r.tilt, r.yaw, r.tilt * 0.5));
+      mesh.setMatrixAt(i, _m.compose(_p.set(r.x, r.y, r.z), _q, _s.setScalar(r.scale)));
+    });
+    mesh.castShadow = shadows;
+    mesh.receiveShadow = shadows;
+    group.add(mesh);
+    disp.push(g);
+  }
+
+  return {
+    update(cam) {
+      if (near.length && cam.distanceToSquared(lastPick) > 64) pick(cam);
+    },
+    dispose() {
+      scene.remove(group);
+      for (const d of disp) d.dispose();
+    },
+  };
+}

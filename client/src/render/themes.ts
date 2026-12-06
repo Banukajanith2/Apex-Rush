@@ -18,8 +18,11 @@ export interface ThemeStyle {
   rumbleA: number;
   rumbleB: number;
   hazard: 'cone' | 'block' | 'barrel';
-  /** 'street': ground-level city streets (kerbs, pavements, buildings on both sides; see downtown.ts). */
-  scenery: 'peaks' | 'city' | 'mesas' | 'street';
+  /**
+   * 'street': ground-level city streets (kerbs, pavements, buildings on both sides; see downtown.ts).
+   * 'valley': real ground under the deck, forest, rocks, a lake and mountains (see terrain.ts).
+   */
+  scenery: 'city' | 'mesas' | 'street' | 'valley';
   /** Road roughness (lower = wetter, more reflective). */
   roadRough: number;
 }
@@ -68,7 +71,7 @@ export const THEMES: Record<ThemeId, ThemeStyle> = {
     rumbleA: 0xb8302a,
     rumbleB: 0xe6e3dc,
     hazard: 'cone',
-    scenery: 'peaks',
+    scenery: 'valley',
     roadRough: 0.86,
   },
   neon: {

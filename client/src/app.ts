@@ -18,6 +18,7 @@ import {
   type TimeOfDay,
 } from '@apex/shared';
 import { GameRenderer } from './render/renderer';
+import { preloadEnv } from './render/envPack';
 import { AutoQuality } from './render/autoQuality';
 import * as MP from './ui/multiplayer';
 import { ProceduralCarFactory, type CarFactory } from './render/carFactory';
@@ -79,6 +80,9 @@ export class App implements M.MenuCtx, DevHost {
   constructor(readonly canvas: HTMLCanvasElement, readonly ui: HTMLElement) {
     this.renderer = new GameRenderer(canvas);
     this.human = new HumanController(this.keyboard);
+    // Terrain textures and the tree/rock pack (Skyline, ~6.5 MB) download in the background once the title screen's
+    // own sounds are in: started together, they slowed the loading bar to a crawl on a slow line.
+    void this.audio.loaded.then(() => preloadEnv());
     this.save = this.store.load();
     this.screenLayer = h('div', { class: 'layer screens' });
     this.overlayLayer = h('div', { class: 'layer overlays' });

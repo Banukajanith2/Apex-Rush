@@ -339,14 +339,19 @@ function playIntro(ctx: MenuCtx, el: HTMLElement): void {
   const timeout = window.setTimeout(() => (timedOut = true), 20000);
   let shown = 0;
   let ready = false;
+  let lastT = performance.now();
   el.classList.add('loading');
   el.style.setProperty('--load', '0');
   const tick = (): void => {
     if (!el.isConnected || ready) return;
     const done = timedOut || (audioReady && fontsReady);
     const target = done ? 1 : Math.min(0.97, ctx.audio.loadProgress * 0.92 + (fontsReady ? 0.08 : 0));
-    // Ease towards the real value so the bar moves smoothly even when everything is cached.
-    shown = Math.min(target, shown + Math.max((target - shown) * 0.1, 0.008));
+    // Ease towards the real value so the bar moves smoothly even when everything is cached. Time-based: per frame,
+    // a machine drawing the menu scene at 1-2 fps (no GPU) took minutes to fill a bar that had long loaded.
+    const now = performance.now();
+    const dt = Math.min(0.5, (now - lastT) / 1000);
+    lastT = now;
+    shown = Math.min(target, shown + Math.max((target - shown) * (1 - Math.exp(-dt * 6)), dt * 0.5));
     el.style.setProperty('--load', shown.toFixed(3));
     label.textContent = `Loading… ${Math.round(shown * 100)}%`;
     if (done && shown >= 1) {
