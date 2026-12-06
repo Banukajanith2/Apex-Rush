@@ -227,8 +227,12 @@ function tameSunOn(m: THREE.Material): void {
 const easeInOut = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 /** Workshop garage: the room from `garageRoom.ts`, low sun through the door, a glossy floor and a turntable. */
-/** The showroom camera's orbit angle round the turntable after `t` seconds (a slow arc round the front). */
-const showroomOrbit = (t: number): number => 0.55 + t * 0.16;
+/**
+ * The showroom camera's orbit angle round the turntable after `t` seconds. It sways between 0.55 and 1.55 rad (front
+ * left of the car to its right side) and back, ~20 s a round trip: a steadily growing angle went round to the back
+ * wall and through the tyre rack.
+ */
+const showroomOrbit = (t: number): number => 1.05 - 0.5 * Math.cos(t * 0.32);
 /** How far the car's nose turns off the camera line in the showroom (a three-quarter view). */
 const SHOWROOM_TURN = -0.62;
 
@@ -616,7 +620,7 @@ export class GarageScene {
       // Showroom: turn the car so its nose points at the orbiting camera, a three-quarter view (not head-on), whichever
       // way it faced before. Angle 0 shows the tail to a camera on +z, so nose-to-camera is the orbit angle + pi.
       const t = Math.max(0, this.showT);
-      const target = showroomOrbit(t) + Math.PI + SHOWROOM_TURN + t * 0.03;
+      const target = showroomOrbit(t) + Math.PI + SHOWROOM_TURN + Math.sin(t * 0.2) * 0.08;
       const diff = Math.atan2(Math.sin(target - this.angle), Math.cos(target - this.angle));
       this.angle += diff * Math.min(1, dt * 2.5);
       this.spin = 0;
