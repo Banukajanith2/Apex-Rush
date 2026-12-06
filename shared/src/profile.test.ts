@@ -44,5 +44,9 @@ describe('profile', () => {
     expect(p.career.drifts).toBe(3);
     expect(p.career.rivals).toEqual(['VEX']);
     expect(p.seen).toEqual(['sideways']);
+    expect(p.avatar).toBe(0);
+    expect(cleanProfile({ avatar: 3 })!.avatar).toBe(3);
+    expect(cleanProfile({ avatar: 9 })!.avatar).toBe(0);
+    expect(cleanProfile({ avatar: 1.5 })!.avatar).toBe(0);
   });
 });

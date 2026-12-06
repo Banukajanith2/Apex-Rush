@@ -444,6 +444,7 @@ export function campaign(ctx: MenuCtx, focusLevel?: number): void {
     selected,
     next: firstOpen,
     trackColor: (def) => TRACK_COLORS[def.trackId]!,
+    avatar: s.profile.avatar,
   });
   for (const node of map.querySelectorAll<HTMLButtonElement>('.cnode')) {
     const level = Number(node.dataset.level);

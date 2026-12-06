@@ -1,4 +1,4 @@
-import { levelOf, MAX_LEVEL, TITLES, titleDef, titleEarned, type TitleDef } from '@apex/shared';
+import { AVATAR_COUNT, levelOf, MAX_LEVEL, TITLES, titleDef, titleEarned, type TitleDef } from '@apex/shared';
 import { playerStats } from '../net/playerStats';
 import { titleCtx, type XpGain } from '../save/profile';
 import { h, svgEl } from './dom';
@@ -40,7 +40,7 @@ function xpBar(into: number, need: number): HTMLElement {
 export function playerCard(ctx: MenuCtx, back: () => void, small = false): HTMLElement {
   const p = ctx.save.profile;
   const lv = levelOf(p.xp);
-  const face = h('button', { class: 'pc-face', 'data-nav': true, title: 'Profile', html: avatarHtml() });
+  const face = h('button', { class: 'pc-face', 'data-nav': true, title: 'Profile', html: avatarHtml(p.avatar) });
   const card = h('div', { class: `pcard${small ? ' small' : ''} interactive` },
     face,
     h('div', { class: 'pc-body' },
@@ -77,8 +77,27 @@ export function profileScreen(ctx: MenuCtx, back: () => void): void {
   const c = p.career;
   const titleChip = h('div', { class: 'pf-title' }, titleDef(p.title).name);
 
+  const big = h('div', { class: 'pf-helmet', html: avatarHtml(p.avatar) });
+  const picks = h('div', { class: 'pf-avatars', role: 'radiogroup', 'aria-label': 'Profile picture' });
+  const renderPicks = (): void => {
+    picks.replaceChildren(...Array.from({ length: AVATAR_COUNT }, (_, i) => {
+      const b = h('button', { class: `pf-av${p.avatar === i ? ' on' : ''}`, 'data-nav': true, role: 'radio', 'aria-checked': String(p.avatar === i), 'aria-label': `Driver ${i + 1}`, html: avatarHtml(i) });
+      b.addEventListener('click', () => {
+        if (p.avatar === i) return;
+        ctx.audio.click();
+        p.avatar = i;
+        ctx.persist();
+        big.innerHTML = avatarHtml(i);
+        renderPicks();
+        (picks.children[i] as HTMLElement | undefined)?.focus();
+      });
+      return b;
+    }));
+  };
+  renderPicks();
   const hero = h('section', { class: 'pf-hero panel' },
-    h('div', { class: 'pf-helmet', html: avatarHtml() }),
+    big,
+    picks,
     nameField(ctx, 'pf-name text-input'),
     titleChip,
     h('div', { class: 'pf-level' }, h('small', null, 'Level'), h('b', null, String(lv.level))),
@@ -151,7 +170,7 @@ export function xpStrip(ctx: MenuCtx, xp: XpGain): HTMLElement {
   const num = h('span', { class: 'xs-num' }, `${a.into}/${a.need}`);
   const gain = h('span', { class: 'xs-gain' }, '+0 XP');
   const box = h('div', { class: 'xp-strip' },
-    h('div', { class: 'xs-face', html: avatarHtml() }),
+    h('div', { class: 'xs-face', html: avatarHtml(ctx.save.profile.avatar) }),
     h('div', { class: 'xs-main' },
       h('div', { class: 'xs-row' }, h('span', { class: 'xs-lv' }, 'LV. ', lvEl), num, gain),
       h('div', { class: 'pc-bar xs-bar' }, fill),

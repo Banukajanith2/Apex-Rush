@@ -161,6 +161,8 @@ export interface MapOptions {
   /** The next level to play (gets the player's pin). */
   next: number;
   trackColor(def: LevelDef): string;
+  /** The player's profile picture. */
+  avatar: number;
 }
 
 /** The map element; level buttons carry `data-level`. */
@@ -195,6 +197,6 @@ export function campaignMap(o: MapOptions): HTMLElement {
   }
   // The player's pin over the next level.
   const [px, py] = NODES[o.next - 1]!;
-  const pin = h('div', { class: `cmap-me${LEVELS[o.next - 1]?.rival ? ' over-boss' : ''}`, style: `left:${(px / MAP_W) * 100}%;top:${(py / MAP_H) * 100}%` }, h('div', { class: 'cm-head', html: avatarHtml() }));
+  const pin = h('div', { class: `cmap-me${LEVELS[o.next - 1]?.rival ? ' over-boss' : ''}`, style: `left:${(px / MAP_W) * 100}%;top:${(py / MAP_H) * 100}%` }, h('div', { class: 'cm-head', html: avatarHtml(o.avatar) }));
   return h('div', { class: 'cmap-wrap' }, h('div', { class: 'cmap', style: `background-image:url(${mapBackground()})` }, svg, nodes, pin));
 }

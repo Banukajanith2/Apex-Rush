@@ -49,7 +49,12 @@ export interface Profile {
   career: Career;
   /** Titles already announced (so a title is "new" once). */
   seen: string[];
+  /** Profile picture (index into the driver portraits). */
+  avatar: number;
 }
+
+/** How many driver portraits there are to pick from. */
+export const AVATAR_COUNT = 5;
 
 export const EMPTY_CAREER: Career = {
   races: 0, wins: 0, podiums: 0, driftTime: 0, drifts: 0, overtakes: 0, closePasses: 0, tricks: 0, slingshots: 0, nitroTime: 0, coins: 0, bests: 0, rivals: [],
@@ -186,7 +191,7 @@ export function earnedTitles(t: TitleCtx): string[] {
 }
 
 export function newProfile(): Profile {
-  return { xp: 0, title: DEFAULT_TITLE, career: { ...EMPTY_CAREER, rivals: [] }, seen: [DEFAULT_TITLE] };
+  return { xp: 0, title: DEFAULT_TITLE, career: { ...EMPTY_CAREER, rivals: [] }, seen: [DEFAULT_TITLE], avatar: 0 };
 }
 
 const num = (v: unknown): number => (typeof v === 'number' && isFinite(v) && v >= 0 ? v : 0);
@@ -201,5 +206,6 @@ export function cleanProfile(raw: unknown): Profile | null {
   career.rivals = Array.isArray(c.rivals) ? c.rivals.filter((x): x is string => typeof x === 'string').slice(0, 20) : [];
   const title = typeof r.title === 'string' && TITLES.some((t) => t.id === r.title) ? r.title : DEFAULT_TITLE;
   const seen = Array.isArray(r.seen) ? r.seen.filter((x): x is string => typeof x === 'string' && TITLES.some((t) => t.id === x)) : [DEFAULT_TITLE];
-  return { xp: num(r.xp), title, career, seen };
+  const avatar = Number.isInteger(r.avatar) && (r.avatar as number) >= 0 && (r.avatar as number) < AVATAR_COUNT ? (r.avatar as number) : 0;
+  return { xp: num(r.xp), title, career, seen, avatar };
 }
