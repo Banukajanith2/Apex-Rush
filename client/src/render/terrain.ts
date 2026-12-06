@@ -270,7 +270,10 @@ export function buildTerrain(scene: THREE.Scene, track: Track, sky: SkyStyle, qu
 
   let flora: Flora | null = null;
   let disposed = false;
-  const nearR = quality.scenery >= 1 ? 90 : quality.scenery >= 0.8 ? 55 : 0;
+  // Every tree is a billboard, near ones too (user's choice, 2026-12-06): with real meshes within 90 m the trees
+  // changed brightness as they swapped, most visibly in the menu's orbit. The mesh path stays for a radius > 0
+  // (it fades in with a dithered crossfade and its leaves are toned to the billboards).
+  const nearR = 0;
   const attach = (pack: EnvPack): void => {
     if (disposed) return;
     // Tree shadows only on High: the shadow pass draws every near tree again.
@@ -484,6 +487,51 @@ const _e = new THREE.Euler();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 
+/** Billboard shading: a rounded crown (centre at this share of the tree's height, normals biased up by CROWN_UP). */
+const CROWN_Y = 0.58;
+const CROWN_UP = 0.25;
+/** Trees swap between billboard and mesh over this many metres inside nearR, with a dithered crossfade. */
+const SWAP_BAND = 30;
+/** Interleaved gradient noise: the per-pixel threshold of the crossfade (billboard and mesh use the same one). */
+const IGN = 'float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }';
+/** Near leaves toned down (linear multiplier) to the billboards' colour: they were brighter and more yellow up close. */
+const LEAF_MATCH = new THREE.Color().setRGB(0.5, 0.48, 0.53);
+/** Aspens: their dense crowns shade themselves in the billboard bake, so the mesh leaves go darker still. */
+const ASPEN_MATCH = new THREE.Color().setRGB(0.34, 0.33, 0.37);
+
+/**
+ * Near-tree materials fade in across the swap band (pixels the billboard leaves out), so a tree changes from picture
+ * to mesh over ~30 m instead of popping at nearR.
+ */
+function swapFade(mat: THREE.MeshStandardMaterial, nearU: { value: number }, crown = false): void {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms['nearR'] = nearU;
+    if (crown) {
+      // Leaves are lit as one rounded crown, like the billboard: the normal points from the crown's centre out
+      // through the vertex, the same on both faces of a card. Each card's own (double-sided) normal kept the tree
+      // lit from every side, while the billboard went dark looking into the sun: the swap showed as a brightness jump.
+      sh.vertexShader = sh.vertexShader.replace(
+        '#include <beginnormal_vertex>',
+        `vec3 objectNormal = normalize(normalize(position - vec3(0.0, ${CROWN_Y}, 0.0)) + vec3(0.0, ${CROWN_UP}, 0.0));
+        #ifdef USE_TANGENT
+          vec3 objectTangent = vec3(tangent.xyz);
+        #endif`,
+      );
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+    }
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float nearR; varying float vSwap;')
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        vSwap = smoothstep(nearR - ${SWAP_BAND}.0, nearR, length(cameraPosition - (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz));`,
+      );
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying float vSwap;\n${IGN}`)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (ign(gl_FragCoord.xy) < vSwap) discard;');
+  };
+}
+
 function buildFlora(scene: THREE.Scene, pack: EnvPack, trees: TreeSpot[], rocks: RockSpot[], sky: SkyStyle, nearR: number, shadows: boolean, treeShadows: boolean): Flora {
   const disp: Disp = [];
   const group = new THREE.Group();
@@ -500,6 +548,8 @@ function buildFlora(scene: THREE.Scene, pack: EnvPack, trees: TreeSpot[], rocks:
   const tile = new Float32Array(trees.length);
   const bbMat = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.45, roughness: 1, metalness: 0, envMapIntensity: 0.25, color: night ? 0x9aa4b0 : 0xffffff });
   const nearU = { value: nearR };
+  // Debug/test handle: set to 0 to force billboards everywhere and compare them with the near meshes.
+  group.userData['nearR'] = nearU;
   bbMat.onBeforeCompile = (sh) => {
     sh.uniforms['nearR'] = nearU;
     sh.vertexShader = sh.vertexShader
@@ -507,11 +557,13 @@ function buildFlora(scene: THREE.Scene, pack: EnvPack, trees: TreeSpot[], rocks:
         '#include <common>',
         `#include <common>
         attribute float aTile; uniform float nearR;
+        varying vec3 vBbFwd; varying vec3 vBbRight; varying vec2 vBbLocal; varying float vSwap;
         vec3 bbOrigin() { return (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; }
         vec3 bbPos() {
           vec3 o = bbOrigin();
           vec3 toCam = cameraPosition - o;
-          float hide = step(length(toCam), nearR);
+          float hide = step(length(toCam), nearR - ${SWAP_BAND}.0);
+          vSwap = smoothstep(nearR - ${SWAP_BAND}.0, nearR, length(toCam));
           vec3 right = normalize(vec3(toCam.z, 0.0, -toCam.x) + 1e-5);
           float sx = length(instanceMatrix[0].xyz); float sy = length(instanceMatrix[1].xyz);
           return o + (right * position.x * sx + vec3(0.0, position.y * sy, 0.0)) * (1.0 - hide);
@@ -520,10 +572,28 @@ function buildFlora(scene: THREE.Scene, pack: EnvPack, trees: TreeSpot[], rocks:
       .replace(
         '#include <defaultnormal_vertex>',
         `vec3 bbToCam = cameraPosition - bbOrigin(); bbToCam.y = 0.0;
-        vec3 transformedNormal = normalize((viewMatrix * vec4(normalize(normalize(bbToCam + 1e-5) * 0.55 + vec3(0.0, 0.8, 0.0)), 0.0)).xyz);`,
+        vBbFwd = normalize(bbToCam + 1e-5);
+        vBbRight = vec3(vBbFwd.z, 0.0, -vBbFwd.x);
+        vBbLocal = position.xy;
+        vec3 transformedNormal = normalize((viewMatrix * vec4(vBbFwd, 0.0)).xyz);`,
       )
       .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv.x = (aTile + vMapUv.x) / ${tiles}.0;`)
       .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(bbPos(), 1.0);\ngl_Position = projectionMatrix * mvPosition;');
+    // Lit as a rounded crown: the picture is the front half of it, so each pixel gets the normal of the point on it
+    // (one flat normal lit the whole picture alike and left it darker and flatter than the mesh it swaps with).
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vBbFwd; varying vec3 vBbRight; varying vec2 vBbLocal; varying float vSwap;\n${IGN}`)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (ign(gl_FragCoord.xy) >= vSwap) discard;')
+      .replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+        {
+          vec2 q = vec2(vBbLocal.x * 2.0, (vBbLocal.y - ${CROWN_Y}) / ${1 - CROWN_Y});
+          float z = sqrt(max(0.0, 1.0 - min(dot(q, q), 1.0)));
+          vec3 wn = normalize(normalize(vBbRight * q.x + vec3(0.0, q.y, 0.0) + vBbFwd * z) + vec3(0.0, ${CROWN_UP}, 0.0));
+          normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
+        }`,
+      );
   };
   const bb = new THREE.InstancedMesh(bbGeo, bbMat, Math.max(1, trees.length));
   trees.forEach((t, i) => {
@@ -539,8 +609,12 @@ function buildFlora(scene: THREE.Scene, pack: EnvPack, trees: TreeSpot[], rocks:
   // Near trees: real meshes within nearR of the camera (picked from a grid a few times a second).
   const barkPine = new THREE.MeshStandardMaterial({ map: envTexture('bark-pine.jpg'), normalMap: envTexture('bark-pine-n.jpg'), roughness: 0.95 });
   const barkBirch = new THREE.MeshStandardMaterial({ map: envTexture('bark-birch.jpg'), normalMap: envTexture('bark-birch-n.jpg'), roughness: 0.9 });
-  const leafPine = new THREE.MeshStandardMaterial({ map: envTexture('leaves-pine.png'), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85, color: night ? 0x8a95a0 : 0xffffff });
-  const leafAspen = new THREE.MeshStandardMaterial({ map: envTexture('leaves-aspen.png'), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, color: night ? 0x7a8a70 : 0xa8d878 });
+  const leafPine = new THREE.MeshStandardMaterial({ map: envTexture('leaves-pine.png'), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, envMapIntensity: 0.25, color: night ? 0x8a95a0 : 0xffffff });
+  const leafAspen = new THREE.MeshStandardMaterial({ map: envTexture('leaves-aspen.png'), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, envMapIntensity: 0.25, color: night ? 0x7a8a70 : 0xa8d878 });
+  leafPine.color.multiply(LEAF_MATCH);
+  leafAspen.color.multiply(ASPEN_MATCH);
+  for (const m of [barkPine, barkBirch]) swapFade(m, nearU);
+  for (const m of [leafPine, leafAspen]) swapFade(m, nearU, true);
   disp.push(barkPine, barkBirch, leafPine, leafAspen);
   const CAP = 120;
   const near: THREE.InstancedMesh[] = [];

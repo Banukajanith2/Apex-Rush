@@ -98,100 +98,120 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .hud-sub { font: 700 11px var(--font-display); letter-spacing: 0.24em; text-transform: uppercase; color: var(--ink-dim); }
 .hud-coins { padding: 4px 16px 4px 20px; font: 800 italic 22px var(--font-display); display: flex; align-items: center; gap: 8px; }
 
-/* Minimap (bottom left) with header and footer bars. */
-.hud-map-box { position: absolute; left: 22px; bottom: 18px; width: 260px; display: flex; flex-direction: column; gap: 3px; }
-.map-bar { height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 14px; font: 700 15px var(--font-display); letter-spacing: 0.08em; text-transform: uppercase;
-  background: linear-gradient(90deg, rgba(30, 44, 53, 0.92), rgba(20, 30, 37, 0.86)); clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 100%, 0 100%); }
-.map-bar.foot { clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); color: var(--ink-dim); font-size: 13px; }
-.map-bar::before { content: ''; width: 0; height: 0; border-left: 6px solid var(--accent); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
-.hud-map-wrap { width: 236px; height: 200px; padding: 8px 10px; background: rgba(12, 18, 22, 0.72); clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); backdrop-filter: blur(4px); }
+/* Round HUD dials, bottom corners: a heading-up minimap (left) and a speed dial (right). Both scale with the window. */
+.hud { --dial: clamp(176px, 27vh, 244px); }
+.hud-map-box { position: absolute; left: 22px; bottom: 16px; width: var(--dial); display: flex; flex-direction: column; align-items: center; }
+.hud-map-wrap { width: var(--dial); height: var(--dial); border-radius: 50%; backdrop-filter: blur(4px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(175, 225, 240, 0.08); }
+.hud-map { display: block; width: 100%; height: 100%; overflow: visible; }
+.map-face { stroke: none; }
+.map-range { fill: none; stroke: rgba(143, 230, 255, 0.09); stroke-width: 1; }
+.map-ring { fill: none; stroke: rgba(175, 225, 240, 0.55); stroke-width: 2.2; filter: drop-shadow(0 0 3px rgba(143, 230, 255, 0.35)); }
+.map-tick { stroke: rgba(210, 235, 245, 0.35); stroke-width: 1.2; }
+.map-tick.major { stroke: rgba(230, 245, 250, 0.75); stroke-width: 2; }
+.map-north circle { fill: #0b1318; stroke: var(--accent); stroke-width: 1.8; }
+.map-north text { fill: var(--accent); font: 800 12px var(--font-display); text-anchor: middle; }
+.map-outline, .map-road { fill: none; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.map-outline { stroke: rgba(0, 0, 0, 0.6); stroke-width: 11; }
+.map-road { stroke: rgba(228, 238, 243, 0.9); stroke-width: 6; }
+.map-start { fill: #fff; stroke: #111; stroke-width: 1.5; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.map-dot { stroke: rgba(0, 0, 0, 0.75); stroke-width: 1.6; transition: r 0.2s, opacity 0.2s; }
+.map-dot.edge { r: 3.6; opacity: 0.8; }
+/* Your own car: an arrow in your paint colour with a white rim, always in the centre, pointing the way you drive. */
+.map-me { stroke: #fff; stroke-width: 1.8; stroke-linejoin: round; filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.9)); }
+.map-pill { display: flex; align-items: baseline; gap: 7px; margin-top: -14px; padding: 3px 14px; border-radius: 13px; position: relative;
+  background: rgba(10, 16, 20, 0.88); box-shadow: inset 0 0 0 1px rgba(175, 225, 240, 0.25); font: 700 italic 15px var(--font-display);
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
+.map-pill .map-name { font: 700 11px var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); }
+.map-pill .label { font-style: normal; font-size: 10px; }
+
 /* HUD intro: everything is hidden through the countdown and arrives at GO. All animations fill backwards only, so once
-   they end every panel is back to its own styles (cut-corner clip-paths, the top-centre's translateX(-50%), skewed cells).
+   they end every panel is back to its own styles (cut-corner clip-paths, the top-centre's translateX(-50%)).
    - Top left / top centre / top right: fly in from off screen (left, above, right) and fade in.
-   - Speedometer, an ignition sweep: the panel snaps in from the right edge, the nitro cells light up one by one with an
-     amber flash and settle to the real level, the digits flicker on like a display booting, and the KM/H label and the
-     best-lap strip slide in last.
-   - Minimap: its bars wipe in as one line (they overlap at the map's centre: half the map, the 3 px gap and half a
-     26 px bar = 116 px), then part while the map unrolls from its centre line, and the bar text fades in last. */
+   - Speed dial, an ignition sweep: the dial spins up out of the corner, the needle (hud.ts) sweeps to the end stop and
+     back, the nitro cells light up one by one with an amber flash, the digits flicker on like a display booting, and
+     the best-lap pill slides in last.
+   - Minimap: the ring opens from a point with a half turn, the map fades in under it, and the lap pill drops in. */
 .hud.rolled :is(.hud-in-pos, .hud-in-topc, .hud-tr, .hud-gauge, .hud-map-box) { visibility: hidden; }
 .hud.unroll .hud-in-pos { animation: hudInLeft 0.7s 0.08s cubic-bezier(0.16, 0.9, 0.24, 1) backwards; }
 .hud.unroll .hud-in-topc { animation: hudInTop 0.7s cubic-bezier(0.16, 0.9, 0.24, 1) backwards; }
 .hud.unroll .hud-tr { animation: hudInRight 0.7s 0.08s cubic-bezier(0.16, 0.9, 0.24, 1) backwards; }
-.hud.unroll .gauge-main { animation: gaugeIn 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.08) backwards; }
-.hud.unroll .nitro-cells i { animation: cellIgnite 0.5s calc(0.3s + var(--i) * 0.035s) ease-out backwards; }
-.hud.unroll .hud-speed-n { animation: digitsBoot 0.45s 0.62s steps(1, end) backwards; }
-.hud.unroll .hud-unit { animation: hudInRight 0.45s 0.85s cubic-bezier(0.16, 0.9, 0.24, 1) backwards; }
-.hud.unroll .gauge-sub { animation: hudInRight 0.5s 0.95s cubic-bezier(0.16, 0.9, 0.24, 1) backwards; }
-.hud.unroll .hud-map-box > .map-bar { animation: mapBarHead 1.15s backwards; transform-origin: 0 50%; }
-.hud.unroll .hud-map-box > .map-bar.foot { animation-name: mapBarFoot; }
-.hud.unroll .hud-map-box > .map-bar > *, .hud.unroll .hud-map-box > .map-bar::before { animation: mapText 1.3s backwards; }
-.hud.unroll .hud-map-box > .hud-map-wrap { animation: mapUnroll 1.15s backwards; }
+.hud.unroll .gauge-main { animation: dialIn 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.12) backwards; }
+.hud.unroll .nitro-cells path { animation: cellIgnite 0.5s calc(0.45s + var(--i) * 0.035s) ease-out backwards; }
+.hud.unroll .hud-speed-n { animation: digitsBoot 0.45s 0.5s steps(1, end) backwards; }
+.hud.unroll .hud-unit { animation: fadeUp 0.4s 0.75s ease-out backwards; }
+.hud.unroll .gauge-sub { animation: fadeUp 0.45s 1s cubic-bezier(0.16, 0.9, 0.24, 1) backwards; }
+.hud.unroll .hud-map-wrap { animation: mapIn 0.75s 0.05s cubic-bezier(0.2, 0.9, 0.3, 1.1) backwards; }
+.hud.unroll .map-world, .hud.unroll .map-north, .hud.unroll .map-me { animation: mapFade 0.9s backwards; }
+.hud.unroll .map-pill { animation: fadeUp 0.45s 0.7s cubic-bezier(0.16, 0.9, 0.24, 1) backwards; }
 @keyframes hudInLeft { from { transform: translateX(-140%); opacity: 0; } }
 @keyframes hudInRight { from { transform: translateX(140%); opacity: 0; } }
 @keyframes hudInTop { from { transform: translate(-50%, -120%); opacity: 0; } to { transform: translate(-50%, 0); } }
-@keyframes gaugeIn { from { transform: translateX(105%); } }
+@keyframes dialIn { from { transform: translate(30%, 30%) scale(0.35) rotate(-120deg); opacity: 0; } }
+@keyframes mapIn { from { transform: scale(0.1) rotate(180deg); opacity: 0; } 60% { opacity: 1; } }
+@keyframes mapFade { 0%, 55% { opacity: 0; } }
+@keyframes fadeUp { from { transform: translateY(12px); opacity: 0; } }
 @keyframes cellIgnite {
-  0% { transform: skewX(-14deg) scaleY(0.15); opacity: 0; }
-  35% { transform: skewX(-14deg) scaleY(1.25); opacity: 1; background: linear-gradient(180deg, #fff1c4, var(--accent)); box-shadow: 0 0 10px rgba(255, 178, 26, 0.85); }
-  100% { transform: skewX(-14deg); }
+  0% { opacity: 0; stroke-width: 2; }
+  35% { opacity: 1; stroke: #ffd36b; stroke-width: 11; filter: drop-shadow(0 0 4px rgba(255, 178, 26, 0.9)); }
 }
 @keyframes digitsBoot { 0% { opacity: 0; } 20% { opacity: 1; } 35% { opacity: 0.2; } 50% { opacity: 1; } 62% { opacity: 0.4; } 75% { opacity: 1; } }
-@keyframes mapBarHead {
-  0% { transform: translateY(116px) scaleX(0); animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
-  32% { transform: translateY(116px) scaleX(1); animation-timing-function: cubic-bezier(0.6, 0, 0.2, 1); }
-  100% { transform: none; }
-}
-@keyframes mapBarFoot {
-  0% { transform: translateY(-116px) scaleX(0); animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
-  32% { transform: translateY(-116px) scaleX(1); animation-timing-function: cubic-bezier(0.6, 0, 0.2, 1); }
-  100% { transform: none; }
-}
-@keyframes mapUnroll {
-  0%, 32% { clip-path: inset(50% 0 50% 0); opacity: 0.4; animation-timing-function: cubic-bezier(0.6, 0, 0.2, 1); }
-  100% { clip-path: inset(0 0 0 0); opacity: 1; }
-}
-@keyframes mapText { 0%, 72% { opacity: 0; } 100% { opacity: 1; } }
-.hud-map { width: 100%; height: 100%; }
-.map-outline { fill: none; stroke: rgba(0, 0, 0, 0.55); stroke-width: 8; stroke-linejoin: round; }
-.map-road { fill: none; stroke: rgba(225, 235, 240, 0.82); stroke-width: 3.5; stroke-linejoin: round; }
-.map-start { fill: var(--accent); }
-.map-dot { stroke: rgba(0, 0, 0, 0.7); stroke-width: 1.5; }
-/* Your own dot keeps your paint colour (others match their name tag lines); a white ring marks it as yours. */
-.map-me { stroke: #fff; stroke-width: 2; paint-order: stroke; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9)); }
 
-/* Speed and nitro (bottom right). */
-.hud-gauge { position: absolute; right: 0; bottom: 18px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
-/* Nitro kick: a short jolt of the whole gauge, the digits flash hot white-amber and settle. */
-.hud-gauge.kick { animation: gaugeKick 0.42s cubic-bezier(0.3, 0.7, 0.4, 1); }
+/* Speed dial. */
+.hud-gauge { position: absolute; right: 22px; bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 0; }
+/* Nitro kick: a short jolt of the whole dial, a flash ring, and the digits flash hot white-amber. */
+.hud-gauge.kick .gauge-main { animation: gaugeKick 0.42s cubic-bezier(0.3, 0.7, 0.4, 1); }
 .hud .hud-gauge.kick .hud-speed-n { animation: digitsKick 0.6s ease-out; }
+.hud-gauge.kick .dial-flash { animation: dialFlash 0.55s ease-out; }
 @keyframes gaugeKick {
   0% { transform: translate(0, 0) scale(1); }
-  12% { transform: translate(-7px, 3px) scale(1.06); }
-  26% { transform: translate(5px, -2px) scale(1.04); }
-  42% { transform: translate(-3px, 1px) scale(1.02); }
-  60% { transform: translate(2px, 0) scale(1.01); }
+  12% { transform: translate(-6px, 3px) scale(1.06); }
+  26% { transform: translate(4px, -2px) scale(1.035); }
+  42% { transform: translate(-2px, 1px) scale(1.015); }
   100% { transform: translate(0, 0) scale(1); }
 }
 @keyframes digitsKick {
   0% { color: #fff; text-shadow: 0 0 18px rgba(255, 178, 26, 0.95), 0 0 4px #fff; }
-  100% { text-shadow: none; }
+  100% { text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
 }
-.gauge-main { display: flex; align-items: center; gap: 18px; padding: 8px 26px 8px 30px; min-width: 430px;
-  background: linear-gradient(90deg, rgba(20, 30, 37, 0.7), rgba(30, 44, 53, 0.92)); clip-path: polygon(22px 0, 100% 0, 100% 100%, 0 100%); }
-.gauge-main::before { content: ''; position: absolute; left: 22px; right: 0; top: 0; height: 1px; background: var(--edge); }
-.nitro-cells { display: flex; gap: 3px; height: 34px; align-items: stretch; flex: 1; }
-.nitro-cells i { flex: 1; background: rgba(143, 230, 255, 0.12); transform: skewX(-14deg); }
-.nitro-cells i.on { background: linear-gradient(180deg, #d4f6ff, var(--ice)); box-shadow: 0 0 6px rgba(143, 230, 255, 0.55); }
-.hud-gauge.active .nitro-cells i.on { background: linear-gradient(180deg, #fff1c4, var(--accent)); box-shadow: 0 0 8px rgba(255, 178, 26, 0.7); }
-.hud-gauge.full .nitro-cells i.on { animation: pulse 0.9s ease-in-out infinite; }
-.hud-speed { display: flex; align-items: flex-start; gap: 6px; line-height: 1; }
-.hud-speed-n { font: 800 italic 64px/0.9 var(--font-display); font-variant-numeric: tabular-nums; min-width: 2.3ch; text-align: right; letter-spacing: 0.01em; }
-.hud-unit { font: 700 italic 15px var(--font-display); color: var(--ink-dim); letter-spacing: 0.06em; margin-top: 4px; }
-.gauge-sub { display: flex; align-items: center; gap: 10px; padding: 3px 26px 3px 22px; min-width: 250px; justify-content: flex-end;
-  background: linear-gradient(90deg, rgba(20, 30, 37, 0.7), rgba(30, 44, 53, 0.9)); clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 100%); font: 700 italic 18px var(--font-display); font-variant-numeric: tabular-nums; }
-.gauge-sub .label { font-style: normal; font-size: 11px; }
+@keyframes dialFlash { 0% { opacity: 0.9; stroke-width: 6; } 100% { opacity: 0; stroke-width: 22; } }
+.gauge-main { position: relative; width: var(--dial); height: var(--dial); border-radius: 50%; backdrop-filter: blur(4px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45); }
+.gauge-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.dial-rim { fill: none; stroke: rgba(175, 225, 240, 0.35); stroke-width: 1.5; }
+.dial-track { fill: none; stroke: rgba(143, 230, 255, 0.1); stroke-width: 10; stroke-linecap: round; }
+.dial-speed { fill: none; stroke: url(#dialArc); stroke-width: 10; stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: 1;
+  filter: drop-shadow(0 0 5px rgba(80, 200, 255, 0.65)); transition: stroke 0.25s; }
+.hud-gauge.active .dial-speed { stroke: var(--accent); filter: drop-shadow(0 0 7px rgba(255, 178, 26, 0.85)); }
+.dial-tip-glow { fill: rgba(190, 240, 255, 0.35); filter: blur(2.5px); }
+.dial-tip-core { fill: #fff; }
+.hud-gauge.active .dial-tip-glow { fill: rgba(255, 200, 90, 0.55); }
+.dial-tick { stroke: rgba(200, 225, 235, 0.25); stroke-width: 1.4; transition: stroke 0.15s; }
+.dial-tick.major { stroke-width: 2.4; }
+.dial-tick.on { stroke: var(--ice); }
+.dial-tick.red { stroke: rgba(255, 90, 70, 0.45); }
+.dial-tick.red.on { stroke: #ff5a46; }
+.dial-num { fill: rgba(220, 235, 242, 0.55); font: 700 italic 11px var(--font-display); text-anchor: middle; }
+.nitro-cells path { fill: none; stroke: rgba(143, 230, 255, 0.14); stroke-width: 7; transition: stroke 0.2s; }
+.nitro-cells path.on { stroke: var(--ice); filter: drop-shadow(0 0 3px rgba(143, 230, 255, 0.6)); }
+.hud-gauge.active .nitro-cells path.on { stroke: var(--accent); filter: drop-shadow(0 0 4px rgba(255, 178, 26, 0.8)); }
+.hud-gauge.full .nitro-cells path.on { stroke: #c9f4ff; animation: cellPulse 0.9s ease-in-out infinite; }
+@keyframes cellPulse { 50% { opacity: 0.75; filter: drop-shadow(0 0 6px rgba(143, 230, 255, 0.95)); } }
+.dial-nitro path { fill: rgba(143, 230, 255, 0.22); transition: fill 0.25s; }
+.dial-nitro .dial-nitro-bolt { fill: rgba(10, 16, 20, 0.9); }
+.hud-gauge.full .dial-nitro path:first-child { fill: var(--ice); filter: drop-shadow(0 0 4px rgba(143, 230, 255, 0.9)); }
+.hud-gauge.active .dial-nitro path:first-child { fill: var(--accent); filter: drop-shadow(0 0 5px rgba(255, 178, 26, 0.9)); }
+.dial-flash { fill: none; stroke: var(--accent); stroke-width: 0; opacity: 0; }
+.hud-speed { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; pointer-events: none; }
+.hud-speed-n { font: 800 italic calc(var(--dial) * 0.27) / 0.9 var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: 0.01em;
+  margin-top: -6%; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
+.hud-unit { font: 700 italic calc(var(--dial) * 0.06) var(--font-display); color: var(--ink-dim); letter-spacing: 0.12em; margin-top: 3px; }
+.gauge-sub { display: flex; align-items: baseline; gap: 7px; margin-top: -14px; padding: 3px 14px; border-radius: 13px; position: relative;
+  background: rgba(10, 16, 20, 0.88); box-shadow: inset 0 0 0 1px rgba(175, 225, 240, 0.25); font: 700 italic 15px var(--font-display);
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gauge-sub .label { font-style: normal; font-size: 10px; }
 /* Slipstream chip, above the speedometer: fades in while drafting, turns amber for the slingshot. */
-.hud-draft { display: flex; align-items: center; gap: 10px; margin-right: 26px; padding: 3px 12px 3px 14px; font: 700 13px var(--font-display);
+.hud-draft { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 3px 12px 3px 14px; font: 700 13px var(--font-display);
   letter-spacing: 0.18em; text-transform: uppercase; color: var(--ice); background: rgba(14, 22, 28, 0.78);
   clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); opacity: 0; transform: translateY(6px);
   transition: opacity 0.25s, transform 0.25s, color 0.2s; }
