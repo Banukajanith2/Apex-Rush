@@ -262,6 +262,10 @@ export class GarageScene {
   /** Camera framing offset (the garage UI lifts the car when the part cards cover the bottom). */
   private lift = 0;
   private liftNow = 0;
+  private frameX = 0.5;
+  private frameNow = 0.5;
+  private frameSet = 0;
+  private frameAspect = 0;
 
   constructor(renderer: THREE.WebGLRenderer, private readonly factory: CarFactory, private readonly canvas: HTMLCanvasElement) {
     const s = this.scene;
@@ -489,6 +493,15 @@ export class GarageScene {
     this.lift = v;
   }
 
+  /**
+   * Where the car's centre should land across the screen (0..1; 0.5 = middle). The garage UI covers the left
+   * (car list) and right (info panel) unevenly, so it passes the middle of the free gap; the projection is shifted
+   * (`setViewOffset`) rather than the camera moved, so the view angle stays the same. The showroom ignores it.
+   */
+  setFrameCenter(fx: number): void {
+    this.frameX = fx;
+  }
+
   /** Turn the car to show a part of it (radians on the turntable), e.g. a wheel for the rim options. */
   faceWheel(): void {
     this.spin = 0;
@@ -555,6 +568,21 @@ export class GarageScene {
     }
     this.camera.position.copy(home);
     this.camera.lookAt(look);
+    // Where the turntable centre lands across the screen without a shift (0..1), then shift the projection by the
+    // difference. setViewOffset sets the aspect to fullWidth / fullHeight, so the units are (aspect, 1).
+    this.frameNow += (this.frameX - this.frameNow) * Math.min(1, dt * 5);
+    this.camera.updateMatrixWorld();
+    // The turntable centre at car height (the turntable sits at x = -0.4, under the door).
+    const c = this.turntable.position.clone().setY(0.5).applyMatrix4(this.camera.matrixWorldInverse);
+    const aspect = this.camera.aspect;
+    const ndc = c.x / -c.z / (Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * aspect);
+    const shift = ((ndc + 1) / 2 - this.frameNow) * (1 - w);
+    if (Math.abs(shift - this.frameSet) > 1e-4 || aspect !== this.frameAspect) {
+      this.frameSet = shift;
+      this.frameAspect = aspect;
+      if (Math.abs(shift) < 1e-4) this.camera.clearViewOffset();
+      else this.camera.setViewOffset(aspect, 1, shift * aspect, 0, aspect, 1);
+    }
   }
 
   update(dt: number, time: number): void {

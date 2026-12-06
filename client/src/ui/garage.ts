@@ -116,8 +116,23 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
   const refreshCoins = (): void => coins.replaceChildren(coinPill(s));
   const focusSel = (sel: string): void => (info.querySelector<HTMLElement>(sel) ?? cards.querySelector<HTMLElement>(sel))?.focus();
 
+  function frameCar(): void {
+    if (!list.isConnected) return;
+    // Layout positions (offsetLeft ignores transforms): the panels slide in, and a rect taken mid-slide is off.
+    const left = (el: HTMLElement): number => {
+      let x = 0;
+      for (let e: HTMLElement | null = el; e; e = e.offsetParent as HTMLElement | null) x += e.offsetLeft;
+      return x;
+    };
+    const l = left(list) + list.offsetWidth;
+    const r = left(info);
+    if (r > l && window.innerWidth > 0) scene.setFrameCenter((l + r) / 2 / window.innerWidth);
+  }
+
   const leave = (): void => {
     scene.setLift(0);
+    scene.setFrameCenter(0.5);
+    window.removeEventListener('resize', frameCar);
     ctx.leaveGarage();
     back();
   };
@@ -649,5 +664,10 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
     h('div', { class: 'garage-body' }, list, h('div', { class: 'garage-hint dim' }, 'Drag to rotate'), info, cards),
     showroomUi);
   ctx.show(root, () => (showroomOn ? closeShowroom() : leave()));
+  // Centre the car in the gap between the car list and the info panel (measured once the panels have
+  // animated in, and on resize).
+  requestAnimationFrame(frameCar);
+  setTimeout(frameCar, 700);
+  window.addEventListener('resize', frameCar);
 }
 
