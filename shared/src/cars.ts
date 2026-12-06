@@ -50,13 +50,15 @@ export const PAINTS: readonly { name: string; hex: number }[] = [
 
 /**
  * Nitro flame colours (index 0, blue, is what every car comes with). `flame` tints the exhaust cones, `core` the hot
- * particles at the nozzle and `tail` the particles trailing behind.
+ * particles at the nozzle and `tail` the particles trailing behind. `glow` is the cone's brightness: tone mapping
+ * washes a very bright pure red out to peach, so red burns dimmer than the others and gets a hot inner cone
+ * (`inner`) instead, the way blue reads hot by going white in the middle.
  */
-export const NITRO_COLORS: readonly { name: string; flame: number; core: number; tail: number }[] = [
-  { name: 'Blue', flame: 0x4fc3ff, core: 0x9fdcff, tail: 0xff7a2a },
-  { name: 'Red', flame: 0xff3426, core: 0xffb0a0, tail: 0xff2a14 },
-  { name: 'Green', flame: 0x34ff6a, core: 0xc2ffcf, tail: 0x1fd85a },
-  { name: 'Orange', flame: 0xff8a1a, core: 0xffd896, tail: 0xff560e },
+export const NITRO_COLORS: readonly { name: string; flame: number; core: number; tail: number; glow: number; inner?: number }[] = [
+  { name: 'Blue', flame: 0x4fc3ff, core: 0x9fdcff, tail: 0xff7a2a, glow: 3 },
+  { name: 'Red', flame: 0xff1a0a, core: 0xff6a4a, tail: 0xe8140a, glow: 1.1, inner: 0xffa030 },
+  { name: 'Green', flame: 0x34ff6a, core: 0xc2ffcf, tail: 0x1fd85a, glow: 3 },
+  { name: 'Orange', flame: 0xff8a1a, core: 0xffd896, tail: 0xff560e, glow: 3 },
 ];
 
 /** A nitro colour index from the save or the network (anything else: blue). */

@@ -1594,6 +1594,8 @@ const clearMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: 
 const cabinMat = new THREE.MeshStandardMaterial({ color: 0x1b1c21, roughness: 0.85, metalness: 0.05 });
 let grilleMat: THREE.MeshStandardMaterial | null = null;
 const flameGeo = new THREE.ConeGeometry(0.16, 1.3, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.65);
+/** Hot core inside the flame, for nitro colours with an `inner` colour. */
+const flameCoreGeo = new THREE.ConeGeometry(0.085, 0.75, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.375);
 
 const built = new Map<CarId, BuiltDesign>();
 const designMats = new Map<CarId, { glass: THREE.MeshPhysicalMaterial; plate: THREE.MeshStandardMaterial }>();
@@ -1741,21 +1743,34 @@ export class ProceduralCarFactory implements CarFactory {
     // Nitro flames.
     const flames: THREE.Mesh[] = [];
     const flameMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(NITRO_COLORS[cleanNitro(nitro)]!.flame).multiplyScalar(3),
+      color: new THREE.Color(NITRO_COLORS[cleanNitro(nitro)]!.flame).multiplyScalar(NITRO_COLORS[cleanNitro(nitro)]!.glow),
       transparent: true,
       opacity: 0.9,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
     });
-    owned.push(flameMat);
+    const coreMat = flameMat.clone();
+    owned.push(flameMat, coreMat);
+    const cores: THREE.Mesh[] = [];
+    const tintFlames = (index: number): void => {
+      const nc = NITRO_COLORS[cleanNitro(index)]!;
+      flameMat.color.setHex(nc.flame).multiplyScalar(nc.glow);
+      if (nc.inner !== undefined) coreMat.color.setHex(nc.inner).multiplyScalar(1.6);
+      for (const c of cores) c.visible = nc.inner !== undefined;
+    };
     for (const p of b.exhausts) {
       const f = new THREE.Mesh(flameGeo, flameMat);
       f.position.copy(p);
       f.visible = false;
+      const core = new THREE.Mesh(flameCoreGeo, coreMat);
+      core.userData.flame = true;
+      f.add(core);
+      cores.push(core);
       body.add(f);
       flames.push(f);
     }
+    tintFlames(nitro);
 
     const ownMats: THREE.Material[] = [paint, plain, tail];
     return {
@@ -1781,12 +1796,12 @@ export class ProceduralCarFactory implements CarFactory {
         plain.color.setHex(vinylFinish(vinylNow) ?? current);
       },
       setNitro(index: number) {
-        flameMat.color.setHex(NITRO_COLORS[cleanNitro(index)]!.flame).multiplyScalar(3);
+        tintFlames(index);
       },
       setGhost(on: boolean) {
         root.traverse((o) => {
           const m = o as THREE.Mesh;
-          if (!m.isMesh || flames.includes(m)) return;
+          if (!m.isMesh || flames.includes(m) || m.userData.flame) return;
           m.castShadow = !on;
           if (on && !ownMats.includes(m.material as THREE.Material)) {
             m.material = (m.material as THREE.Material).clone();
