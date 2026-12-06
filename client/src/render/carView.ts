@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { flameClock } from './nitroFlame';
 import { createCarState, createSample, loopDelta, sampleTrack, TrickKind, wrapS, type CarState, type Track, type TrackSample } from '@apex/shared';
 import type { CarModel } from './carFactory';
 
@@ -67,6 +68,7 @@ export class CarView {
   constructor(readonly model: CarModel, private readonly track: Track) {}
 
   update(prev: CarState, cur: CarState, alpha: number, dt: number, time: number): void {
+    flameClock.value = time;
     const st = interpCar(prev, cur, alpha, this.track.length, this.state);
     const f = sampleTrack(this.track, st.s, this.frame);
     this.position.set(f.px + f.rx * st.d + f.ux * st.y, f.py + f.ry * st.d + f.uy * st.y, f.pz + f.rz * st.d + f.uz * st.y);
@@ -109,9 +111,10 @@ export class CarView {
     for (const fl of this.model.flames) {
       fl.visible = st.nitroActive || st.boostTime > 0.2;
       if (fl.visible) {
-        const flick = 0.75 + Math.sin(time * 61 + fl.id) * 0.15 + Math.random() * 0.2;
-        const big = st.nitroActive ? 1.2 : 0.7;
-        fl.scale.set(big, big, flick * big * 1.3);
+        // The shader animates the flame itself; the length only breathes a little (nitro long, boost pads short).
+        const breathe = 0.9 + Math.sin(time * 23 + fl.id) * 0.06 + Math.sin(time * 41 + fl.id * 2.1) * 0.04;
+        const big = st.nitroActive ? 1 : 0.6;
+        fl.scale.set(big, big, breathe * big * (0.85 + Math.min(st.v, 50) / 200));
       }
     }
     root.visible = !this.hidden && !(st.blink > 0 && Math.floor(time * 14) % 2 === 0);

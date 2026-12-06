@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { flameClock } from './nitroFlame';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { CarId } from '@apex/shared';
 import type { CarFactory, CarModel } from './carFactory';
@@ -164,14 +165,15 @@ export class GarageScene {
   }
 
   update(dt: number, time: number): void {
+    flameClock.value = time;
     if (this.model) {
       this.flameTime = Math.max(0, this.flameTime - dt);
       for (const fl of this.model.flames) {
         fl.visible = this.flameTime > 0;
         if (fl.visible) {
           const fade = Math.min(1, this.flameTime / 0.4);
-          const flick = 0.75 + Math.sin(time * 61 + fl.id) * 0.15 + Math.random() * 0.2;
-          fl.scale.set(1.2 * fade, 1.2 * fade, flick * 1.5 * fade);
+          const breathe = 0.9 + Math.sin(time * 23 + fl.id) * 0.06 + Math.sin(time * 41 + fl.id * 2.1) * 0.04;
+          fl.scale.set(fade, fade, breathe * 1.05 * fade);
         }
       }
     }
