@@ -15,6 +15,7 @@ import {
   tierOf,
   STAT_KEYS,
   PAINT_COST,
+  VINYLS,
   cleanUpgrades,
   stockUpgrades,
   upgradeCost,
@@ -33,7 +34,8 @@ import type { NetInfo, RaceResult } from '../game/raceScreen';
 import type { GarageScene } from '../render/garage';
 import { fmtTime, h, hexColor, ordinal, svgEl } from './dom';
 import { ICONS } from './icons';
-import { repaint } from './paint';
+import { ownsVinyl, repaint, unlockVinyl, wearVinyl } from './paint';
+import { vinylThumb } from '../render/carFactory';
 import { rankUpdate } from './rank';
 import type { StatsChange } from '../net/playerStats';
 
@@ -485,6 +487,9 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
   let justUpgraded: StatKey | null = null;
   /** A paint being previewed on an owned car, not paid for yet. */
   let pendingPaint: number | null = null;
+  /** Body graphics being previewed on an owned car, not paid for yet. */
+  let pendingVinyl: number | null = null;
+  const vinylOf = (id: CarId): number => s.carVinyls[id] ?? 0;
   const upgrade = (k: StatKey): void => {
     const u = cleanUpgrades(viewing, s.upgrades[viewing]);
     if (u[k] >= upgradeSteps(viewing, k)) return;
@@ -586,6 +591,65 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
         afford ? null : h('span', { class: 'dim' }, `Need ${PAINT_COST - s.coins} more`),
       );
     }
+    // Body graphics: a strip of design tiles (thumbnails of this car in this paint). A click previews; an
+    // unlocked design goes on free, a locked one costs its price (only for a car you own).
+    const applied = vinylOf(viewing);
+    const shownVinyl = pendingVinyl ?? applied;
+    const paintHex = PAINTS[shown()]!.hex;
+    const tiles = h('div', { class: 'vinyl-strip' },
+      VINYLS.map((v, i) => {
+        const have = ownsVinyl(s, viewing, i);
+        const tile = h('button', { class: `vinyl-tile${i === applied ? ' on' : ''}${i === shownVinyl ? ' pending' : ''}${have ? '' : ' locked'}`, 'data-nav': true, 'data-vinyl': i, title: v.name },
+          h('img', { src: vinylThumb(viewing, paintHex, i), alt: '' }),
+          h('span', { class: 'vt-name' }, v.name),
+          h('span', { class: 'vt-price' }, i === 0 ? 'Free' : have ? 'Unlocked' : h('span', null, svgEl(ICONS.coin, 'coin'), ` ${v.price.toLocaleString()}`)),
+        );
+        tile.addEventListener('click', () => {
+          ctx.audio.click();
+          if (have && owned) {
+            // Unlocked: wear it straight away.
+            wearVinyl(s, viewing, i);
+            pendingVinyl = null;
+            ctx.persist();
+          } else pendingVinyl = i === applied ? null : i;
+          scene.setVinyl(i);
+          renderInfo();
+          info.querySelector<HTMLElement>(`[data-vinyl="${i}"]`)?.focus();
+        });
+        return tile;
+      }),
+    );
+    let vinylConfirm: HTMLElement | null = null;
+    if (pendingVinyl !== null) {
+      const pick = pendingVinyl;
+      const price = VINYLS[pick]!.price;
+      const afford = s.coins >= price;
+      const cancel = btn(ctx, owned ? 'Cancel' : 'Back to factory', () => {
+        pendingVinyl = null;
+        scene.setVinyl(vinylOf(viewing));
+        renderInfo();
+        info.querySelector<HTMLElement>(`[data-vinyl="${vinylOf(viewing)}"]`)?.focus();
+      }, { cls: 'small ghost' });
+      vinylConfirm = owned
+        ? h('div', { class: 'paint-confirm' },
+          btn(ctx, h('span', null, 'Unlock design ', svgEl(ICONS.coin, 'coin'), ` ${price.toLocaleString()}`), () => {
+            if (!unlockVinyl(s, ctx.audio, viewing, pick)) return;
+            pendingVinyl = null;
+            ctx.persist();
+            renderInfo();
+            refreshCoins();
+            info.querySelector<HTMLElement>(`[data-vinyl="${pick}"]`)?.focus();
+          }, { icon: ICONS.check, cls: `small primary${afford ? '' : ' cant'}` }),
+          cancel,
+          afford ? null : h('span', { class: 'dim' }, `Need ${(price - s.coins).toLocaleString()} more`))
+        : h('div', { class: 'paint-confirm' }, h('span', { class: 'dim' }, 'Preview: buy the car to unlock designs.'), cancel);
+    }
+    const vinylBlock = h('div', { class: 'ci-vinyl' },
+      h('label', null, 'Design ', h('span', { class: 'dim' }, VINYLS[shownVinyl]!.name),
+        h('span', { class: 'paint-cost' }, `${VINYLS.filter((_, i) => i > 0 && ownsVinyl(s, viewing, i)).length}/${VINYLS.length - 1} unlocked`)),
+      tiles,
+      vinylConfirm,
+    );
     let action: HTMLElement;
     if (selected) action = h('div', { class: 'owned-note' }, svgEl(ICONS.check), 'Selected');
     else if (owned) {
@@ -615,6 +679,7 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
       h('div', { class: 'ci-tag' }, def.tagline),
       h('div', { class: 'stats' }, bars),
       upgNote,
+      vinylBlock,
       h('div', { class: 'ci-paint' }, h('label', null, 'Paint ', paintName, h('span', { class: 'paint-cost' }, owned ? h('span', null, 'Repaint ', svgEl(ICONS.coin, 'coin'), ` ${PAINT_COST}`) : 'Comes in this paint')), swatches, paintConfirm),
       owned ? '' : h('div', { class: 'dim small-note' }, s.coins >= def.price ? `Repainting it later costs ${PAINT_COST} coins.` : `You need ${(def.price - s.coins).toLocaleString()} more coins.`),
       action,
@@ -634,8 +699,9 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
           if (viewing === c.id) return;
           viewing = c.id;
           pendingPaint = null;
+          pendingVinyl = null;
           ctx.audio.carSelect();
-          scene.show(c.id, PAINTS[paintOf(c.id)]!.hex);
+          scene.show(c.id, PAINTS[paintOf(c.id)]!.hex, vinylOf(c.id));
           list.querySelectorAll('.car-item').forEach((x) => x.classList.remove('sel'));
           item.classList.add('sel');
           renderInfo();
@@ -651,7 +717,7 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
     renderInfo();
     refreshCoins();
   };
-  scene.show(viewing, PAINTS[paintOf(viewing)]!.hex);
+  scene.show(viewing, PAINTS[paintOf(viewing)]!.hex, vinylOf(viewing));
   renderAll();
   const head = h('header', { class: 'screen-head' }, btn(ctx, 'Back', () => {
     document.body.dataset.navDir = 'back';

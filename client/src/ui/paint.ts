@@ -1,4 +1,4 @@
-import { PAINT_COST, type CarId } from '@apex/shared';
+import { PAINT_COST, VINYLS, type CarId } from '@apex/shared';
 import type { AudioEngine } from '../audio/audio';
 import type { SaveData } from '../save/saveStore';
 
@@ -18,5 +18,34 @@ export function repaint(save: SaveData, audio: AudioEngine, id: CarId, paint: nu
     audio.purchase();
   } else audio.click();
   save.carColors[id] = paint;
+  return true;
+}
+
+/** The car has this design (the factory livery always counts). */
+export function ownsVinyl(save: SaveData, id: CarId, vinyl: number): boolean {
+  return vinyl === 0 || (save.vinylsOwned[id] ?? []).includes(vinyl);
+}
+
+/** Puts an unlocked design on the car (free). */
+export function wearVinyl(save: SaveData, id: CarId, vinyl: number): void {
+  if (!ownsVinyl(save, id, vinyl)) return;
+  if (vinyl > 0) save.carVinyls[id] = vinyl;
+  else delete save.carVinyls[id];
+}
+
+/**
+ * Unlocks a design for a car you own and puts it on. Returns false (with the error sound) when the coins don't
+ * cover it or you don't own the car.
+ */
+export function unlockVinyl(save: SaveData, audio: AudioEngine, id: CarId, vinyl: number): boolean {
+  const price = VINYLS[vinyl]?.price ?? 0;
+  if (!save.ownedCars.includes(id) || save.coins < price) {
+    audio.error();
+    return false;
+  }
+  save.coins -= price;
+  save.vinylsOwned[id] = [...(save.vinylsOwned[id] ?? []), vinyl];
+  wearVinyl(save, id, vinyl);
+  audio.purchase();
   return true;
 }

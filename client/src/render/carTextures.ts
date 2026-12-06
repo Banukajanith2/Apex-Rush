@@ -202,3 +202,71 @@ export function grilleTexture(): THREE.CanvasTexture {
   grille.anisotropy = 4;
   return grille;
 }
+
+let tyre: THREE.CanvasTexture | null = null;
+
+/**
+ * Tyre texture on the lathe UVs: u around the wheel, v along the profile (7 segments; v 6/7..1 is the outer
+ * sidewall from its outer edge to the rim). Sidewall lettering in two places, tread blocks on the crown.
+ */
+export function tyreTexture(): THREE.CanvasTexture {
+  if (tyre) return tyre;
+  const W = 2048;
+  const H = 448;
+  const seg = H / 7;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const g = canvas.getContext('2d')!;
+  const draw = (): void => {
+    g.fillStyle = '#17181b';
+    g.fillRect(0, 0, W, H);
+    // Tread: v 3/7..4/7 -> canvas rows 3..4 segments from the top.
+    const t0 = 3 * seg;
+    g.fillStyle = '#101113';
+    for (let x = 0; x < W; x += 22) {
+      g.fillRect(x, t0 + 4, 3, seg * 0.42);
+      g.fillRect(x + 11, t0 + seg * 0.55, 3, seg * 0.41);
+    }
+    g.fillRect(0, t0 + seg * 0.47, W, 3);
+    // Sidewalls (outer: top segment; inner: bottom segment). One lettered strip, placed upright or turned 180°
+    // so the letters' tops point away from the rim on the outer face.
+    const strip = document.createElement('canvas');
+    strip.width = W;
+    strip.height = seg;
+    const sg = strip.getContext('2d')!;
+    sg.fillStyle = 'rgba(255, 255, 255, 0.07)';
+    sg.fillRect(0, seg * 0.86, W, 2);
+    sg.textBaseline = 'middle';
+    for (let k = 0; k < 2; k++) {
+      const x0 = k * (W / 2);
+      sg.fillStyle = '#c9ccd3';
+      sg.font = `italic 900 ${seg * 0.62}px "Exo 2", Arial, sans-serif`;
+      sg.fillText('APEX RUSH', x0 + 60, seg / 2);
+      sg.fillStyle = '#8d9099';
+      sg.font = `700 ${seg * 0.36}px "Barlow Condensed", Arial, sans-serif`;
+      sg.fillText('RACE R2 · 255/35 ZR19 · SOFT COMPOUND', x0 + 430, seg / 2 + 1);
+    }
+    const wall = (y0: number, turn: boolean): void => {
+      g.save();
+      if (turn) {
+        g.translate(W, y0 + seg);
+        g.rotate(Math.PI);
+      } else g.translate(0, y0);
+      g.drawImage(strip, 0, 0);
+      g.restore();
+    };
+    wall(0, true);
+    wall(6 * seg, false);
+  };
+  draw();
+  tyre = new THREE.CanvasTexture(canvas);
+  tyre.colorSpace = THREE.SRGBColorSpace;
+  tyre.anisotropy = 8;
+  const t = tyre;
+  void carFontsReady.then(() => {
+    draw();
+    t.needsUpdate = true;
+  });
+  return tyre;
+}

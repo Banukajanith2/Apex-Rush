@@ -1,4 +1,4 @@
-import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, cleanStats, cleanUpgrades, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
+import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, cleanStats, cleanUpgrades, cleanVinyl, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
 import type { Quality } from '../render/renderer';
 import { cleanLog, emptyLog, type MpLog } from '../net/matchLog';
 import type { CameraMode } from '../render/chaseCamera';
@@ -26,6 +26,10 @@ export interface SaveData {
   selectedCar: CarId;
   /** Paint index per car. */
   carColors: Partial<Record<CarId, number>>;
+  /** Body graphics per car (VINYLS index; missing = factory livery). */
+  carVinyls: Partial<Record<CarId, number>>;
+  /** Body graphics unlocked per car (VINYLS indices; the factory livery is always there). */
+  vinylsOwned: Partial<Record<CarId, number[]>>;
   /** Upgrade levels per owned car (stock when bought). */
   upgrades: Partial<Record<CarId, CarUpgrades>>;
   campaign: {
@@ -58,6 +62,8 @@ export function defaultSave(): SaveData {
     ownedCars: ['rookie'],
     selectedCar: 'rookie',
     carColors: { rookie: 0 },
+    carVinyls: {},
+    vinylsOwned: {},
     upgrades: { rookie: stockUpgrades() },
     campaign: { stars: new Array(CAMPAIGN_LENGTH).fill(0), passed: new Array(CAMPAIGN_LENGTH).fill(false) },
     bestLaps: {},
@@ -121,6 +127,16 @@ export function migrate(raw: Record<string, unknown>): SaveData {
   const upg = (out.upgrades ?? {}) as Record<string, unknown>;
   out.upgrades = {};
   for (const id of out.ownedCars) out.upgrades[id] = cleanUpgrades(id, upg[id]);
+  const vin = (out.carVinyls ?? {}) as Record<string, unknown>;
+  const vown = (out.vinylsOwned ?? {}) as Record<string, unknown>;
+  out.carVinyls = {};
+  out.vinylsOwned = {};
+  for (const c of CARS) {
+    const list = Array.isArray(vown[c.id]) ? (vown[c.id] as unknown[]).map(cleanVinyl).filter((v, i, a) => v > 0 && a.indexOf(v) === i) : [];
+    if (list.length) out.vinylsOwned[c.id] = list;
+    const on = cleanVinyl(vin[c.id]);
+    if (on > 0 && list.includes(on)) out.carVinyls[c.id] = on;
+  }
   return out;
 }
 

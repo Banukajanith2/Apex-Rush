@@ -1,5 +1,6 @@
 import { botRacer } from '../campaign.js';
 import { CARS, PAINTS, type CarId } from '../cars.js';
+import { cleanVinyl } from '../vinyls.js';
 import type { RaceConfig, RacerConfig } from '../race.js';
 import { Rng } from '../rng.js';
 import { TRACKS } from '../tracks/index.js';
@@ -24,6 +25,8 @@ export interface LobbySeat {
   name: string;
   carId: CarId;
   color: number;
+  /** Body graphics (VINYLS index). Older clients leave it out (= factory livery). */
+  vinyl?: number;
   ready: boolean;
   host: boolean;
   /** The player's multiplayer record as they announced it (null: unknown). */
@@ -43,12 +46,13 @@ export interface RaceStart {
   seed: number;
   settings: LobbySettings;
   /** Players by peer id, then bots (peer null) to fill 3 places. */
-  grid: { peer: PeerId | null; name: string; carId: CarId; color: number }[];
+  grid: { peer: PeerId | null; name: string; carId: CarId; color: number; vinyl?: number }[];
 }
 
 export interface PlayerPick {
   carId: CarId;
   color: number;
+  vinyl?: number;
   ready: boolean;
 }
 
@@ -127,7 +131,7 @@ export class Lobby {
 
   setPick(p: Partial<PlayerPick>): void {
     const cur = this.picks.get(this.selfId)!;
-    const next: PlayerPick = { carId: validCar(p.carId ?? cur.carId), color: validColor(p.color ?? cur.color), ready: this.isHost ? true : (p.ready ?? cur.ready) };
+    const next: PlayerPick = { carId: validCar(p.carId ?? cur.carId), color: validColor(p.color ?? cur.color), vinyl: cleanVinyl(p.vinyl ?? cur.vinyl), ready: this.isHost ? true : (p.ready ?? cur.ready) };
     this.picks.set(this.selfId, next);
     if (this.isHost) this.publish();
     else {
@@ -151,7 +155,7 @@ export class Lobby {
   start(seed = (Date.now() * 2654435761) >>> 0 & 0xffffff): RaceStart | null {
     if (!this.canStart()) return null;
     const rng = new Rng(seed);
-    const players = this.state.seats.map((s) => ({ peer: s.id as PeerId | null, name: s.name, carId: s.carId, color: s.color }));
+    const players = this.state.seats.map((s) => ({ peer: s.id as PeerId | null, name: s.name, carId: s.carId, color: s.color, vinyl: cleanVinyl(s.vinyl) }));
     // Random grid order for players; bots fill the back.
     for (let i = players.length - 1; i > 0; i--) {
       const j = Math.floor(rng.next() * (i + 1));
@@ -171,7 +175,7 @@ export class Lobby {
       const bot = botRacer(b, 12 + b, MP_BOT_SKILL, -1);
       let color = bot.color;
       for (let k = 0; grid.some((g) => g.color === color) && k < PAINTS.length; k++) color = PAINTS[(b * 3 + k) % PAINTS.length]!.hex;
-      grid.push({ peer: null, name: bot.name, carId: bot.carId, color });
+      grid.push({ peer: null, name: bot.name, carId: bot.carId, color, vinyl: bot.vinyl ?? 0 });
     }
     const start: RaceStart = { seed, settings: { ...this.state.settings }, grid };
     this.state.inRace = true;
@@ -203,7 +207,7 @@ export class Lobby {
 
   private onPick(p: Partial<PlayerPick>, from: PeerId): void {
     if (!this.isHost || !this.room.players.has(from)) return;
-    this.picks.set(from, { carId: validCar(p.carId), color: validColor(p.color), ready: !!p.ready });
+    this.picks.set(from, { carId: validCar(p.carId), color: validColor(p.color), vinyl: cleanVinyl(p.vinyl), ready: !!p.ready });
     this.publish();
     this.onChange?.();
   }
@@ -213,7 +217,7 @@ export class Lobby {
     const wasInRace = this.state.inRace;
     this.state = {
       settings: validSettings(s.settings),
-      seats: s.seats.slice(0, MAX_PLAYERS).map((x) => ({ id: String(x.id), name: String(x.name).slice(0, 16), carId: validCar(x.carId), color: validColor(x.color), ready: !!x.ready, host: !!x.host, stats: cleanStats(x.stats) })),
+      seats: s.seats.slice(0, MAX_PLAYERS).map((x) => ({ id: String(x.id), name: String(x.name).slice(0, 16), carId: validCar(x.carId), color: validColor(x.color), vinyl: cleanVinyl(x.vinyl), ready: !!x.ready, host: !!x.host, stats: cleanStats(x.stats) })),
       inRace: !!s.inRace,
     };
     // After a race the host clears everyone's ready flag; mirror it locally so the button reads right.
@@ -235,7 +239,7 @@ export class Lobby {
     const seats: LobbySeat[] = [];
     for (const p of this.room.list()) {
       const pick = this.picks.get(p.id) ?? { carId: 'rookie' as CarId, color: PAINTS[0]!.hex, ready: false };
-      seats.push({ id: p.id, name: p.name, carId: pick.carId, color: pick.color, ready: p.host || pick.ready, host: p.host, stats: p.stats });
+      seats.push({ id: p.id, name: p.name, carId: pick.carId, color: pick.color, vinyl: cleanVinyl(pick.vinyl), ready: p.host || pick.ready, host: p.host, stats: p.stats });
     }
     for (const id of [...this.picks.keys()]) if (!this.room.players.has(id)) this.picks.delete(id);
     this.state.seats = seats;
@@ -253,6 +257,7 @@ export function multiplayerConfig(start: RaceStart, selfId: PeerId, isHost: bool
     name: g.name,
     carId: validCar(g.carId),
     color: validColor(g.color),
+    vinyl: cleanVinyl(g.vinyl),
     kind: g.peer === selfId ? 'human' : g.peer === null && isHost ? 'bot' : 'remote',
     skill: g.peer === null ? MP_BOT_SKILL : undefined,
     netBot: g.peer === null || undefined,

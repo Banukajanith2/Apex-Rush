@@ -1,4 +1,5 @@
 import { upgradesAt, type CarId, type CarUpgrades } from './cars.js';
+import { VINYLS } from './vinyls.js';
 import type { RaceConfig, RacerConfig } from './race.js';
 import type { TimeOfDay } from './track/track.js';
 
@@ -107,7 +108,9 @@ export function botRacer(index: number, level: number, skill: number, avoidColor
   let color = BOT_COLORS[(level + index * 2) % BOT_COLORS.length]!;
   if (color === avoidColor) color = BOT_COLORS[(level + index * 2 + 1) % BOT_COLORS.length]!;
   const carId = BOT_CARS[carTier]!;
-  return { id: `bot${index}`, name, carId, color, kind: 'bot', skill, upgrades: upgradesAt(carId, botUpgradeShare(level)) };
+  // Bots wear a mix of factory liveries and vinyls, so the field doesn't look the same every race.
+  const vinyl = (level * 7 + index * 3) % 3 === 0 ? 0 : 1 + ((level * 5 + index * 4) % (VINYLS.length - 1));
+  return { id: `bot${index}`, name, carId, color, kind: 'bot', skill, vinyl, upgrades: upgradesAt(carId, botUpgradeShare(level)) };
 }
 
 export interface PlayerChoice {
@@ -115,6 +118,7 @@ export interface PlayerChoice {
   carId: CarId;
   color: number;
   upgrades?: CarUpgrades;
+  vinyl?: number;
 }
 
 export function levelRaceConfig(def: LevelDef, player: PlayerChoice, seed: number): RaceConfig {
@@ -129,7 +133,7 @@ export function levelRaceConfig(def: LevelDef, player: PlayerChoice, seed: numbe
   } else {
     racers.push(bot0, botRacer(1, def.level, Math.max(0.1, def.botSkill - 0.08), player.color));
   }
-  racers.push({ id: 'you', name: player.name, carId: player.carId, color: player.color, kind: 'human', ...(player.upgrades ? { upgrades: player.upgrades } : {}) });
+  racers.push({ id: 'you', name: player.name, carId: player.carId, color: player.color, vinyl: player.vinyl, kind: 'human', ...(player.upgrades ? { upgrades: player.upgrades } : {}) });
   return {
     mode: 'campaign',
     trackId: def.trackId,

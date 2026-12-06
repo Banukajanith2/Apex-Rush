@@ -3,6 +3,7 @@ export * from './rng.js';
 export * from './constants.js';
 export * from './input.js';
 export * from './cars.js';
+export * from './vinyls.js';
 export * from './car.js';
 export * from './progress.js';
 export * from './bot.js';

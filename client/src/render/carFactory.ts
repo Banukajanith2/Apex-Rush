@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CarId } from '@apex/shared';
-import { carFontsReady, grilleTexture, plateTexture } from './carTextures';
+import { drawVinyl, type VinylPen } from './vinyls';
+import { carFontsReady, grilleTexture, plateTexture, tyreTexture } from './carTextures';
 
 /** A renderable car. Forward is -Z, right +X, up +Y; origin at ground level between the axles. */
 export interface CarModel {
@@ -19,12 +20,14 @@ export interface CarModel {
   rearContacts: THREE.Vector3[];
   exhausts: THREE.Vector3[];
   setColor(hex: number): void;
+  /** Body graphics (VINYLS index; 0 = factory livery). */
+  setVinyl(index: number): void;
   setGhost(on: boolean): void;
   dispose(): void;
 }
 
 export interface CarFactory {
-  create(id: CarId, color: number): CarModel;
+  create(id: CarId, color: number, vinyl?: number): CarModel;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -36,7 +39,7 @@ export interface CarFactory {
 type BodyKey = [t: number, yb: number, ys: number, yt: number, hw: number];
 /** Greenhouse keys: t, roof height, half width at the base, half width of the roof. */
 type GlassKey = [t: number, roofY: number, bw: number, rw: number];
-type Wing = 'lip' | 'duck' | 'roof' | 'gt' | 'big';
+type Wing = 'lip' | 'duck' | 'roof' | 'gt' | 'big' | 'pedestal';
 type Livery = 'twotone' | 'twin' | 'blade' | 'muscle' | 'pin' | 'chevron';
 /** Headlight signature: twin projectors, slim swept unit, halo rings, round pair, LED slit, chevron DRL. */
 type HeadStyle = 'twin' | 'slim' | 'rings' | 'round' | 'slit' | 'arrow';
@@ -65,6 +68,8 @@ interface Design {
   intakes?: boolean;
   fenderVents?: boolean;
   rim: number;
+  /** Rim design: solid star spokes, split twin spokes, cross-laced mesh, or deep dish with a wide lip. */
+  rimStyle: 'star' | 'split' | 'mesh' | 'deep';
   spokes: number;
   caliper: number;
   livery: Livery;
@@ -77,14 +82,14 @@ interface Design {
 }
 
 const DESIGNS: Record<CarId, Design> = {
-  // Compact hot hatch: short nose, tall glasshouse, roof spoiler.
+  // Compact sports sedan: short nose, three-box profile, boot wing on stands.
   rookie: {
-    length: 4.05, shift: -0.04, wheelR: 0.33, wheelBase: 2.44, track: 1.56, tireW: 0.24, flare: 0.04, fenderLift: 0,
-    body: [[0, 0.16, 0.5, 0.55, 0.74], [0.04, 0.15, 0.62, 0.68, 0.84], [0.2, 0.17, 0.7, 0.78, 0.86], [0.33, 0.17, 0.76, 0.86, 0.87],
-      [0.6, 0.17, 0.82, 0.9, 0.87], [0.85, 0.19, 0.86, 0.92, 0.86], [0.96, 0.24, 0.86, 0.9, 0.82], [1, 0.32, 0.82, 0.84, 0.76]],
-    glass: [[0.31, 0.86, 0.78, 0.6], [0.47, 1.32, 0.76, 0.62], [0.76, 1.3, 0.74, 0.6], [0.94, 0.92, 0.72, 0.58]],
-    roof: [0.465, 0.78], wing: 'roof', splitter: 0.03,
-    rim: 0xc9cdd6, spokes: 6, caliper: 0x3a3d45, livery: 'twotone', number: '11', head: 0.3, headStyle: 'twin', tailStyle: 'bars', plate: 'ROOKIE',
+    length: 4.25, shift: -0.02, wheelR: 0.33, wheelBase: 2.56, track: 1.56, tireW: 0.24, flare: 0.04, fenderLift: 0,
+    body: [[0, 0.15, 0.48, 0.52, 0.76], [0.04, 0.14, 0.6, 0.66, 0.85], [0.2, 0.15, 0.68, 0.75, 0.87], [0.33, 0.15, 0.74, 0.82, 0.88],
+      [0.6, 0.15, 0.8, 0.88, 0.88], [0.84, 0.16, 0.84, 0.93, 0.87], [0.96, 0.21, 0.85, 0.92, 0.84], [1, 0.3, 0.82, 0.86, 0.78]],
+    glass: [[0.31, 0.84, 0.78, 0.6], [0.45, 1.28, 0.75, 0.61], [0.66, 1.27, 0.73, 0.59], [0.83, 0.95, 0.71, 0.57]],
+    roof: [0.445, 0.68], wing: 'pedestal', splitter: 0.03,
+    rim: 0xc9cdd6, rimStyle: 'star', spokes: 6, caliper: 0x3a3d45, livery: 'twotone', number: '11', head: 0.3, headStyle: 'twin', tailStyle: 'bars', plate: 'ROOKIE',
   },
   // Front-engine GT: long hood, fastback, ducktail.
   sprinter: {
@@ -93,7 +98,7 @@ const DESIGNS: Record<CarId, Design> = {
       [0.6, 0.15, 0.78, 0.86, 0.92], [0.82, 0.16, 0.82, 0.9, 0.91], [0.95, 0.22, 0.86, 0.95, 0.88], [1, 0.32, 0.84, 0.9, 0.8]],
     glass: [[0.39, 0.8, 0.8, 0.6], [0.53, 1.24, 0.76, 0.58], [0.66, 1.24, 0.74, 0.56], [0.9, 0.93, 0.72, 0.56]],
     roof: [0.52, 0.67], wing: 'duck', splitter: 0.06, vents: true,
-    rim: 0x4a4f5a, spokes: 5, caliper: 0xd8262e, livery: 'twin', number: '07', head: 0.36, headStyle: 'slim', tailStyle: 'thin', plate: 'SPRINTER',
+    rim: 0x4a4f5a, rimStyle: 'split', spokes: 5, caliper: 0xd8262e, livery: 'twin', number: '07', head: 0.36, headStyle: 'slim', tailStyle: 'thin', plate: 'SPRINTER',
   },
   // Widebody tuner coupe: big flares, GT wing on uprights, louvred hood.
   drifter: {
@@ -102,7 +107,7 @@ const DESIGNS: Record<CarId, Design> = {
       [0.6, 0.14, 0.78, 0.86, 0.9], [0.84, 0.15, 0.8, 0.88, 0.89], [0.97, 0.2, 0.8, 0.87, 0.86], [1, 0.3, 0.78, 0.82, 0.8]],
     glass: [[0.36, 0.8, 0.78, 0.6], [0.5, 1.27, 0.74, 0.6], [0.68, 1.27, 0.72, 0.58], [0.88, 0.89, 0.7, 0.56]],
     roof: [0.49, 0.69], wing: 'gt', splitter: 0.14, vents: true, fenderVents: true,
-    rim: 0xb58a3c, spokes: 6, caliper: 0xf2c230, livery: 'blade', number: '26', head: 0.34, headStyle: 'rings', tailStyle: 'quad', plate: 'DRIFTER',
+    rim: 0xb58a3c, rimStyle: 'deep', spokes: 6, caliper: 0xf2c230, livery: 'blade', number: '26', head: 0.34, headStyle: 'rings', tailStyle: 'quad', plate: 'DRIFTER',
   },
   // Muscle GT: tall, broad shoulders, hood scoop, ducktail.
   bruiser: {
@@ -111,7 +116,7 @@ const DESIGNS: Record<CarId, Design> = {
       [0.6, 0.18, 0.9, 0.98, 0.97], [0.84, 0.2, 0.92, 1.0, 0.96], [0.96, 0.26, 0.94, 1.02, 0.92], [1, 0.36, 0.9, 0.96, 0.86]],
     glass: [[0.37, 0.94, 0.82, 0.64], [0.5, 1.42, 0.78, 0.62], [0.66, 1.42, 0.76, 0.6], [0.88, 1.02, 0.74, 0.6]],
     roof: [0.49, 0.67], wing: 'duck', splitter: 0.08, scoop: true,
-    rim: 0x1c1d22, spokes: 5, caliper: 0xff7a1a, livery: 'muscle', number: '88', head: 0.4, headStyle: 'round', tailStyle: 'segments', plate: 'BRUISER',
+    rim: 0x1c1d22, rimStyle: 'star', spokes: 5, caliper: 0xff7a1a, livery: 'muscle', number: '88', head: 0.4, headStyle: 'round', tailStyle: 'segments', plate: 'BRUISER',
   },
   // Mid-engine supercar: cab-forward, low nose, side intakes.
   phantom: {
@@ -120,7 +125,7 @@ const DESIGNS: Record<CarId, Design> = {
       [0.55, 0.14, 0.7, 0.78, 0.95], [0.8, 0.15, 0.74, 0.84, 0.95], [0.95, 0.2, 0.76, 0.86, 0.92], [1, 0.3, 0.72, 0.8, 0.84]],
     glass: [[0.28, 0.68, 0.78, 0.52], [0.42, 1.14, 0.7, 0.52], [0.54, 1.14, 0.66, 0.5], [0.8, 0.84, 0.58, 0.44]],
     roof: [0.41, 0.55], wing: 'lip', splitter: 0.08, intakes: true,
-    rim: 0x7d838f, spokes: 10, caliper: 0xe8e8ea, livery: 'pin', number: '00', head: 0.3, headStyle: 'slit', tailStyle: 'line', plate: 'PHANTOM',
+    rim: 0x7d838f, rimStyle: 'mesh', spokes: 10, caliper: 0xe8e8ea, livery: 'pin', number: '00', head: 0.3, headStyle: 'slit', tailStyle: 'line', plate: 'PHANTOM',
   },
   // Hypercar: very low, bubble canopy, shark fin, big wing.
   apex: {
@@ -129,7 +134,7 @@ const DESIGNS: Record<CarId, Design> = {
       [0.55, 0.12, 0.66, 0.7, 0.96], [0.8, 0.13, 0.7, 0.76, 0.96], [0.95, 0.18, 0.72, 0.78, 0.94], [1, 0.28, 0.68, 0.72, 0.86]],
     glass: [[0.27, 0.6, 0.62, 0.42], [0.41, 1.06, 0.56, 0.42], [0.52, 1.06, 0.52, 0.4], [0.74, 0.76, 0.46, 0.32]],
     roof: [0.4, 0.53], wing: 'big', splitter: 0.16, fin: true, intakes: true, fenderVents: true,
-    rim: 0x16171b, spokes: 10, caliper: 0x36e2ff, livery: 'chevron', number: '01', head: 0.32, headStyle: 'arrow', tailStyle: 'chevron', plate: 'APEX',
+    rim: 0x16171b, rimStyle: 'split', spokes: 10, caliper: 0x36e2ff, livery: 'chevron', number: '01', head: 0.32, headStyle: 'arrow', tailStyle: 'chevron', plate: 'APEX',
   },
 };
 
@@ -173,9 +178,13 @@ interface Sec {
   ys: number;
   yt: number;
   hw: number;
+  /** Fender height over the wheel here (follows the tyre's circle plus clearance; 0 away from the wheels). */
+  fy: number;
+  /** Inner edge of the tyre (x). */
+  fx: number;
 }
 
-const archRadius = (d: Design): number => d.wheelR + 0.05;
+const archRadius = (d: Design): number => d.wheelR + 0.035;
 const zAt = (d: Design, t: number): number => -d.length / 2 + t * d.length + d.shift;
 const tAt = (d: Design, z: number): number => (z + d.length / 2 - d.shift) / d.length;
 
@@ -187,8 +196,11 @@ function section(d: Design, t: number): Sec {
   let hw = interp(k, 4, t);
   const z = zAt(d, t);
   const archR = archRadius(d);
+  let fy = 0;
+  const rr = d.wheelR + 0.08;
   for (const zA of [-d.wheelBase / 2, d.wheelBase / 2]) {
     const dz = Math.abs(z - zA);
+    if (dz < rr) fy = Math.max(fy, d.wheelR + Math.sqrt(rr * rr - dz * dz) + d.fenderLift);
     const bump = 1 - sstep(archR * 0.8, archR + 0.5, dz);
     hw += d.flare * bump;
     const fender = d.wheelR + archR + 0.05 + d.fenderLift;
@@ -196,7 +208,7 @@ function section(d: Design, t: number): Sec {
     if (dz < archR) yb = Math.max(yb, d.wheelR + Math.sqrt(archR * archR - dz * dz));
   }
   yb = Math.min(yb, ys - 0.08);
-  return { t, z, yb, ys, yt, hw };
+  return { t, z, yb, ys, yt, hw, fy, fx: d.track / 2 - d.tireW / 2 - 0.06 };
 }
 
 /** Height of the body's top surface at lateral offset x (superellipse crown). */
@@ -204,7 +216,18 @@ function crownY(s: Sec, x: number): number {
   const xs = s.hw * 0.983;
   if (x >= xs) return s.ys;
   const th = Math.acos(Math.pow(Math.max(0, x) / xs, 1 / 0.45));
-  return s.ys + (s.yt - s.ys) * Math.pow(Math.sin(th), 0.45);
+  return withFender(s, x, s.ys + (s.yt - s.ys) * Math.pow(Math.sin(th), 0.45));
+}
+
+/**
+ * Raises a crown height `y` at lateral offset x into a fender over the tyre: on low noses the crown would
+ * otherwise fall below the wheel top between the shoulder and the centre line, and the tyre showed through.
+ * The fender follows the tyre's circle (8 cm clearance) only across the tyre's width, so it stays a low bulge.
+ */
+function withFender(s: Sec, x: number, y: number): number {
+  const top = Math.min(s.fy, s.ys);
+  if (y >= top) return y;
+  return y + (top - y) * sstep(s.fx - 0.2, s.fx + 0.02, x);
 }
 
 interface GlassSec {
@@ -293,7 +316,7 @@ function loft(rings: Ring[], opts: { caps?: boolean; group?: (i: number, j: numb
   });
 }
 
-const CROWN_PTS = 9;
+const CROWN_PTS = 16;
 
 /** Texture v for the sides (by height) and the top (by distance from the centre line). */
 interface UvMap {
@@ -315,7 +338,8 @@ function bodyRing(s: Sec, m: UvMap): Ring {
   const xs = right[sideCount - 1]![0];
   for (let k = 1; k <= CROWN_PTS; k++) {
     const th = (k / CROWN_PTS) * (Math.PI / 2);
-    right.push([k === CROWN_PTS ? 0 : xs * Math.pow(Math.cos(th), 0.45), s.ys + (s.yt - s.ys) * Math.pow(Math.sin(th), 0.45)]);
+    const x = k === CROWN_PTS ? 0 : xs * Math.pow(Math.cos(th), 0.45);
+    right.push([x, withFender(s, x, s.ys + (s.yt - s.ys) * Math.pow(Math.sin(th), 0.45))]);
   }
   const vs = right.map(([x, y], i) => (i < sideCount ? vSide(m, y) : vTop(m, x)));
   const pts = [...right];
@@ -365,7 +389,7 @@ function glassRing(gs: GlassSec, t: number, hwAt: number, m: UvMap): Ring {
 // Parts
 // ---------------------------------------------------------------------------------------------
 
-type PartMat = 'livery' | 'paint' | 'glass' | 'dark' | 'gloss' | 'head' | 'tail' | 'metal' | 'lens' | 'amber' | 'rev' | 'grille' | 'plate' | 'cabin';
+type PartMat = 'livery' | 'paint' | 'glass' | 'dark' | 'gloss' | 'head' | 'tail' | 'metal' | 'lens' | 'amber' | 'rev' | 'grille' | 'plate' | 'cabin' | 'clear';
 
 class PartList {
   readonly lists = new Map<PartMat, THREE.BufferGeometry[]>();
@@ -580,64 +604,139 @@ function buildDesign(d: Design): BuiltDesign {
   parts.box('gloss', plateW + 0.03, plateH + 0.024, 0.014, 0, plateY, zFront - 0.018);
   parts.add('plate', plateFace(false), 0, plateY, zFront - 0.026);
 
+  // Shaped lamps. Outlines are given as (x, y): x as a fraction of the lamp width from inboard (-0.5) to outboard
+  // (+0.5), y in metres. `lampShape` extrudes one in the unit's face plane, mirrored for each side; a light
+  // guide is the outline's thin contour (a shape with a slightly smaller hole).
+  type Outline = [number, number][];
+  const lampShape = (put: Put, face: -1 | 1, sx: number, mat: PartMat, pts: Outline, w: number, o: number, depth: number, k = 1, ky = k, bevel = 0, hole?: [number, number]): void => {
+    // Front units turn their geometry by pi about Y, which mirrors x: pre-mirror so outboard stays outboard.
+    const fx = face < 0 ? -sx : sx;
+    const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
+    const cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    const at = (p: [number, number], kx: number, kyy: number): THREE.Vector2 => new THREE.Vector2(fx * (cx + (p[0] - cx) * kx) * w, cy + (p[1] - cy) * kyy);
+    let ring = pts.map((p) => at(p, k, ky));
+    if (THREE.ShapeUtils.isClockWise(ring)) ring = ring.reverse();
+    const shape = new THREE.Shape(ring);
+    if (hole) {
+      let h = pts.map((p) => at(p, hole[0], hole[1]));
+      if (!THREE.ShapeUtils.isClockWise(h)) h = h.reverse();
+      shape.holes.push(new THREE.Path(h));
+    }
+    const geo = new THREE.ExtrudeGeometry(shape, bevel > 0
+      ? { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.7, bevelSegments: 2, curveSegments: 4 }
+      : { depth, bevelEnabled: false, curveSegments: 4 });
+    put(mat, geo, 0, 0, o);
+  };
+  /** A rounded rectangle outline (superellipse corners). */
+  const rounded = (hy: number, n = 4, steps = 28): Outline => {
+    const pts: Outline = [];
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const c = Math.cos(a);
+      const sn = Math.sin(a);
+      pts.push([0.5 * Math.sign(c) * Math.pow(Math.abs(c), 2 / n), hy * Math.sign(sn) * Math.pow(Math.abs(sn), 2 / n)]);
+    }
+    return pts;
+  };
+  /** Housing (gloss black), chrome reflector bowl, clear cover with a rounded edge. Returns the face offset. */
+  const lampBody = (put: Put, face: -1 | 1, sx: number, pts: Outline, w: number, smoked = false): number => {
+    lampShape(put, face, sx, 'gloss', pts, w, -0.03, 0.05, 1.06, 1.18);
+    lampShape(put, face, sx, smoked ? 'gloss' : 'metal', pts, w, 0.02, 0.004, 0.97, 0.9);
+    lampShape(put, face, sx, 'clear', pts, w, 0.034, 0.004, 0.99, 0.95, 0.006);
+    return 0.026;
+  };
+  /** A light guide: the outline's contour, `kIn` inside the edge. */
+  const guide = (put: Put, face: -1 | 1, sx: number, mat: PartMat, pts: Outline, w: number, o: number, k: number, gap: number, gapY = gap * 2): void =>
+    lampShape(put, face, sx, mat, pts, w, o, 0.004, k, k, 0, [k - gap, k - gapY]);
+  /** A projector: chrome ring, dark bezel and a bright lens. */
+  const projector = (put: Put, face: -1 | 1, sx: number, x: number, y: number, r: number, o: number): void => {
+    const lx = (face < 0 ? -sx : sx) * x;
+    put('gloss', disc(r * 1.25), lx, y, o);
+    put('metal', ring(r * 1.1, r * 0.2), lx, y, o + 0.002);
+    put('head', disc(r * 0.72), lx, y, o + 0.004);
+  };
+
   for (const sx of [-1, 1]) {
     const W = d.head;
-    const H = 0.085;
-    // Slightly forward of the old units and turned less, so the outer end clears the fender.
-    const put = lampUnit(sx * front.hw * 0.54, front.ys - 0.035, zFront + 0.018, -sx * 0.14, -1);
-    const housing = (w: number, h: number): void => {
-      put('gloss', slab(w + 0.08, h, 0.07), 0, 0, 0);
-      put('metal', slab(w + 0.03, h - 0.022, 0.004), 0, 0, 0.036);
-    };
+    // Slightly forward and turned a little, so the outer end clears the fender.
+    const put = lampUnit(sx * front.hw * 0.54, front.ys - 0.04, zFront + 0.018, -sx * 0.14, -1);
+    const F = -1 as const;
+    // Lamp position in the unit (outboard fraction of W) to the unit's local x.
+    const X = (f: number): number => -sx * f * W;
+    let pts: Outline;
     switch (d.headStyle) {
-      case 'twin':
-        housing(W, H);
-        for (const k of [-1, 1]) {
-          put('metal', ring(0.029, 0.007), k * W * 0.22, 0.006, 0.04);
-          put('head', disc(0.021), k * W * 0.22, 0.006, 0.043);
+      case 'twin': {
+        // Swept sedan lamp: taller at the outer corner, a DRL "L" along the bottom and up the outside.
+        pts = [[-0.5, -0.03], [0.34, -0.045], [0.5, -0.015], [0.5, 0.035], [0.25, 0.05], [-0.5, 0.032]];
+        const o = lampBody(put, F, sx, pts, W);
+        projector(put, F, sx, -0.2, 0.004, 0.026, o);
+        projector(put, F, sx, 0.12, 0.004, 0.026, o);
+        bar(put, 'head', X(-0.44), -0.024, X(0.32), -0.036, 0.008, o + 0.005);
+        bar(put, 'head', X(0.32), -0.036, X(0.44), -0.01, 0.008, o + 0.005);
+        bar(put, 'amber', X(0.3), 0.034, X(0.46), 0.026, 0.01, o + 0.004);
+        break;
+      }
+      case 'slim': {
+        // Long swept blade: thin inboard, deeper outboard, DRL along the top edge.
+        pts = [[-0.5, -0.004], [0.2, -0.028], [0.44, -0.03], [0.5, -0.012], [0.5, 0.024], [-0.5, 0.012]];
+        const o = lampBody(put, F, sx, pts, W);
+        bar(put, 'head', X(-0.48), 0.008, X(0.47), 0.019, 0.006, o + 0.005);
+        projector(put, F, sx, 0.3, -0.006, 0.02, o);
+        projector(put, F, sx, 0.08, -0.004, 0.016, o);
+        bar(put, 'amber', X(-0.42), -0.002, X(-0.12), -0.012, 0.008, o + 0.004);
+        break;
+      }
+      case 'rings': {
+        // Twin halo rings in a deep housing with a cut inner corner.
+        pts = [[-0.5, 0.012], [-0.4, -0.036], [0.4, -0.042], [0.5, -0.02], [0.5, 0.04], [-0.36, 0.042]];
+        const o = lampBody(put, F, sx, pts, W);
+        for (const f of [-0.18, 0.22]) {
+          put('gloss', disc(0.034), X(f), 0.002, o);
+          put('head', ring(0.03, 0.005), X(f), 0.002, o + 0.003);
+          put('metal', disc(0.02), X(f), 0.002, o + 0.002);
+          put('head', disc(0.01), X(f), 0.002, o + 0.005);
         }
-        put('head', slab(W * 0.95, 0.011), 0, -H / 2 + 0.016, 0.04);
-        put('amber', slab(W * 0.14, H * 0.5, 0.008), sx * W * 0.5, 0.006, 0.039);
+        bar(put, 'amber', X(-0.36), -0.03, X(0.38), -0.035, 0.007, o + 0.004);
         break;
-      case 'slim':
-        housing(W, H * 0.7);
-        put('head', slab(W, 0.012), 0, H * 0.35 - 0.014, 0.041);
-        put('metal', ring(0.022, 0.006), -sx * W * 0.3, -0.006, 0.04);
-        put('head', disc(0.016), -sx * W * 0.3, -0.006, 0.043);
-        put('head', slab(W * 0.42, 0.016, 0.008), sx * W * 0.12, -0.008, 0.04);
-        put('amber', slab(W * 0.12, 0.016, 0.008), sx * W * 0.46, -0.008, 0.039);
-        break;
-      case 'rings':
-        housing(W, H);
-        for (const k of [-1, 1]) {
-          put('metal', disc(0.03), k * W * 0.24, 0.006, 0.038);
-          put('head', ring(0.033, 0.0055), k * W * 0.24, 0.006, 0.043);
-          put('head', disc(0.011), k * W * 0.24, 0.006, 0.044);
+      }
+      case 'round': {
+        // Classic twin rounds in a rounded bezel, amber indicators underneath.
+        pts = rounded(0.05);
+        const o = lampBody(put, F, sx, pts, W + 0.02);
+        for (const f of [-0.24, 0.24]) {
+          put('metal', disc(0.042), X(f), 0.004, o);
+          put('head', ring(0.036, 0.004), X(f), 0.004, o + 0.003);
+          put('head', disc(0.016), X(f), 0.004, o + 0.004);
         }
-        put('amber', slab(W * 0.8, 0.01, 0.008), 0, -H / 2 + 0.012, 0.04);
+        bar(put, 'amber', X(-0.3), -0.04, X(0.3), -0.04, 0.008, o + 0.004);
         break;
-      case 'round':
-        housing(W + 0.02, H + 0.035);
-        for (const k of [-1, 1]) {
-          put('metal', disc(0.045), k * W * 0.25, 0, 0.039);
-          put('head', ring(0.04, 0.0045), k * W * 0.25, 0, 0.044);
-          put('head', disc(0.017), k * W * 0.25, 0, 0.045);
-        }
+      }
+      case 'slit': {
+        // Razor slit with a hooked inner end; LED cubes below the DRL line.
+        pts = [[-0.5, 0.014], [-0.47, -0.03], [-0.36, -0.014], [0.5, -0.016], [0.5, 0.012], [0.3, 0.018]];
+        const o = lampBody(put, F, sx, pts, W, true);
+        bar(put, 'head', X(-0.48), 0.006, X(0.48), 0.006, 0.006, o + 0.005);
+        bar(put, 'head', X(-0.48), 0.006, X(-0.46), -0.024, 0.006, o + 0.005);
+        for (let i = 0; i < 3; i++) put('head', slab(0.03, 0.01, 0.006), X(0.05 + i * 0.14), -0.008, o + 0.004);
+        bar(put, 'amber', X(0.05), -0.004, X(-0.3), -0.006, 0.004, o + 0.003);
         break;
-      case 'slit':
-        housing(W, H * 0.55);
-        put('head', slab(W * 1.02, 0.01), 0, H * 0.275 - 0.01, 0.041);
-        for (let i = 0; i < 3; i++) put('head', slab(0.035, 0.014, 0.008), (i - 1) * W * 0.3, -0.006, 0.04);
-        put('amber', slab(W * 0.6, 0.006, 0.008), -sx * W * 0.15, -H * 0.275 + 0.008, 0.039);
+      }
+      case 'arrow': {
+        // Wedge lamp, taller outboard, with a chevron DRL and two LED cubes.
+        pts = [[-0.5, -0.006], [0.38, -0.044], [0.5, -0.03], [0.5, 0.036], [-0.5, 0.016]];
+        const o = lampBody(put, F, sx, pts, W, true);
+        bar(put, 'head', X(0.46), -0.004, X(-0.04), 0.022, 0.009, o + 0.005);
+        bar(put, 'head', X(0.46), -0.004, X(-0.04), -0.03, 0.009, o + 0.005);
+        for (const f of [-0.22, -0.38]) put('head', slab(0.028, 0.02, 0.006), X(f), -0.002, o + 0.004);
+        bar(put, 'amber', X(0.12), 0.03, X(0.36), 0.03, 0.006, o + 0.004);
         break;
-      case 'arrow':
-        housing(W, H);
-        bar(put, 'head', sx * W * 0.5, -0.004, -sx * W * 0.02, 0.026, 0.011, 0.042);
-        bar(put, 'head', sx * W * 0.5, -0.004, -sx * W * 0.02, -0.03, 0.011, 0.042);
-        for (const k of [0.2, 0.36]) put('head', slab(0.03, 0.022, 0.008), -sx * W * k, -0.002, 0.04);
-        put('amber', slab(W * 0.12, 0.008, 0.008), sx * W * 0.12, 0.034, 0.039);
-        break;
+      }
     }
+    // The lamp wraps round the corner: a short piece on the side, turned outwards.
+    const wrap = lampUnit(sx * front.hw * 0.93, front.ys - 0.05, zFront + 0.07, -sx * 1.0, -1);
+    const wp: Outline = [[-0.5, -0.02], [0.5, -0.03], [0.5, 0.025], [-0.5, 0.03]];
+    lampShape(wrap, F, sx, 'gloss', wp, 0.1, -0.02, 0.03, 1.1, 1.2);
+    lampShape(wrap, F, sx, 'amber', wp, 0.1, 0.01, 0.006, 0.9, 0.8, 0.003);
   }
   const tSplit = 0.07;
   const lip = d.splitter * 0.45;
@@ -664,58 +763,97 @@ function buildDesign(d: Design): BuiltDesign {
 
   // Rear: black fascia band, tail lamps (smoked lens, LED light guides, reverse and indicator lenses), plate,
   // dark panel, diffuser, exhausts.
-  parts.box('gloss', rear.hw * 1.8, 0.15, 0.03, 0, rear.ys - 0.07, zRear - 0.005);
+  // Only the muscle car keeps a black fascia band across the tail; the others set their lamps into the paint.
+  if (d.tailStyle === 'segments') parts.box('gloss', rear.hw * 1.8, 0.15, 0.03, 0, rear.ys - 0.07, zRear - 0.005);
   const rFace = zRear + 0.01;
   const center = lampUnit(0, rear.ys - 0.07, rFace, 0, 1);
   for (const sx of [-1, 1]) {
     const put = lampUnit(sx * rear.hw * 0.66, rear.ys - 0.085, rFace, 0, 1);
+    const R = 1 as const;
+    const X = (f: number, w: number): number => sx * f * w;
+    let pts: Outline;
     switch (d.tailStyle) {
-      case 'bars':
-        put('gloss', slab(0.36, 0.11, 0.02), 0, 0, 0.004);
-        put('lens', slab(0.34, 0.09), 0, 0, 0.011);
-        put('tail', slab(0.3, 0.014, 0.008), 0, 0.022, 0.017);
-        put('tail', slab(0.3, 0.014, 0.008), 0, -0.004, 0.017);
-        put('rev', slab(0.08, 0.022, 0.008), -sx * 0.1, -0.03, 0.017);
-        put('amber', slab(0.08, 0.016, 0.008), sx * 0.1, -0.03, 0.017);
+      case 'bars': {
+        // L-shaped lamp: deeper at the outer corner, two light-guide bars and an outer upright.
+        const w = 0.36;
+        pts = [[-0.5, -0.012], [0.26, -0.03], [0.26, -0.055], [0.5, -0.055], [0.5, 0.05], [-0.5, 0.05]];
+        lampShape(put, R, sx, 'gloss', pts, w, 0, 0.02, 1.05, 1.15);
+        lampShape(put, R, sx, 'lens', pts, w, 0.02, 0.004, 1, 1, 0.004);
+        bar(put, 'tail', X(-0.46, w), 0.032, X(0.45, w), 0.032, 0.012, 0.03);
+        bar(put, 'tail', X(-0.46, w), 0.006, X(0.3, w), 0.002, 0.008, 0.03);
+        bar(put, 'tail', X(0.45, w), 0.03, X(0.45, w), -0.045, 0.012, 0.03);
+        put('amber', slab(0.07, 0.016, 0.006), X(0.36, w), -0.03, 0.029);
+        put('rev', slab(0.08, 0.016, 0.006), X(-0.2, w), -0.012, 0.029);
         break;
-      case 'thin':
-        put('lens', slab(0.33, 0.055), 0, -0.004, 0.011);
-        bar(put, 'tail', -sx * 0.14, 0.016, sx * 0.14, 0.016, 0.009, 0.017);
-        bar(put, 'tail', -sx * 0.02, -0.018, sx * 0.14, -0.018, 0.009, 0.017);
-        bar(put, 'tail', sx * 0.14, -0.018, sx * 0.14, 0.016, 0.009, 0.017);
-        put('rev', slab(0.08, 0.016, 0.008), -sx * 0.09, -0.017, 0.016);
+      }
+      case 'thin': {
+        // Slim tapered lamp joined by a full-width light bar; folded light guide.
+        const w = 0.34;
+        pts = [[-0.5, -0.008], [0.4, -0.032], [0.5, -0.02], [0.5, 0.028], [-0.5, 0.028]];
+        lampShape(put, R, sx, 'lens', pts, w, 0.012, 0.006, 1, 1, 0.003);
+        guide(put, R, sx, 'tail', pts, w, 0.026, 0.92, 0.035);
+        put('amber', slab(0.06, 0.008, 0.006), X(0.2, w), 0.002, 0.026);
+        put('rev', slab(0.08, 0.01, 0.006), X(-0.2, w), 0.004, 0.026);
         break;
-      case 'quad':
-        put('gloss', slab(0.34, 0.12, 0.02), 0, 0, 0.004);
-        for (const k of [-1, 1]) {
-          const x = k * 0.08;
-          put('lens', disc(0.05), x, 0, 0.015);
-          put('tail', ring(0.04, 0.007), x, 0, 0.018);
-          put(k === -sx ? 'rev' : 'tail', disc(0.015), x, 0, 0.019);
+      }
+      case 'quad': {
+        const w = 0.34;
+        pts = rounded(0.06);
+        lampShape(put, R, sx, 'gloss', pts, w, 0, 0.02, 1.04, 1.1);
+        for (const f of [-0.24, 0.24]) {
+          put('lens', disc(0.05), X(f, w), 0, 0.022);
+          put('tail', ring(0.04, 0.007), X(f, w), 0, 0.026);
+          put(f < 0 ? 'rev' : 'amber', disc(0.016), X(f, w), 0, 0.027);
         }
         break;
-      case 'segments':
-        for (let i = 0; i < 3; i++) put('tail', slab(0.085, 0.06, 0.008), sx * (i - 1) * 0.1, 0.008, 0.018);
-        put('rev', slab(0.07, 0.03, 0.008), -sx * 0.21, 0.008, 0.018);
-        break;
-      case 'line':
-        put('rev', slab(0.12, 0.012, 0.008), -sx * 0.1, -0.028, 0.016);
-        break;
-      case 'chevron':
-        put('lens', slab(0.34, 0.085), 0, 0, 0.011);
-        for (const [k, o] of [[0, 0.018], [0.07, 0.018]] as [number, number][]) {
-          bar(put, 'tail', sx * (0.15 - k), 0, -sx * (0.04 + k), 0.03, 0.01, o);
-          bar(put, 'tail', sx * (0.15 - k), 0, -sx * (0.04 + k), -0.03, 0.01, o);
+      }
+      case 'segments': {
+        // Three-segment panel under a smoked full-width lens; the outer one is the indicator.
+        // Retro three-cell panel: each cell a red lens with a lit contour and a bright core; the outer cell is amber.
+        const cell = rounded(0.026, 6);
+        for (let i = 0; i < 3; i++) {
+          const cp = lampUnit(sx * rear.hw * 0.66 + sx * (i - 1) * 0.1, rear.ys - 0.077, rFace, 0, 1);
+          const lit: PartMat = i === 2 ? 'amber' : 'tail';
+          lampShape(cp, R, sx, 'lens', cell, 0.088, 0.012, 0.004, 1, 1, 0.003);
+          guide(cp, R, sx, lit, cell, 0.088, 0.02, 0.86, 0.1, 0.25);
+          put(lit, slab(0.04, 0.008, 0.004), sx * (i - 1) * 0.1, 0.008, 0.022);
         }
-        put('rev', slab(0.05, 0.014, 0.008), -sx * 0.14, -0.03, 0.017);
+        put('rev', slab(0.07, 0.03, 0.006), -sx * 0.21, 0.008, 0.018);
         break;
+      }
+      case 'line': {
+        // Hooked outer end on the light line, reverse lamp underneath.
+        bar(put, 'tail', X(0.48, 0.34), 0.004, X(0.48, 0.34), -0.04, 0.012, 0.018);
+        put('rev', slab(0.12, 0.012, 0.006), -sx * 0.1, -0.028, 0.016);
+        put('amber', slab(0.08, 0.01, 0.006), sx * 0.08, -0.028, 0.016);
+        break;
+      }
+      case 'chevron': {
+        const w = 0.34;
+        pts = [[-0.5, -0.03], [0.5, -0.05], [0.5, 0.045], [-0.5, 0.03]];
+        lampShape(put, R, sx, 'gloss', pts, w, 0, 0.02, 1.05, 1.15);
+        lampShape(put, R, sx, 'lens', pts, w, 0.02, 0.004, 1, 1, 0.004);
+        for (const k of [0, 0.07]) {
+          bar(put, 'tail', sx * (0.15 - k), 0, -sx * (0.04 + k), 0.026, 0.01, 0.03);
+          bar(put, 'tail', sx * (0.15 - k), 0, -sx * (0.04 + k), -0.026, 0.01, 0.03);
+        }
+        put('amber', slab(0.04, 0.012, 0.006), X(-0.42, w), 0.016, 0.029);
+        put('rev', slab(0.05, 0.012, 0.006), X(-0.42, w), -0.016, 0.029);
+        break;
+      }
     }
+    // Lamp wrapping round the rear corner.
+    const wrap = lampUnit(sx * rear.hw * 0.93, rear.ys - 0.085, zRear - 0.05, sx * 1.0, 1);
+    const wp: Outline = [[-0.5, -0.035], [0.5, -0.02], [0.5, 0.03], [-0.5, 0.035]];
+    lampShape(wrap, R, sx, 'gloss', wp, 0.13, -0.02, 0.03, 1.08, 1.2);
+    lampShape(wrap, R, sx, 'lens', wp, 0.13, 0.01, 0.006, 0.95, 0.85, 0.003);
+    bar(wrap, 'tail', X(-0.4, 0.13), 0.012, X(0.4, 0.13), 0.012, 0.008, 0.02);
   }
+  // Centre pieces between the lamps.
   if (d.tailStyle === 'thin') {
     center('lens', slab(rear.hw * 1.64, 0.03), 0, 0.025, 0.011);
     center('tail', slab(rear.hw * 1.6, 0.008, 0.008), 0, 0.025, 0.016);
   } else if (d.tailStyle === 'segments') {
-    center('lens', slab(rear.hw * 1.7, 0.1), 0, -0.012, 0.011);
     center('metal', slab(0.12, 0.03, 0.008), 0, -0.012, 0.017);
   } else if (d.tailStyle === 'line') {
     center('lens', slab(rear.hw * 1.76, 0.05), 0, 0.004, 0.011);
@@ -734,8 +872,10 @@ function buildDesign(d: Design): BuiltDesign {
   const exhausts: THREE.Vector3[] = [];
   for (const sx of [-1, 1]) {
     const p = new THREE.Vector3(sx * rear.hw * 0.42, 0.27, zRear + 0.03);
-    parts.add('metal', new THREE.CylinderGeometry(0.058, 0.052, 0.16, 14, 1, true).rotateX(Math.PI / 2), p.x, p.y, p.z - 0.05);
-    parts.add('gloss', new THREE.CircleGeometry(0.052, 14), p.x, p.y, p.z - 0.06);
+    // Closed tip (single-sided open tubes showed as half crescents), rolled lip and a dark bore.
+    parts.add('metal', new THREE.CylinderGeometry(0.058, 0.052, 0.16, 18).rotateX(Math.PI / 2), p.x, p.y, p.z - 0.05);
+    parts.add('metal', new THREE.TorusGeometry(0.054, 0.006, 6, 18), p.x, p.y, p.z + 0.03);
+    parts.add('gloss', new THREE.CircleGeometry(0.048, 18), p.x, p.y, p.z + 0.031);
     exhausts.push(p);
   }
 
@@ -750,6 +890,19 @@ function buildDesign(d: Design): BuiltDesign {
     for (const sx of [-1, 1]) parts.box('paint', 0.03, 0.06, 0.3, sx * gs.rw * 1.03, gs.roofY - 0.01, gs.z + 0.12);
     // High-level brake light under the spoiler's trailing edge.
     parts.box('tail', gs.rw * 0.7, 0.014, 0.012, 0, gs.roofY - 0.008, gs.z + 0.27);
+  }
+  if (d.wing === 'pedestal') {
+    // Small boot wing on two swan stands, with little end plates.
+    const chord = 0.24;
+    const span = rear.hw * 1.72;
+    const h = 0.17;
+    const wz = deck.z - 0.02;
+    const wy = deck.yt + h;
+    parts.add('paint', airfoil(span, chord, 0.04), 0, wy, wz, -0.1);
+    for (const sx of [-1, 1]) {
+      parts.add('dark', sidePlate([[-0.02, -0.05], [chord + 0.03, -0.03], [chord + 0.03, 0.06], [0.03, 0.045]], 0.012), sx * span / 2, wy, wz);
+      parts.add('dark', sidePlate([[0.02, 0], [0.1, 0], [chord * 0.75, h + 0.02], [chord * 0.55, h + 0.02]], 0.022), sx * span * 0.32, deck.yt - 0.01, wz);
+    }
   }
   if (d.wing === 'gt' || d.wing === 'big') {
     const big = d.wing === 'big';
@@ -766,8 +919,20 @@ function buildDesign(d: Design): BuiltDesign {
     }
   }
   if (d.fin) {
-    const gs = glassSection(d, d.roof[1]);
-    parts.add('paint', sidePlate([[gs.z, gs.roofY - 0.04], [deck.z + 0.1, deck.yt + 0.36], [deck.z + 0.1, deck.yt], [gs.z + 0.2, gs.roofY - 0.25]], 0.02));
+    // Shark fin: its foot follows the centre line of the roof, rear glass and engine cover (sitting on them, not
+    // through them) and it grows from nothing at the roof to 16 cm at the tail.
+    const t0 = d.roof[1] - 0.04;
+    const t1 = deckT;
+    const foot: [number, number][] = [];
+    const top: [number, number][] = [];
+    for (let i = 0; i <= 16; i++) {
+      const t = t0 + ((t1 - t0) * i) / 16;
+      const y = (t <= g1 ? Math.max(glassSection(d, t).roofY, S(t).yt) : S(t).yt) - 0.005;
+      const z = zAt(d, t);
+      foot.push([z, y]);
+      top.unshift([z, y + 0.01 + 0.15 * Math.pow(i / 16, 0.7)]);
+    }
+    parts.add('paint', sidePlate([...foot, ...top], 0.014));
   }
 
   // Hood louvres.
@@ -812,57 +977,117 @@ function buildDesign(d: Design): BuiltDesign {
 
 interface WheelGeo {
   tire: THREE.BufferGeometry;
+  /** The same tyre with its texture mirrored, for the left wheels (their group is scaled -1 on X). */
+  tireL: THREE.BufferGeometry;
   rim: THREE.BufferGeometry;
+  /** Chrome or polished parts: rim lip, wheel nuts, centre cap. */
+  bright: THREE.BufferGeometry;
   barrel: THREE.BufferGeometry;
   disc: THREE.BufferGeometry;
   caliper: THREE.BufferGeometry;
 }
 
-/** Wheel geometry with the axle along X and the outer face towards +X. */
+/** A box from p0 to p1 (width w across, thickness t along the face normal ~X). */
+function strut(p0: THREE.Vector3, p1: THREE.Vector3, w: number, t: number): THREE.BufferGeometry {
+  const d = p1.clone().sub(p0);
+  const len = d.length();
+  d.normalize();
+  const n = new THREE.Vector3(1, 0, 0);
+  const side = new THREE.Vector3().crossVectors(d, n).normalize();
+  n.crossVectors(side, d).normalize();
+  const g = new THREE.BoxGeometry(w, t, len);
+  g.applyMatrix4(new THREE.Matrix4().makeBasis(side, n, d));
+  g.translate((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, (p0.z + p1.z) / 2);
+  return g;
+}
+
+/** Wheel geometry with the axle along X and the outer face towards +X. Rims are dished (hub set back). */
 function buildWheel(d: Design): WheelGeo {
   const R = d.wheelR;
   const w = d.tireW;
-  const rimR = R * 0.7;
+  const rimR = R * 0.75;
+  // Low-profile tyre: rounded shoulders, flat tread.
   const prof: THREE.Vector2[] = [
     [rimR, -w / 2],
-    [R * 0.9, -w / 2],
-    [R * 0.975, -w * 0.46],
-    [R, -w * 0.32],
-    [R, w * 0.32],
-    [R * 0.975, w * 0.46],
-    [R * 0.9, w / 2],
+    [R * 0.92, -w / 2],
+    [R * 0.98, -w * 0.45],
+    [R, -w * 0.33],
+    [R, w * 0.33],
+    [R * 0.98, w * 0.45],
+    [R * 0.92, w / 2],
     [rimR, w / 2],
   ].map(([x, y]) => new THREE.Vector2(x, y));
-  const tire = new THREE.LatheGeometry(prof, 30).rotateZ(-Math.PI / 2);
+  const tire = new THREE.LatheGeometry(prof, 36).rotateZ(-Math.PI / 2);
+  const tireL = tire.clone();
+  const tuv = tireL.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < tuv.count; i++) tuv.setX(i, 1 - tuv.getX(i));
 
   const rimParts: THREE.BufferGeometry[] = [];
-  const face = w * 0.3;
-  const hubR = rimR * 0.24;
-  const spokeLen = rimR - hubR - 0.01;
-  const spokeW = d.spokes >= 10 ? 0.032 : d.spokes === 6 ? 0.06 : 0.075;
-  for (let i = 0; i < d.spokes; i++) {
-    const g = new THREE.BoxGeometry(0.035, spokeLen, spokeW);
-    g.translate(0, hubR + spokeLen / 2, 0);
-    g.rotateZ(-0.14);
-    g.rotateX((i / d.spokes) * Math.PI * 2);
-    g.translate(face, 0, 0);
-    rimParts.push(g);
+  const bright: THREE.BufferGeometry[] = [];
+  const face = w * 0.36; // outer face plane (rim edge)
+  const dish = d.rimStyle === 'deep' ? 0.09 : d.rimStyle === 'mesh' ? 0.05 : 0.035;
+  const hubX = face - dish;
+  const hubR = rimR * 0.22;
+  const P = (x: number, r: number, a: number): THREE.Vector3 => new THREE.Vector3(x, Math.cos(a) * r, Math.sin(a) * r);
+  const rEnd = rimR - 0.012;
+  const n = d.spokes;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    switch (d.rimStyle) {
+      case 'star': {
+        const sw = n <= 5 ? 0.07 : 0.055;
+        rimParts.push(strut(P(hubX, hubR * 0.8, a), P(face - 0.004, rEnd, a), sw, 0.03));
+        break;
+      }
+      case 'split':
+        for (const o of [-0.075, 0.075]) rimParts.push(strut(P(hubX, hubR * 0.85, a + o * 0.4), P(face - 0.004, rEnd, a + o), 0.026, 0.026));
+        break;
+      case 'mesh':
+        for (const o of [-0.32, 0.32]) rimParts.push(strut(P(hubX, hubR * 0.9, a), P(face - 0.006, rEnd, a + o), 0.016, 0.02));
+        rimParts.push(strut(P(hubX, hubR * 0.9, a), P(face - 0.006, rEnd * 0.98, a), 0.02, 0.022));
+        break;
+      case 'deep':
+        rimParts.push(strut(P(hubX, hubR * 0.8, a), P(hubX + 0.012, rimR * 0.68, a), 0.06, 0.03));
+        break;
+    }
   }
-  rimParts.push(new THREE.TorusGeometry(rimR - 0.012, 0.018, 6, 36).rotateY(Math.PI / 2).translate(w * 0.36, 0, 0));
-  rimParts.push(new THREE.CylinderGeometry(hubR, hubR * 1.1, 0.07, 18).rotateZ(Math.PI / 2).translate(face + 0.01, 0, 0));
-  const rim = mergeGeometries(rimParts.map((g) => (g.index ? g.toNonIndexed() : g)), false)!;
-  for (const g of rimParts) g.dispose();
+  // Rim lip (polished; wide on the deep-dish wheel), hub and centre cap, wheel nuts.
+  const lipW = d.rimStyle === 'deep' ? 0.075 : 0.022;
+  bright.push(new THREE.CylinderGeometry(rimR, rimR, 0.012, 40, 1, true).rotateZ(Math.PI / 2).translate(face - 0.006, 0, 0));
+  bright.push(new THREE.RingGeometry(rimR - lipW, rimR + 0.004, 40).rotateY(Math.PI / 2).translate(face, 0, 0));
+  if (d.rimStyle === 'deep') {
+    bright.push(new THREE.CylinderGeometry(rimR - lipW, rimR * 0.68, dish, 40, 1, true).rotateZ(-Math.PI / 2).translate(face - dish / 2, 0, 0));
+  }
+  rimParts.push(new THREE.CylinderGeometry(hubR, hubR * 1.15, 0.05, 20).rotateZ(Math.PI / 2).translate(hubX, 0, 0));
+  bright.push(new THREE.CylinderGeometry(hubR * 0.45, hubR * 0.5, 0.02, 16).rotateZ(Math.PI / 2).translate(hubX + 0.032, 0, 0));
+  const nuts = d.spokes === 10 ? 1 : 5;
+  for (let i = 0; i < nuts; i++) {
+    const a = (i / nuts) * Math.PI * 2 + 0.3;
+    const r = nuts === 1 ? 0 : hubR * 0.7;
+    bright.push(new THREE.CylinderGeometry(nuts === 1 ? 0.03 : 0.009, nuts === 1 ? 0.03 : 0.009, 0.022, nuts === 1 ? 6 : 8).rotateZ(Math.PI / 2).translate(hubX + 0.03, Math.cos(a) * r, Math.sin(a) * r));
+  }
+  const merge = (list: THREE.BufferGeometry[]): THREE.BufferGeometry => {
+    const g = mergeGeometries(list.map((x) => {
+      const y = x.index ? x.toNonIndexed() : x;
+      for (const k of Object.keys(y.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') y.deleteAttribute(k);
+      return y;
+    }), false)!;
+    for (const x of list) x.dispose();
+    return g;
+  };
+  const rim = merge(rimParts);
+  const brightGeo = merge(bright);
 
-  const barrelParts = [
-    new THREE.CylinderGeometry(rimR - 0.004, rimR - 0.004, w * 0.8, 30, 1, true).rotateZ(Math.PI / 2),
-    new THREE.CircleGeometry(rimR, 30).rotateY(Math.PI / 2).translate(-w * 0.3, 0, 0),
-  ];
-  const barrel = mergeGeometries(barrelParts.map((g) => (g.index ? g.toNonIndexed() : g)), false)!;
-  for (const g of barrelParts) g.dispose();
-
-  const disc = new THREE.CylinderGeometry(rimR * 0.8, rimR * 0.8, 0.028, 28).rotateZ(Math.PI / 2).translate(w * 0.06, 0, 0);
-  const caliper = new THREE.BoxGeometry(0.07, 0.11, rimR * 0.55);
-  return { tire, rim, barrel, disc, caliper };
+  const barrel = merge([
+    new THREE.CylinderGeometry(rimR - 0.004, rimR - 0.004, w * 0.8, 36, 1, true).rotateZ(Math.PI / 2),
+    new THREE.CircleGeometry(rimR, 36).rotateY(Math.PI / 2).translate(-w * 0.3, 0, 0),
+  ]);
+  // Big vented disc with a dark hat, and a large caliper.
+  const disc = merge([
+    new THREE.CylinderGeometry(rimR * 0.86, rimR * 0.86, 0.03, 36).rotateZ(Math.PI / 2).translate(hubX - 0.05, 0, 0),
+  ]);
+  const caliper = new THREE.BoxGeometry(0.075, 0.13, rimR * 0.62);
+  return { tire, tireL, rim, bright: brightGeo, barrel, disc, caliper };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -990,7 +1215,7 @@ class LiveryPainter {
     });
   }
 
-  draw(hex: number): void {
+  draw(hex: number, vinyl = 0): void {
     const g = this.g;
     const d = this.d;
     const c = hsl(hex);
@@ -1001,11 +1226,25 @@ class LiveryPainter {
     const neon = `hsl(${neonHue.toFixed(0)} 100% 56%)`;
     g.fillStyle = base;
     g.fillRect(0, 0, LW, LH);
+    if (vinyl > 0) {
+      drawVinyl(this.pen(c, base, contrast, neon, dark), vinyl);
+      this.sponsors();
+      this.details();
+      this.tex.needsUpdate = true;
+      return;
+    }
     switch (d.livery) {
       case 'twotone':
         this.sideRect(0, 1, 0, 0.42, dark);
         this.sideRect(0, 1, 0.44, 0.47, contrast);
-        this.text(0.7, 0.3, 0.1, 'APEX RUSH', contrast);
+        {
+          // Between the door (sponsor decals) and the rear arch, sized to fit the gap.
+          const g0 = d.glass[0]![0];
+          const tDoor = g0 + (d.glass[d.glass.length - 1]![0] - g0) * 0.55;
+          const tArch = tAt(d, d.wheelBase / 2 - archRadius(d)) - 0.01;
+          const gapM = (tArch - tDoor) * d.length;
+          this.text((tDoor + tArch) / 2, 0.3, Math.min(0.1, gapM / 6.6), 'APEX RUSH', contrast);
+        }
         break;
       case 'twin':
         this.topRect(0, 1, 0.08, 0.18, contrast);
@@ -1052,8 +1291,108 @@ class LiveryPainter {
         this.roundel(0.35, 0.42, 0.13, d.number, '#f2f3f6', '#17181d');
         break;
     }
+    this.sponsors();
     this.details();
     this.tex.needsUpdate = true;
+  }
+
+  /** The drawing frames and colours a vinyl design needs (see vinyls.ts). */
+  private pen(c: ReturnType<typeof hsl>, base: string, contrast: string, neon: string, dark: string): VinylPen {
+    const d = this.d;
+    const g = this.g;
+    const L = d.length;
+    const uv = this.b.uv;
+    const toT = (x: number): number => x / L;
+    const front = -d.wheelBase / 2 - zAt(d, 0);
+    return {
+      g, L,
+      zF: front,
+      zR: front + d.wheelBase,
+      wheelR: d.wheelR,
+      glass0: d.glass[0]![0] * L,
+      glass1: d.glass[d.glass.length - 1]![0] * L,
+      sec: (x) => {
+        const s = section(d, clamp(toT(x), 0, 1));
+        return { yb: s.yb, ys: s.ys, yt: s.yt, hw: s.hw };
+      },
+      side: (fn) => {
+        for (const mirror of [false, true]) {
+          g.save();
+          // x (m from the nose) -> u = x / L; height y -> v = 0.25 * y / ysMax (left side mirrored: 1 - v).
+          if (mirror) g.setTransform(LW / L, 0, 0, (-0.25 * LH) / uv.ysMax, 0, LH);
+          else g.setTransform(LW / L, 0, 0, (0.25 * LH) / uv.ysMax, 0, 0);
+          // Keep side art inside the side band of the canvas.
+          g.beginPath();
+          g.rect(-1, 0, L + 2, uv.ysMax);
+          g.clip();
+          fn(g);
+          g.restore();
+        }
+      },
+      top: (fn) => {
+        for (const mirror of [false, true]) {
+          g.save();
+          // Lateral x -> v = 0.25 + 0.25 * (1 - x / hwMax): the centre line is the canvas middle.
+          g.setTransform(LW / L, 0, 0, ((mirror ? 0.25 : -0.25) * LH) / uv.hwMax, 0, LH / 2);
+          g.beginPath();
+          g.rect(-1, 0, L + 2, uv.hwMax);
+          g.clip();
+          fn(g);
+          g.restore();
+        }
+      },
+      roundel: (x, y, r, fill, ink) => this.roundel(toT(x), y, r, d.number, fill, ink),
+      base: c,
+      baseCss: base,
+      contrast,
+      neon,
+      dark,
+    };
+  }
+
+  /** A row of small sponsor decals (made-up brands) along the bottom of each door. */
+  private sponsors(): void {
+    const d = this.d;
+    const g0 = d.glass[0]![0];
+    const g1 = d.glass[d.glass.length - 1]![0];
+    const tA = g0 + 0.03;
+    const tB = g0 + (g1 - g0) * 0.55 - 0.02;
+    const y = section(d, (tA + tB) / 2).yb + 0.085 + 0.05;
+    const decals: [string, string, string][] = [
+      ['ZENTRO', '#101114', '#ffb21a'],
+      ['KYNETIQ OIL', '#f2f3f6', '#15161a'],
+      ['VORAX TYRES', '#c8161d', '#ffffff'],
+    ];
+    const h = 0.045;
+    const size = 0.032;
+    // Measure in metres, then spread the plates evenly over the door.
+    this.g.font = `italic 800 ${size * 100}px "Exo 2", Arial, sans-serif`;
+    const widths = decals.map(([txt]) => (this.g.measureText(txt).width / 100) + 0.04);
+    const span = (tB - tA) * d.length;
+    const total = widths.reduce((a, b) => a + b, 0);
+    const scale = Math.min(1, (span * 0.92) / total);
+    const gap = (span - total * scale) / (decals.length + 1);
+    let z = gap;
+    decals.forEach(([txt, bg, ink], i) => {
+      const w = widths[i]! * scale;
+      const t = tA + (z + w / 2) / d.length;
+      z += w + gap;
+      this.onSides(t, y, (c) => {
+        c.fillStyle = bg;
+        c.beginPath();
+        c.moveTo(-w / 2 + 0.008, -h / 2);
+        c.lineTo(w / 2, -h / 2);
+        c.lineTo(w / 2 - 0.008, h / 2);
+        c.lineTo(-w / 2, h / 2);
+        c.closePath();
+        c.fill();
+        c.fillStyle = ink;
+        c.font = `italic 800 ${size * scale}px "Exo 2", Arial, sans-serif`;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(txt, 0, h * 0.04);
+      });
+    });
   }
 
   /** A path on both sides (or over the top), mirrored like `poly`. */
@@ -1203,10 +1542,38 @@ function glassTexture(d: Design, b: BuiltDesign): THREE.CanvasTexture {
   band(r1 - 0.002, r1 + 0.012, () => 0, (t) => rw(t), black); // rear glass top
   band(g1 - 0.014, g1, () => 0, (t) => bw(t) * 1.05, black); // rear glass base
   band(r0, r1, (t) => rw(t) * 0.94, (t) => rw(t) * 1.03, '#2a2c31'); // roof rail trim
+  // Sun strip across the top of the windscreen with the game's name (redrawn once the fonts are in).
+  const s0 = r0 - 0.055;
+  const s1 = r0 - 0.014;
+  band(s0, s1, () => 0, (t) => rw(t) * 1.02, '#0b0c0f');
+  const strip = (): void => {
+    const x0 = s0 * LW;
+    const x1 = s1 * LW;
+    const across = (vTop(b.uv, 0) - vTop(b.uv, rw(r0) * 0.92)) * LH * 2;
+    g.save();
+    g.beginPath();
+    g.rect(x0, LH / 2 - across / 2, x1 - x0, across);
+    g.clip();
+    g.fillStyle = '#0b0c0f';
+    g.fillRect(x0, LH / 2 - across / 2, x1 - x0, across);
+    g.translate((x0 + x1) / 2, LH / 2);
+    g.rotate(Math.PI / 2);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `italic 900 ${Math.min((x1 - x0) * 0.78, across / 6.5)}px "Exo 2", Arial, sans-serif`;
+    g.fillStyle = '#ffb21a';
+    g.fillText('APEX RUSH', 0, 0);
+    g.restore();
+  };
+  strip();
   const tex = new THREE.CanvasTexture(canvas);
   tex.flipY = false;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
+  void carFontsReady.then(() => {
+    strip();
+    tex.needsUpdate = true;
+  });
   return tex;
 }
 
@@ -1214,7 +1581,8 @@ function glassTexture(d: Design, b: BuiltDesign): THREE.CanvasTexture {
 // Factory
 // ---------------------------------------------------------------------------------------------
 
-const tireMat = new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.92 });
+let tireMat: THREE.MeshStandardMaterial | null = null;
+const brightMat = new THREE.MeshStandardMaterial({ color: 0xe6e9ee, roughness: 0.12, metalness: 1 });
 const darkMat = new THREE.MeshStandardMaterial({ color: 0x18191e, roughness: 0.55, metalness: 0.25 });
 const glossMat = new THREE.MeshStandardMaterial({ color: 0x07080b, roughness: 0.2, metalness: 0.6 });
 const metalMat = new THREE.MeshStandardMaterial({ color: 0xc3c7cf, roughness: 0.22, metalness: 0.95 });
@@ -1224,6 +1592,8 @@ const headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xf4f8ff).m
 const lensMat = new THREE.MeshStandardMaterial({ color: 0x3c0508, roughness: 0.12, metalness: 0.35, emissive: 0x6a000c });
 const amberMat = new THREE.MeshStandardMaterial({ color: 0xff8f1f, roughness: 0.16, metalness: 0.2, emissive: 0x3a1600 });
 const revMat = new THREE.MeshStandardMaterial({ color: 0xdfe4ea, roughness: 0.08, metalness: 0.55 });
+/** Clear lamp covers: a faint glossy shell over the reflectors. */
+const clearMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, roughness: 0.02, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, depthWrite: false });
 const cabinMat = new THREE.MeshStandardMaterial({ color: 0x1b1c21, roughness: 0.85, metalness: 0.05 });
 let grilleMat: THREE.MeshStandardMaterial | null = null;
 const flameGeo = new THREE.ConeGeometry(0.16, 1.3, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.65);
@@ -1265,8 +1635,38 @@ function getRimMats(id: CarId): { rim: THREE.MeshStandardMaterial; caliper: THRE
   return m;
 }
 
+const thumbPainters = new Map<CarId, LiveryPainter>();
+const thumbCache = new Map<string, string>();
+
+/**
+ * A small side-view swatch of a design on a car (the livery canvas's right-side band, flipped upright and
+ * rescaled to the car's real proportions), as a data URL for the garage's design tiles. Cached.
+ */
+export function vinylThumb(id: CarId, color: number, vinyl: number): string {
+  const key = `${id}:${color}:${vinyl}`;
+  const hit = thumbCache.get(key);
+  if (hit) return hit;
+  let painter = thumbPainters.get(id);
+  if (!painter) thumbPainters.set(id, (painter = new LiveryPainter(DESIGNS[id], getBuilt(id))));
+  painter.draw(color, vinyl);
+  const W = 160;
+  const H = 40;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  // Right side: v = 0.25 * y / ysMax, nose at u = 0. Flip so the roof is up and the nose points left... then
+  // mirror so the nose points right, like the garage view.
+  g.translate(W, H);
+  g.scale(-1, -1);
+  g.drawImage(painter.canvas, 0, 0, LW, LH * 0.25, 0, 0, W, H);
+  const url = c.toDataURL('image/png');
+  thumbCache.set(key, url);
+  return url;
+}
+
 export class ProceduralCarFactory implements CarFactory {
-  create(id: CarId, color: number): CarModel {
+  create(id: CarId, color: number, vinyl = 0): CarModel {
     const d = DESIGNS[id];
     const b = getBuilt(id);
     const root = new THREE.Group();
@@ -1276,10 +1676,11 @@ export class ProceduralCarFactory implements CarFactory {
     const livery = new LiveryPainter(d, b);
     let current = color;
     let alive = true;
-    livery.draw(color);
+    let vinylNow = vinyl;
+    livery.draw(color, vinylNow);
     // Roundel numbers and livery text need the web fonts; redraw once they are loaded.
     void carFontsReady.then(() => {
-      if (alive) livery.draw(current);
+      if (alive) livery.draw(current, vinylNow);
     });
     const paintParams = { metalness: 0.45, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04 };
     const paint = new THREE.MeshPhysicalMaterial({ ...paintParams, map: livery.tex });
@@ -1296,6 +1697,7 @@ export class ProceduralCarFactory implements CarFactory {
       lens: lensMat,
       amber: amberMat,
       rev: revMat,
+      clear: clearMat,
       grille: grilleMat,
       plate: dm.plate,
       cabin: cabinMat,
@@ -1316,19 +1718,20 @@ export class ProceduralCarFactory implements CarFactory {
     const wheels: THREE.Object3D[] = [];
     const steer: THREE.Object3D[] = [];
     const rearContacts: THREE.Vector3[] = [];
-    const rimR = d.wheelR * 0.7;
+    const rimR = d.wheelR * 0.75;
+    tireMat ??= new THREE.MeshStandardMaterial({ map: tyreTexture(), roughness: 0.9 });
     for (const zf of [-1, 1]) {
       for (const sx of [-1, 1]) {
         const pivot = new THREE.Group();
         pivot.position.set((sx * d.track) / 2, d.wheelR, (zf * d.wheelBase) / 2);
         const wheel = new THREE.Group();
         wheel.scale.x = sx;
-        const tire = new THREE.Mesh(b.wheel.tire, tireMat);
+        const tire = new THREE.Mesh(sx < 0 ? b.wheel.tireL : b.wheel.tire, tireMat);
         tire.castShadow = true;
-        wheel.add(tire, new THREE.Mesh(b.wheel.rim, rm.rim), new THREE.Mesh(b.wheel.barrel, barrelMat), new THREE.Mesh(b.wheel.disc, discMat));
+        wheel.add(tire, new THREE.Mesh(b.wheel.rim, rm.rim), new THREE.Mesh(b.wheel.bright, brightMat), new THREE.Mesh(b.wheel.barrel, barrelMat), new THREE.Mesh(b.wheel.disc, discMat));
         const cal = new THREE.Mesh(b.wheel.caliper, rm.caliper);
         const phi = 0.85;
-        cal.position.set(sx * d.tireW * 0.1, Math.cos(phi) * rimR * 0.62, Math.sin(phi) * rimR * 0.62);
+        cal.position.set(sx * (d.tireW * 0.36 - 0.11), Math.cos(phi) * rimR * 0.66, Math.sin(phi) * rimR * 0.66);
         cal.rotation.x = phi;
         pivot.add(wheel, cal);
         root.add(pivot);
@@ -1371,8 +1774,13 @@ export class ProceduralCarFactory implements CarFactory {
       exhausts: b.exhausts.map((p) => p.clone()),
       setColor(hex: number) {
         current = hex;
-        livery.draw(hex);
+        livery.draw(hex, vinylNow);
         plain.color.setHex(hex);
+      },
+      setVinyl(index: number) {
+        if (index === vinylNow) return;
+        vinylNow = index;
+        livery.draw(current, vinylNow);
       },
       setGhost(on: boolean) {
         root.traverse((o) => {

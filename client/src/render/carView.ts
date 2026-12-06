@@ -53,8 +53,12 @@ export class CarView {
   readonly up = new THREE.Vector3(0, 1, 0);
   readonly position = new THREE.Vector3();
   private wheelSpin = 0;
-  private lean = 0;
   private pitch = 0;
+  /** Suspension springs (body relative to the wheels): roll, pitch and heave with their velocities. */
+  private readonly susp = { roll: 0, rollV: 0, pitch: 0, pitchV: 0, heave: 0, heaveV: 0 };
+  private lastV = NaN;
+  private accF = 0;
+  private wasAir = false;
   braking = false;
   hidden = false;
   /** A finished bot on its way out: drawn as a translucent ghost, then hidden. */
@@ -93,10 +97,7 @@ export class CarView {
     this.forward.set(0, 0, -1).applyQuaternion(_q);
     this.up.copy(_u);
 
-    // Body lean from lateral acceleration and drift.
-    const targetLean = THREE.MathUtils.clamp(st.latAcc * 0.006, -0.09, 0.09) + (st.drifting ? -st.driftDir * 0.05 : 0);
-    this.lean += (targetLean - this.lean) * Math.min(1, dt * 6);
-    this.model.body.rotation.z = st.airborne ? 0 : this.lean;
+    this.suspension(st, dt);
 
     // Wheels.
     this.wheelSpin -= (st.v * dt) / this.model.wheelRadius;
@@ -114,5 +115,42 @@ export class CarView {
       }
     }
     root.visible = !this.hidden && !(st.blink > 0 && Math.floor(time * 14) % 2 === 0);
+  }
+
+  /**
+   * Visual suspension: the body rolls out of bends, squats (nose up) under acceleration, dives under braking and
+   * bounces on landings. Each axis is a damped spring (about 1.5 Hz, a little overshoot), so the body settles
+   * like it sits on springs instead of snapping to an angle. The body pivots about a roll centre 0.35 m up.
+   */
+  private suspension(st: CarState, dt: number): void {
+    const sp = this.susp;
+    const body = this.model.body;
+    if (dt <= 0) return;
+    // Longitudinal acceleration from the (interpolated) speed, smoothed: frame-to-frame differences are noisy.
+    const acc = Number.isNaN(this.lastV) ? 0 : (st.v - this.lastV) / dt;
+    this.lastV = st.v;
+    this.accF += (THREE.MathUtils.clamp(acc, -60, 60) - this.accF) * Math.min(1, dt * 10);
+    const ground = !st.airborne && !st.falling;
+    const rollT = ground ? THREE.MathUtils.clamp(st.latAcc * 0.0055, -0.075, 0.075) + (st.drifting ? -st.driftDir * 0.04 : 0) : 0;
+    const pitchT = ground ? THREE.MathUtils.clamp(this.accF * 0.0016, -0.045, 0.03) : 0;
+    // Landing: the body keeps falling into the springs for a moment.
+    if (this.wasAir && ground) sp.heaveV -= Math.min(1.6, 0.35 + Math.abs(st.vy) * 0.06);
+    this.wasAir = !ground;
+    const k = 90;
+    const c = 9;
+    const n = Math.min(4, Math.ceil(dt / (1 / 120)));
+    const h = Math.min(dt, 0.1) / n;
+    for (let i = 0; i < n; i++) {
+      sp.rollV += (k * (rollT - sp.roll) - c * sp.rollV) * h;
+      sp.roll += sp.rollV * h;
+      sp.pitchV += (k * (pitchT - sp.pitch) - c * sp.pitchV) * h;
+      sp.pitch += sp.pitchV * h;
+      sp.heaveV += (k * 1.4 * -sp.heave - c * 1.1 * sp.heaveV) * h;
+      sp.heave += sp.heaveV * h;
+    }
+    sp.heave = THREE.MathUtils.clamp(sp.heave, -0.08, 0.05);
+    const rc = 0.35;
+    body.rotation.set(sp.pitch, 0, sp.roll);
+    body.position.set(rc * Math.sin(sp.roll), sp.heave + rc * (2 - Math.cos(sp.roll) - Math.cos(sp.pitch)), -rc * Math.sin(sp.pitch));
   }
 }

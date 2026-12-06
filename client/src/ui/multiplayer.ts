@@ -39,7 +39,7 @@ function playerName(ctx: MenuCtx): string {
 /** The car and paint this player brings to a room (their garage choice). */
 function pickOf(ctx: MenuCtx): PlayerPick {
   const s = ctx.save;
-  return { carId: s.selectedCar, color: PAINTS[s.carColors[s.selectedCar] ?? 0]!.hex, ready: false };
+  return { carId: s.selectedCar, color: PAINTS[s.carColors[s.selectedCar] ?? 0]!.hex, vinyl: s.carVinyls[s.selectedCar] ?? 0, ready: false };
 }
 
 /** Keep the typed name in the save (localStorage). Empty input keeps the previous name. */
@@ -186,7 +186,7 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
   // Car and paint: your own cars, remembered in the save like the garage choice.
   const carName = h('b', { class: 'mp-car-name' });
   const swatches = h('div', { class: 'mp-swatches' });
-  const myPick = (): PlayerPick => ({ carId: save.selectedCar, color: PAINTS[save.carColors[save.selectedCar] ?? 0]!.hex, ready: false });
+  const myPick = (): PlayerPick => ({ carId: save.selectedCar, color: PAINTS[save.carColors[save.selectedCar] ?? 0]!.hex, vinyl: save.carVinyls[save.selectedCar] ?? 0, ready: false });
   // A click marks a paint; the coins are only taken on Confirm (like the garage).
   let pendingPaint: number | null = null;
   const renderCar = (): void => {
@@ -227,7 +227,7 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
     pendingPaint = null;
     ctx.persist();
     const pick = myPick();
-    client.lobby?.setPick({ carId: pick.carId, color: pick.color });
+    client.lobby?.setPick({ carId: pick.carId, color: pick.color, vinyl: pick.vinyl });
     renderCar();
   };
   // The full garage (any car you own, any paint) while staying in the room. Going there un-readies you,
@@ -236,7 +236,7 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
     client.lobby?.setPick({ ready: false });
     garage(ctx, () => {
       const p = myPick();
-      client.lobby?.setPick({ carId: p.carId, color: p.color });
+      client.lobby?.setPick({ carId: p.carId, color: p.color, vinyl: p.vinyl });
       roomScreen(ctx, client);
     });
   };

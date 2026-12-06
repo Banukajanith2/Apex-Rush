@@ -392,6 +392,23 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .swatch-btn { aspect-ratio: 1; border: 0; background: var(--sw); cursor: pointer; outline: none; transition: transform 0.12s; clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px); }
 .swatch-btn:hover, .swatch-btn:focus { transform: scale(1.1); }
 .swatch-btn.on { box-shadow: inset 0 0 0 3px var(--accent); }
+.ci-vinyl label { font: 700 11px var(--font-display); letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink-dim); display: flex; align-items: baseline; }
+.ci-vinyl label .dim { text-transform: none; letter-spacing: 0.04em; margin-left: 6px; font: 600 13px var(--font-text); color: var(--ink); }
+.ci-vinyl label .paint-cost { margin-left: auto; }
+/* Design tiles: one row that scrolls sideways (themed scrollbar), so the panel still fits 720p. */
+.vinyl-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 104px; gap: 6px; margin-top: 8px; overflow-x: auto; overflow-y: hidden; padding: 3px 3px 8px; scroll-snap-type: x proximity; }
+.vinyl-tile { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 4px 4px 5px; border: 0; background: rgba(255, 255, 255, 0.05); color: var(--ink); cursor: pointer; outline: none; text-align: left; scroll-snap-align: start;
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px); transition: background 0.15s, transform 0.2s var(--ease-snap), box-shadow 0.15s; }
+.vinyl-tile img { width: 100%; height: 26px; object-fit: cover; display: block; background: #0c0e11; }
+.vinyl-tile .vt-name { font: 700 12px var(--font-display); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vinyl-tile .vt-price { font: 600 11px var(--font-text); color: var(--ink-dim); display: flex; align-items: center; gap: 3px; }
+.vinyl-tile .vt-price .coin { width: 11px; height: 11px; }
+.vinyl-tile:hover, .vinyl-tile:focus { background: rgba(255, 255, 255, 0.11); transform: translateY(-2px); }
+.vinyl-tile.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.vinyl-tile.pending:not(.on) { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55); }
+.vinyl-tile.locked img { filter: grayscale(0.55) brightness(0.7); }
+.vinyl-tile.locked .vt-price { color: var(--accent); }
+.vinyl-tile.locked::after { content: ''; position: absolute; top: 7px; right: 7px; width: 8px; height: 6px; border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 1px; box-shadow: 0 -5px 0 -2px rgba(255, 255, 255, 0.85); }
 .owned-note { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; background: rgba(99, 240, 168, 0.1); color: var(--good); font: 700 15px var(--font-display); letter-spacing: 0.18em; text-transform: uppercase; }
 .small-note { font-size: 13px; margin-top: -6px; }
 

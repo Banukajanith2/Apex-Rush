@@ -50,6 +50,8 @@ export interface RacerConfig {
   netBot?: boolean;
   /** Upgrade levels; omitted = fully upgraded (multiplayer races everyone at full spec). */
   upgrades?: CarUpgrades;
+  /** Body graphics (VINYLS index); omitted = the factory livery. */
+  vinyl?: number;
 }
 
 export interface RaceConfig {

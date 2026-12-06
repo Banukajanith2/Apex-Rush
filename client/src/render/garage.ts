@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { CarId } from '@apex/shared';
 import type { CarFactory, CarModel } from './carFactory';
-import { concreteTexture } from './textures';
+import { buildGarageRoom, type GarageRoom } from './garageRoom';
 
-/** Showroom: a dark studio with softbox light strips, a polished concrete floor and a turntable. */
+/** Workshop garage: the room from `garageRoom.ts`, softbox strips and a turntable. */
 export class GarageScene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(32, 16 / 9, 0.1, 200);
@@ -17,11 +17,14 @@ export class GarageScene {
   private readonly env: THREE.Texture;
   private readonly ringMat: THREE.MeshBasicMaterial;
   private readonly disposables: { dispose(): void }[] = [];
+  private readonly room: GarageRoom;
+  /** Drop-in bounce when a car appears: the car falls onto the turntable, the body springs and rocks. */
+  private readonly drop = { y: 0, vy: 0, heave: 0, heaveV: 0, pitch: 0, pitchV: 0 };
 
   constructor(renderer: THREE.WebGLRenderer, private readonly factory: CarFactory, private readonly canvas: HTMLCanvasElement) {
     const s = this.scene;
     s.background = new THREE.Color(0x0b0e11);
-    s.fog = new THREE.Fog(0x0b0e11, 16, 38);
+    s.fog = new THREE.Fog(0x0b0e11, 20, 48);
     const pmrem = new THREE.PMREMGenerator(renderer);
     this.env = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
     pmrem.dispose();
@@ -41,54 +44,35 @@ export class GarageScene {
     warm.position.set(6, 2, -4);
     s.add(key, rim, warm, new THREE.HemisphereLight(0x9aa8b8, 0x15171a, 0.45));
 
-    // Polished concrete floor.
-    const tex = concreteTexture(0x3a3d42, 51);
-    tex.repeat.set(6, 2);
-    const floorMat = new THREE.MeshStandardMaterial({ map: tex, color: 0x9a9da3, roughness: 0.32, metalness: 0.1, envMapIntensity: 0.8 });
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 64).rotateX(-Math.PI / 2), floorMat);
-    floor.receiveShadow = true;
-    s.add(floor);
-    this.disposables.push(tex, floorMat, floor.geometry);
+    // The workshop: floor, walls, props, lamps.
+    this.room = buildGarageRoom();
+    s.add(this.room.group);
 
     // Turntable: dark brushed metal with an amber edge light.
     const discMat = new THREE.MeshStandardMaterial({ color: 0x1b1e22, roughness: 0.35, metalness: 0.8 });
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.7, 0.14, 96), discMat);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.4, 0.14, 96), discMat);
     disc.position.y = 0.07;
     disc.receiveShadow = true;
     this.turntable.add(disc);
     this.ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb21a).multiplyScalar(2.2), toneMapped: false });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(3.66, 0.02, 6, 128).rotateX(Math.PI / 2), this.ringMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(3.36, 0.02, 6, 128).rotateX(Math.PI / 2), this.ringMat);
     ring.position.y = 0.13;
     this.turntable.add(ring);
     s.add(this.turntable);
     this.disposables.push(discMat, disc.geometry, ring.geometry, this.ringMat);
 
-    // Softbox strips overhead and tall light panels behind.
+    // Softbox strips over the turntable.
     const strip = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(1.8), toneMapped: false });
     for (let i = 0; i < 3; i++) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(7, 0.06, 0.3), strip);
-      bar.position.set(0, 7, -2 + i * 2);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(6, 0.06, 0.3), strip);
+      bar.position.set(-0.4, 6.4, -2 + i * 2);
       s.add(bar);
       this.disposables.push(bar.geometry);
     }
-    for (let i = 0; i < 6; i++) {
-      const a = -0.75 + i * 0.3;
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.08, 5, 0.08), strip);
-      panel.position.set(Math.sin(a) * 15, 2.5, -Math.cos(a) * 15);
-      s.add(panel);
-      this.disposables.push(panel.geometry);
-    }
     this.disposables.push(strip);
-    // Back wall.
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.9 });
-    const wall = new THREE.Mesh(new THREE.CylinderGeometry(17, 17, 12, 64, 1, true, Math.PI * 0.5, Math.PI), wallMat);
-    wall.material.side = THREE.BackSide;
-    wall.position.y = 6;
-    s.add(wall);
-    this.disposables.push(wallMat, wall.geometry);
 
-    this.camera.position.set(0.9, 2.2, 12.4);
-    this.camera.lookAt(0.9, 0.55, 0);
+    this.camera.position.set(0.4, 1.75, 8.9);
+    this.camera.lookAt(0.4, 0.95, 0);
     this.turntable.position.x = -0.4;
 
     canvas.addEventListener('pointerdown', this.onDown);
@@ -112,21 +96,61 @@ export class GarageScene {
     this.dragging = false;
   };
 
-  show(id: CarId, color: number): void {
+  show(id: CarId, color: number, vinyl = 0): void {
     if (this.model) {
       this.turntable.remove(this.model.root);
       this.model.dispose();
     }
-    this.model = this.factory.create(id, color);
+    this.model = this.factory.create(id, color, vinyl);
     this.model.root.position.y = 0.14;
     this.model.root.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;
     });
     this.turntable.add(this.model.root);
+    Object.assign(this.drop, { y: 0.32, vy: 0, heave: 0, heaveV: 0, pitch: 0, pitchV: 0 });
+    this.place();
+  }
+
+  /** Steps the drop: gravity on the whole car, then damped springs for body heave and pitch. */
+  private bounce(dt: number): void {
+    const b = this.drop;
+    const n = Math.max(1, Math.ceil(Math.min(dt, 0.1) / (1 / 240)));
+    const h = Math.min(dt, 0.1) / n;
+    for (let i = 0; i < n; i++) {
+      if (b.y > 0 || b.vy > 0) {
+        b.vy -= 18 * h;
+        b.y += b.vy * h;
+        if (b.y <= 0) {
+          b.y = 0;
+          // The tyres take a little of the hit back; the springs take the rest.
+          b.heaveV += b.vy * 0.3;
+          b.pitchV += b.vy * 0.12;
+          b.vy = b.vy < -0.8 ? -b.vy * 0.22 : 0;
+        }
+      }
+      b.heaveV += (-160 * b.heave - 6 * b.heaveV) * h;
+      b.heave += b.heaveV * h;
+      b.pitchV += (-110 * b.pitch - 4.5 * b.pitchV) * h;
+      b.pitch += b.pitchV * h;
+    }
+    b.heave = Math.max(-0.09, Math.min(0.06, b.heave));
+    this.place();
+  }
+
+  private place(): void {
+    if (!this.model) return;
+    const b = this.drop;
+    this.model.root.position.y = 0.14 + b.y;
+    this.model.body.position.y = b.heave;
+    this.model.body.rotation.x = b.pitch;
   }
 
   setColor(color: number): void {
     this.model?.setColor(color);
+  }
+
+  setVinyl(index: number): void {
+    this.model?.setVinyl(index);
   }
 
   update(dt: number, time: number): void {
@@ -135,13 +159,16 @@ export class GarageScene {
       this.angle += dt * 0.25 + this.spin;
     }
     this.turntable.rotation.y = this.angle;
+    this.bounce(dt);
     const p = 0.85 + Math.sin(time * 1.6) * 0.15;
     this.ringMat.color.setRGB(2.2 * p, 1.5 * p, 0.25 * p);
+    this.room.update(time);
   }
 
   dispose(): void {
     this.model?.dispose();
     this.env.dispose();
+    this.room.dispose();
     for (const d of this.disposables) d.dispose();
     window.removeEventListener('pointermove', this.onMove);
     window.removeEventListener('pointerup', this.onUp);
