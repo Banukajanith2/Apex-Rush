@@ -18,7 +18,7 @@ const profiles = [
 ];
 for (const c of CARS) {
   const steps = STAT_KEYS.map((k) => `${k} ${c.rating[k] - upgradeSteps(c.id, k)}->${c.rating[k]}`).join(', ');
-  console.log(`${c.name.padEnd(9)} price ${String(c.price).padStart(5)}  upgrades ${String(totalUpgradeCost(c.id)).padStart(5)} (first step ${upgradeCost(c.id, 0)})  ${steps}`);
+  console.log(`${c.name.padEnd(9)} price ${String(c.price).padStart(5)}  upgrades ${String(totalUpgradeCost(c.id)).padStart(5)} (first engine star ${upgradeCost(c.id, 'engine', 0)})  ${steps}`);
 }
 const allUpg = CARS.reduce((t, c) => t + totalUpgradeCost(c.id), 0);
 console.log('roster', CARS.reduce((t, c) => t + c.price, 0), '+ all upgrades', allUpg);

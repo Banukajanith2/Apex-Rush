@@ -1,4 +1,5 @@
 import { NITRO_COLORS, upgradesAt, type CarId, type CarUpgrades } from './cars.js';
+import { CALIPER_COLORS, RIM_COLORS, RIM_STYLES, SMOKE_COLORS, factoryWheels, type WheelSetup } from './wheels.js';
 import { SHOP_VINYLS } from './vinyls.js';
 import type { RaceConfig, RacerConfig } from './race.js';
 import type { TimeOfDay } from './track/track.js';
@@ -110,7 +111,12 @@ export function botRacer(index: number, level: number, skill: number, avoidColor
   const carId = BOT_CARS[carTier]!;
   // Bots wear a mix of factory liveries and vinyls, so the field doesn't look the same every race.
   const vinyl = (level * 7 + index * 3) % 3 === 0 ? 0 : SHOP_VINYLS[(level * 5 + index * 4) % SHOP_VINYLS.length]!;
-  return { id: `bot${index}`, name, carId, color, kind: 'bot', skill, vinyl, nitro: (level * 3 + index * 2) % NITRO_COLORS.length, upgrades: upgradesAt(carId, botUpgradeShare(level)) };
+  // Half the field runs aftermarket wheels (any style and colours), the rest the factory set.
+  const seed = level * 11 + index * 7;
+  const wheels: WheelSetup = seed % 2 === 0
+    ? { rim: 1 + (seed % (RIM_STYLES.length - 1)), rimColor: (seed * 3) % RIM_COLORS.length, caliper: (seed * 5) % CALIPER_COLORS.length, smoke: (seed * 3) % SMOKE_COLORS.length }
+    : factoryWheels();
+  return { id: `bot${index}`, name, carId, color, kind: 'bot', skill, vinyl, nitro: (level * 3 + index * 2) % NITRO_COLORS.length, wheels, upgrades: upgradesAt(carId, botUpgradeShare(level)) };
 }
 
 export interface PlayerChoice {
@@ -120,6 +126,7 @@ export interface PlayerChoice {
   upgrades?: CarUpgrades;
   vinyl?: number;
   nitro?: number;
+  wheels?: WheelSetup;
 }
 
 export function levelRaceConfig(def: LevelDef, player: PlayerChoice, seed: number): RaceConfig {
@@ -134,7 +141,7 @@ export function levelRaceConfig(def: LevelDef, player: PlayerChoice, seed: numbe
   } else {
     racers.push(bot0, botRacer(1, def.level, Math.max(0.1, def.botSkill - 0.08), player.color));
   }
-  racers.push({ id: 'you', name: player.name, carId: player.carId, color: player.color, vinyl: player.vinyl, nitro: player.nitro, kind: 'human', ...(player.upgrades ? { upgrades: player.upgrades } : {}) });
+  racers.push({ id: 'you', name: player.name, carId: player.carId, color: player.color, vinyl: player.vinyl, nitro: player.nitro, wheels: player.wheels, kind: 'human', ...(player.upgrades ? { upgrades: player.upgrades } : {}) });
   return {
     mode: 'campaign',
     trackId: def.trackId,

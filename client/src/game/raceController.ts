@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addSpotLine, sunOnCar } from '../render/spotPatch';
 import { BotDriver, LocalRaceSession, SIM_DT, SLINGSHOT_TIME, createInput, type RaceConfig, type RaceEvent, type Racer } from '@apex/shared';
 import { buildWorld, type World } from '../render/world';
 import { CarView } from '../render/carView';
@@ -51,12 +52,14 @@ export class RaceController {
     /** A ready-made session (multiplayer host or guest); a plain local one otherwise. */
     session?: LocalRaceSession,
   ) {
+    // Car materials may carry the garage's sun patch: full light here.
+    sunOnCar.value = 1;
     this.session = session ?? new LocalRaceSession(config);
     this.world = buildWorld(this.session.track, config.timeOfDay, renderer.profile, renderer.renderer, config.coins, !!config.catchUp);
     this.camera = new THREE.PerspectiveCamera(64, 16 / 9, 0.3, 6000);
     this.chase = new ChaseCamera(this.camera);
     for (const r of this.session.racers) {
-      const model = factory.create(r.config.carId, r.config.color, r.config.vinyl ?? 0, r.config.nitro ?? 0);
+      const model = factory.create(r.config.carId, r.config.color, r.config.vinyl ?? 0, r.config.nitro ?? 0, r.config.wheels);
       const night = config.timeOfDay === 'night';
       model.root.traverse((o) => {
         if (!(o as THREE.Mesh).isMesh) return;
@@ -181,29 +184,12 @@ export class RaceController {
 
 const _fwd = new THREE.Vector3();
 const HEADLIGHT_ON_CARS = 0.12;
-const dimmed = new WeakSet<THREE.Material>();
 /**
  * Car bodies take only a share of the headlights (spot lights): a glossy car 10 m ahead caught the full beam and
  * bloomed into a glare block. The road and scenery keep the full light.
  */
 function dimHeadlightsOn(m: THREE.Material): void {
-  if (dimmed.has(m) || !(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
-  dimmed.add(m);
-  const prev = m.onBeforeCompile;
-  m.onBeforeCompile = (sh, r) => {
-    prev.call(m, sh, r);
-    sh.fragmentShader = sh.fragmentShader.replace(
-      '#include <lights_fragment_begin>',
-      THREE.ShaderChunk.lights_fragment_begin.replace(
-        'getSpotLightInfo( spotLight, geometryPosition, directLight );',
-        `getSpotLightInfo( spotLight, geometryPosition, directLight );
-		directLight.color *= ${HEADLIGHT_ON_CARS.toFixed(2)};`,
-      ),
-    );
-  };
-  const key = m.customProgramCacheKey.bind(m);
-  m.customProgramCacheKey = () => key() + '|dimSpot';
-  m.needsUpdate = true;
+  addSpotLine(m, 'headlights', `directLight.color *= ${HEADLIGHT_ON_CARS.toFixed(2)};`);
 }
 
 /**

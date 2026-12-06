@@ -1,4 +1,4 @@
-import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, cleanProfile, countStars, earnedTitles, levelOf, newProfile, type Profile, cleanStats, cleanUpgrades, cleanNitro, cleanVinyl, vinylRank, vinylsFor, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
+import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, cleanProfile, countStars, earnedTitles, levelOf, newProfile, type Profile, cleanStats, cleanUpgrades, cleanNitro, cleanVinyl, cleanWheels, isFactoryWheels, type WheelSetup, vinylRank, vinylsFor, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
 import type { Quality } from '../render/renderer';
 import { cleanLog, emptyLog, type MpLog } from '../net/matchLog';
 import type { CameraMode } from '../render/chaseCamera';
@@ -32,6 +32,8 @@ export interface SaveData {
   vinylsOwned: Partial<Record<CarId, number[]>>;
   /** Nitro flame colour per car (NITRO_COLORS index; missing = blue). */
   carNitro: Partial<Record<CarId, number>>;
+  /** Rim style, rim and caliper colours, tyre smoke per car (missing = factory wheels). */
+  carWheels: Partial<Record<CarId, WheelSetup>>;
   /** Upgrade levels per owned car (stock when bought). */
   upgrades: Partial<Record<CarId, CarUpgrades>>;
   campaign: {
@@ -69,6 +71,7 @@ export function defaultSave(): SaveData {
     carVinyls: {},
     vinylsOwned: {},
     carNitro: {},
+    carWheels: {},
     upgrades: { rookie: stockUpgrades() },
     campaign: { stars: new Array(CAMPAIGN_LENGTH).fill(0), passed: new Array(CAMPAIGN_LENGTH).fill(false) },
     bestLaps: {},
@@ -173,6 +176,12 @@ export function migrate(raw: Record<string, unknown>): SaveData {
   for (const c of CARS) {
     const n = cleanNitro(nit[c.id]);
     if (n > 0) out.carNitro[c.id] = n;
+  }
+  const wh = (out.carWheels ?? {}) as Record<string, unknown>;
+  out.carWheels = {};
+  for (const c of CARS) {
+    const w = cleanWheels(wh[c.id]);
+    if (!isFactoryWheels(w)) out.carWheels[c.id] = w;
   }
   return out;
 }

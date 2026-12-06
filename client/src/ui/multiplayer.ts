@@ -1,4 +1,4 @@
-import { CARS, MAX_PLAYERS, PAINT_COST, PAINTS, ROOM_ERROR_TEXT, TRACKS, getCarDef, getTrackDef, parseRoomCode, type LobbySettings, type PlayerPick, type RoomError, type TimeOfDay } from '@apex/shared';
+import { CARS, MAX_PLAYERS, PAINT_COST, PAINTS, ROOM_ERROR_TEXT, TRACKS, getCarDef, getTrackDef, parseRoomCode, cleanWheels, type LobbySettings, type PlayerPick, type RoomError, type TimeOfDay } from '@apex/shared';
 import { repaint, wornVinyl } from './paint';
 import { NetClient } from '../net/netClient';
 import { randomName } from '../save/saveStore';
@@ -40,7 +40,7 @@ function playerName(ctx: MenuCtx): string {
 /** The car and paint this player brings to a room (their garage choice). */
 function pickOf(ctx: MenuCtx): PlayerPick {
   const s = ctx.save;
-  return { carId: s.selectedCar, color: PAINTS[s.carColors[s.selectedCar] ?? 0]!.hex, vinyl: wornVinyl(s, s.selectedCar), nitro: s.carNitro[s.selectedCar] ?? 0, ready: false };
+  return { carId: s.selectedCar, color: PAINTS[s.carColors[s.selectedCar] ?? 0]!.hex, vinyl: wornVinyl(s, s.selectedCar), nitro: s.carNitro[s.selectedCar] ?? 0, wheels: cleanWheels(s.carWheels[s.selectedCar]), ready: false };
 }
 
 /** Keep the typed name in the save (localStorage). Empty input keeps the previous name. */
@@ -187,7 +187,7 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
   // Car and paint: your own cars, remembered in the save like the garage choice.
   const carName = h('b', { class: 'mp-car-name' });
   const swatches = h('div', { class: 'mp-swatches' });
-  const myPick = (): PlayerPick => ({ carId: save.selectedCar, color: PAINTS[save.carColors[save.selectedCar] ?? 0]!.hex, vinyl: wornVinyl(save, save.selectedCar), nitro: save.carNitro[save.selectedCar] ?? 0, ready: false });
+  const myPick = (): PlayerPick => ({ carId: save.selectedCar, color: PAINTS[save.carColors[save.selectedCar] ?? 0]!.hex, vinyl: wornVinyl(save, save.selectedCar), nitro: save.carNitro[save.selectedCar] ?? 0, wheels: cleanWheels(save.carWheels[save.selectedCar]), ready: false });
   // A click marks a paint; the coins are only taken on Confirm (like the garage).
   let pendingPaint: number | null = null;
   const renderCar = (): void => {
@@ -228,7 +228,7 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
     pendingPaint = null;
     ctx.persist();
     const pick = myPick();
-    client.lobby?.setPick({ carId: pick.carId, color: pick.color, vinyl: pick.vinyl, nitro: pick.nitro });
+    client.lobby?.setPick({ carId: pick.carId, color: pick.color, vinyl: pick.vinyl, nitro: pick.nitro, wheels: pick.wheels });
     renderCar();
   };
   // The full garage (any car you own, any paint) while staying in the room. Going there un-readies you,
@@ -237,7 +237,7 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
     client.lobby?.setPick({ ready: false });
     garage(ctx, () => {
       const p = myPick();
-      client.lobby?.setPick({ carId: p.carId, color: p.color, vinyl: p.vinyl, nitro: p.nitro });
+      client.lobby?.setPick({ carId: p.carId, color: p.color, vinyl: p.vinyl, nitro: p.nitro, wheels: p.wheels });
       roomScreen(ctx, client);
     });
   };

@@ -28,6 +28,7 @@ import { AudioEngine } from './audio/audio';
 import { RaceScreen, type RaceResult, type RaceSetup } from './game/raceScreen';
 import { RaceController } from './game/raceController';
 import { GarageScene } from './render/garage';
+import { sunOnCar } from './render/spotPatch';
 import { awardRace } from './save/profile';
 import { LocalStorageSaveStore, type SaveData, type SaveStore } from './save/saveStore';
 import { h } from './ui/dom';
@@ -35,7 +36,7 @@ import { MenuNav } from './ui/nav';
 import * as M from './ui/menus';
 import { wornVinyl } from './ui/paint';
 import { DevPanel, type DevHost, type DevRaceOptions } from './ui/devPanel';
-import { CAMPAIGN_LENGTH, CARS, cleanUpgrades, countsForStats, maxUpgrades, stockUpgrades, humansIn, outcomeOf, parseRoomCode } from '@apex/shared';
+import { CAMPAIGN_LENGTH, CARS, cleanUpgrades, cleanWheels, countsForStats, maxUpgrades, stockUpgrades, humansIn, outcomeOf, parseRoomCode } from '@apex/shared';
 import { playerStats } from './net/playerStats';
 import { addMatch, makeEntry } from './net/matchLog';
 
@@ -285,13 +286,14 @@ export class App implements M.MenuCtx, DevHost {
 
   leaveGarage(): void {
     this.mode = 'menu';
+    sunOnCar.value = 1;
     if (this.attract) this.renderer.setView(this.attract.world.scene, this.attract.camera, this.attract.world.sky.grade);
   }
 
   private playerChoice(): PlayerChoice {
     const s = this.save;
     const id = s.selectedCar;
-    return { name: s.playerName, carId: id, color: PAINTS[s.carColors[id] ?? 0]!.hex, vinyl: wornVinyl(s, id), nitro: s.carNitro[id] ?? 0, upgrades: cleanUpgrades(id, s.upgrades[id]) };
+    return { name: s.playerName, carId: id, color: PAINTS[s.carColors[id] ?? 0]!.hex, vinyl: wornVinyl(s, id), nitro: s.carNitro[id] ?? 0, wheels: cleanWheels(s.carWheels[id]), upgrades: cleanUpgrades(id, s.upgrades[id]) };
   }
 
   startCampaign(level: number): void {

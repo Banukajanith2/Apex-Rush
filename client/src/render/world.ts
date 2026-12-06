@@ -428,7 +428,7 @@ function roadblockGeometry(): THREE.BufferGeometry {
  * Nitrous bottle, about 1.35 m tall and centred on its middle: groups 0 = body (wrap UVs: u around, v = height),
  * 1 = chrome valve and outlet, 2 = black star knob.
  */
-function nitroBottleGeometry(): THREE.BufferGeometry {
+export function nitroBottleGeometry(): THREE.BufferGeometry {
   const prof: [number, number][] = [
     [0, -0.55], [0.2, -0.55], [0.27, -0.54], [0.3, -0.5], [0.3, -0.3], [0.3, 0], [0.3, 0.3], [0.29, 0.37],
     [0.26, 0.43], [0.2, 0.49], [0.12, 0.53], [0.075, 0.55], [0, 0.55],

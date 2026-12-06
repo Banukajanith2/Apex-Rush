@@ -1,6 +1,7 @@
 import { BotDriver } from './bot.js';
 import { CarEvent, createCarState, copyCarState, placeCar, type CarState } from './car.js';
 import { carStats, copyStats, type CarId, type CarStats, type CarUpgrades } from './cars.js';
+import type { WheelSetup } from './wheels.js';
 import {
   BUMP_NITRO,
   BUMP_NITRO_MIN_DV,
@@ -54,6 +55,8 @@ export interface RacerConfig {
   vinyl?: number;
   /** Nitro flame colour (NITRO_COLORS index); omitted = blue. */
   nitro?: number;
+  /** Rim style and colours, tyre smoke (wheels.ts); omitted = factory wheels. */
+  wheels?: WheelSetup;
 }
 
 export interface RaceConfig {

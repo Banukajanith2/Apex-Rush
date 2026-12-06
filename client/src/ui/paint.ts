@@ -1,4 +1,4 @@
-import { NITRO_COST, PAINT_COST, VINYLS, rankSkinOpen, vinylRank, type CarId } from '@apex/shared';
+import { NITRO_COST, PAINT_COST, WHEEL_COSTS, cleanWheels, isFactoryWheels, type WheelKey, VINYLS, rankSkinOpen, vinylRank, type CarId } from '@apex/shared';
 import type { AudioEngine } from '../audio/audio';
 import type { SaveData } from '../save/saveStore';
 
@@ -75,5 +75,28 @@ export function unlockVinyl(save: SaveData, audio: AudioEngine, id: CarId, vinyl
   save.vinylsOwned[id] = [...(save.vinylsOwned[id] ?? []), vinyl];
   wearVinyl(save, id, vinyl);
   audio.purchase();
+  return true;
+}
+
+/**
+ * Changes one wheel option (rim style, rim colour, caliper colour, tyre smoke). A car you own pays its
+ * WHEEL_COSTS price per change; a car you don't own yet just picks what it comes with. Returns false (with the
+ * error sound) when the coins don't cover it.
+ */
+export function rewheel(save: SaveData, audio: AudioEngine, id: CarId, key: WheelKey, value: number): boolean {
+  const cur = cleanWheels(save.carWheels[id]);
+  if (cur[key] === value) return true;
+  if (save.ownedCars.includes(id)) {
+    const cost = WHEEL_COSTS[key];
+    if (save.coins < cost) {
+      audio.error();
+      return false;
+    }
+    save.coins -= cost;
+    audio.purchase();
+  } else audio.click();
+  cur[key] = value;
+  if (isFactoryWheels(cur)) delete save.carWheels[id];
+  else save.carWheels[id] = cur;
   return true;
 }

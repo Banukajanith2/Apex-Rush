@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CarEvent, NITRO_COLORS, cleanNitro, type Racer } from '@apex/shared';
+import { CarEvent, NITRO_COLORS, SMOKE_COLORS, cleanNitro, cleanWheels, type Racer } from '@apex/shared';
 import { ParticleSystem, TrailRibbon, type ParticleSpec } from './particles';
 import type { CarView } from './carView';
 import type { ChaseCamera } from './chaseCamera';
@@ -33,12 +33,16 @@ export class Effects {
   private readonly inContact: boolean[] = [];
   /** Per car: nitro particles in its nitro colour (hot core at the nozzle, trailing flame). */
   private readonly nitroFx: { hot: ParticleSpec; flame: ParticleSpec }[] = [];
+  /** Per car: drift smoke in its tyre-smoke colour (coloured smoke is a bit denser so it reads). */
+  private readonly smokeFx: ParticleSpec[] = [];
 
   constructor(scene: THREE.Scene, private readonly camera: THREE.PerspectiveCamera, views: CarView[], racers: readonly Racer[], trailColor: number) {
     scene.add(this.smoke.points, this.glow.points, this.marks.mesh);
     if (!camera.parent) scene.add(camera);
     views.forEach((_, i) => {
       const nc = NITRO_COLORS[cleanNitro(racers[i]!.config.nitro)]!;
+      const sm = cleanWheels(racers[i]!.config.wheels).smoke;
+      this.smokeFx.push(sm === 0 ? SMOKE : { ...SMOKE, color: new THREE.Color(SMOKE_COLORS[sm]!.hex), alpha: sm === 1 ? 0.5 : 0.42 });
       this.nitroFx.push({ hot: { ...FLAME_HOT, color: new THREE.Color(nc.core) }, flame: { ...FLAME, color: new THREE.Color(nc.tail) } });
       const color = new THREE.Color(racers[i]!.config.kind === 'human' ? trailColor : racers[i]!.config.color).multiplyScalar(0.9);
       const pair = [new TrailRibbon(220, color), new TrailRibbon(220, color)];
@@ -87,7 +91,7 @@ export class Effects {
           _w.copy(view.up).multiplyScalar(0.03);
           trail.add(_v.add(_w), _side, 0.18, st.drifting ? 1 : 0.5);
           if (this.chance(0.6)) {
-            this.smoke.emit(_v.x, _v.y + 0.2, _v.z, _back.x * 3 + (Math.random() - 0.5) * 2, 1 + Math.random(), _back.z * 3 + (Math.random() - 0.5) * 2, SMOKE);
+            this.smoke.emit(_v.x, _v.y + 0.2, _v.z, _back.x * 3 + (Math.random() - 0.5) * 2, 1 + Math.random(), _back.z * 3 + (Math.random() - 0.5) * 2, this.smokeFx[i]!);
           }
         } else {
           trail.break();

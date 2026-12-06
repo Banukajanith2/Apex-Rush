@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { vinylFinish, type CarId } from '@apex/shared';
+import { CALIPER_COLORS, RIM_COLORS, RIM_STYLES, cleanWheels, vinylFinish, type CarId, type RimStyleId, type WheelSetup } from '@apex/shared';
 import { createFlames } from './nitroFlame';
 import { drawVinyl, type VinylPen } from './vinyls';
 import { carFontsReady, grilleTexture, plateTexture, tyreTexture } from './carTextures';
@@ -26,12 +26,14 @@ export interface CarModel {
   setVinyl(index: number): void;
   /** Nitro flame colour (NITRO_COLORS index). */
   setNitro(index: number): void;
+  /** Rim style and rim / caliper colours (the tyre smoke colour is drawn by Effects). */
+  setWheels(w: WheelSetup): void;
   setGhost(on: boolean): void;
   dispose(): void;
 }
 
 export interface CarFactory {
-  create(id: CarId, color: number, vinyl?: number, nitro?: number): CarModel;
+  create(id: CarId, color: number, vinyl?: number, nitro?: number, wheels?: WheelSetup): CarModel;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -73,8 +75,8 @@ interface Design {
   /** A body-coloured rear bumper standing out from the tail panel, plate on it, black garnish between the lamps. */
   bumper?: boolean;
   rim: number;
-  /** Rim design: solid star spokes, split twin spokes, cross-laced mesh, or deep dish with a wide lip. */
-  rimStyle: 'star' | 'split' | 'mesh' | 'deep';
+  /** Factory rim design: solid star spokes, split twin spokes, cross-laced mesh, or deep dish with a wide lip. */
+  rimStyle: RimStyleId;
   spokes: number;
   caliper: number;
   livery: Livery;
@@ -540,7 +542,6 @@ interface BuiltDesign {
   exhausts: THREE.Vector3[];
   uv: UvMap;
   ysAt: (t: number) => number;
-  wheel: WheelGeo;
 }
 
 /** Box geometry whose faces tile a repeating texture every `cell` metres. */
@@ -1066,7 +1067,7 @@ function buildDesign(d: Design): BuiltDesign {
     }
   }
 
-  return { geos: parts.merged(), exhausts, uv, ysAt: (t) => section(d, t).ys, wheel: buildWheel(d) };
+  return { geos: parts.merged(), exhausts, uv, ysAt: (t) => section(d, t).ys };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1100,7 +1101,7 @@ function strut(p0: THREE.Vector3, p1: THREE.Vector3, w: number, t: number): THRE
 }
 
 /** Wheel geometry with the axle along X and the outer face towards +X. Rims are dished (hub set back). */
-function buildWheel(d: Design): WheelGeo {
+function buildWheel(d: Design, style: RimStyleId = d.rimStyle, spokes = d.spokes): WheelGeo {
   const R = d.wheelR;
   const w = d.tireW;
   const rimR = R * 0.75;
@@ -1123,15 +1124,15 @@ function buildWheel(d: Design): WheelGeo {
   const rimParts: THREE.BufferGeometry[] = [];
   const bright: THREE.BufferGeometry[] = [];
   const face = w * 0.36; // outer face plane (rim edge)
-  const dish = d.rimStyle === 'deep' ? 0.09 : d.rimStyle === 'mesh' ? 0.05 : 0.035;
+  const dish = { deep: 0.09, mesh: 0.05, classic: 0.06, blade: 0.045, turbine: 0.03, star: 0.035, split: 0.035 }[style];
   const hubX = face - dish;
   const hubR = rimR * 0.22;
   const P = (x: number, r: number, a: number): THREE.Vector3 => new THREE.Vector3(x, Math.cos(a) * r, Math.sin(a) * r);
   const rEnd = rimR - 0.012;
-  const n = d.spokes;
+  const n = spokes;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
-    switch (d.rimStyle) {
+    switch (style) {
       case 'star': {
         const sw = n <= 5 ? 0.07 : 0.055;
         rimParts.push(strut(P(hubX, hubR * 0.8, a), P(face - 0.004, rEnd, a), sw, 0.03));
@@ -1147,18 +1148,48 @@ function buildWheel(d: Design): WheelGeo {
       case 'deep':
         rimParts.push(strut(P(hubX, hubR * 0.8, a), P(hubX + 0.012, rimR * 0.68, a), 0.06, 0.03));
         break;
+      case 'turbine': {
+        // Thin curved vanes sweeping round from the hub to the lip.
+        const segs = 4;
+        for (let k = 0; k < segs; k++) {
+          const f0 = k / segs;
+          const f1 = (k + 1) / segs;
+          const r0 = hubR * 0.9 + (rEnd - hubR * 0.9) * f0;
+          const r1 = hubR * 0.9 + (rEnd - hubR * 0.9) * f1;
+          rimParts.push(strut(P(hubX + (face - hubX) * f0, r0, a + 0.55 * f0 * f0), P(hubX + (face - hubX) * f1 - 0.002, r1, a + 0.55 * f1 * f1), 0.024, 0.02));
+        }
+        break;
+      }
+      case 'blade': {
+        // Wide flat spokes with a twist: two plates side by side, the trailing one set back.
+        rimParts.push(strut(P(hubX, hubR * 0.85, a - 0.1), P(face - 0.004, rEnd, a - 0.09), 0.06, 0.03));
+        rimParts.push(strut(P(hubX - 0.006, hubR * 0.85, a + 0.1), P(face - 0.016, rEnd, a + 0.15), 0.06, 0.026));
+        break;
+      }
+      case 'classic': {
+        // Cross-laced: thin spokes, plus a V from an inner ring out to the lip between them.
+        rimParts.push(strut(P(hubX, hubR * 0.85, a), P(face - 0.005, rEnd, a), 0.022, 0.022));
+        const ringR = rimR * 0.56;
+        const xr = hubX + (face - hubX) * 0.45;
+        for (const o of [-1, 1]) rimParts.push(strut(P(xr, ringR, a), P(face - 0.006, rEnd, a + (o * Math.PI) / n), 0.016, 0.018));
+        break;
+      }
     }
   }
+  if (style === 'classic') {
+    const xr = hubX + (face - hubX) * 0.45;
+    rimParts.push(new THREE.TorusGeometry(rimR * 0.56, 0.012, 6, 40).rotateY(Math.PI / 2).translate(xr, 0, 0));
+  }
   // Rim lip (polished; wide on the deep-dish wheel), hub and centre cap, wheel nuts.
-  const lipW = d.rimStyle === 'deep' ? 0.075 : 0.022;
+  const lipW = style === 'deep' ? 0.075 : style === 'classic' ? 0.04 : 0.022;
   bright.push(new THREE.CylinderGeometry(rimR, rimR, 0.012, 40, 1, true).rotateZ(Math.PI / 2).translate(face - 0.006, 0, 0));
   bright.push(new THREE.RingGeometry(rimR - lipW, rimR + 0.004, 40).rotateY(Math.PI / 2).translate(face, 0, 0));
-  if (d.rimStyle === 'deep') {
+  if (style === 'deep' || style === 'classic') {
     bright.push(new THREE.CylinderGeometry(rimR - lipW, rimR * 0.68, dish, 40, 1, true).rotateZ(-Math.PI / 2).translate(face - dish / 2, 0, 0));
   }
   rimParts.push(new THREE.CylinderGeometry(hubR, hubR * 1.15, 0.05, 20).rotateZ(Math.PI / 2).translate(hubX, 0, 0));
   bright.push(new THREE.CylinderGeometry(hubR * 0.45, hubR * 0.5, 0.02, 16).rotateZ(Math.PI / 2).translate(hubX + 0.032, 0, 0));
-  const nuts = d.spokes === 10 ? 1 : 5;
+  const nuts = spokes >= 10 ? 1 : 5;
   for (let i = 0; i < nuts; i++) {
     const a = (i / nuts) * Math.PI * 2 + 0.3;
     const r = nuts === 1 ? 0 : hubR * 0.7;
@@ -1713,7 +1744,9 @@ function getDesignMats(id: CarId): { glass: THREE.MeshPhysicalMaterial; plate: T
   }
   return m;
 }
-const rimMats = new Map<CarId, { rim: THREE.MeshStandardMaterial; caliper: THREE.MeshStandardMaterial }>();
+const rimMats = new Map<string, THREE.MeshStandardMaterial>();
+const caliperMats = new Map<string, THREE.MeshStandardMaterial>();
+const wheelGeos = new Map<string, WheelGeo>();
 
 function getBuilt(id: CarId): BuiltDesign {
   let b = built.get(id);
@@ -1721,17 +1754,67 @@ function getBuilt(id: CarId): BuiltDesign {
   return b;
 }
 
-function getRimMats(id: CarId): { rim: THREE.MeshStandardMaterial; caliper: THREE.MeshStandardMaterial } {
-  let m = rimMats.get(id);
-  if (!m) {
+/** Wheel geometry for a car and a RIM_STYLES index (0: the design's own rims), shared by every car that uses it. */
+function getWheelGeo(id: CarId, rim: number): WheelGeo {
+  const key = `${id}:${rim}`;
+  let g = wheelGeos.get(key);
+  if (!g) {
     const d = DESIGNS[id];
-    m = {
-      rim: new THREE.MeshStandardMaterial({ color: d.rim, roughness: 0.28, metalness: 0.9 }),
-      caliper: new THREE.MeshStandardMaterial({ color: d.caliper, roughness: 0.4, metalness: 0.3 }),
-    };
-    rimMats.set(id, m);
+    const st = RIM_STYLES[rim];
+    g = st?.style ? buildWheel(d, st.style, st.spokes) : buildWheel(d);
+    wheelGeos.set(key, g);
   }
-  return m;
+  return g;
+}
+
+/** Rim and caliper materials for a car and the RIM_COLORS / CALIPER_COLORS indices (0: the design's own). */
+function getRimMats(id: CarId, w: WheelSetup): { rim: THREE.MeshStandardMaterial; caliper: THREE.MeshStandardMaterial } {
+  const d = DESIGNS[id];
+  const rc = RIM_COLORS[w.rimColor] ?? RIM_COLORS[0]!;
+  const rk = rc.hex === null ? `d:${id}` : `c:${w.rimColor}`;
+  let rim = rimMats.get(rk);
+  if (!rim) rimMats.set(rk, (rim = new THREE.MeshStandardMaterial({ color: rc.hex ?? d.rim, roughness: rc.rough, metalness: rc.metal })));
+  const cc = CALIPER_COLORS[w.caliper] ?? CALIPER_COLORS[0]!;
+  const ck = cc.hex === null ? `d:${id}` : `c:${w.caliper}`;
+  let caliper = caliperMats.get(ck);
+  if (!caliper) caliperMats.set(ck, (caliper = new THREE.MeshStandardMaterial({ color: cc.hex ?? d.caliper, roughness: 0.4, metalness: 0.3 })));
+  return { rim, caliper };
+}
+
+/** Fills a wheel group (axle along X, scaled -1 on the left) and returns its caliper, placed for the pivot. */
+function fillWheel(wheel: THREE.Group, id: CarId, w: WheelSetup, left: boolean): THREE.Mesh {
+  const d = DESIGNS[id];
+  const geo = getWheelGeo(id, w.rim);
+  const rm = getRimMats(id, w);
+  tireMat ??= new THREE.MeshStandardMaterial({ map: tyreTexture(), roughness: 0.9 });
+  const tire = new THREE.Mesh(left ? geo.tireL : geo.tire, tireMat);
+  tire.castShadow = true;
+  wheel.add(tire, new THREE.Mesh(geo.rim, rm.rim), new THREE.Mesh(geo.bright, brightMat), new THREE.Mesh(geo.barrel, barrelMat), new THREE.Mesh(geo.disc, discMat));
+  const sx = left ? -1 : 1;
+  const cal = new THREE.Mesh(geo.caliper, rm.caliper);
+  const phi = 0.85;
+  const rimR = d.wheelR * 0.75;
+  cal.position.set(sx * (d.tireW * 0.36 - 0.11), Math.cos(phi) * rimR * 0.66, Math.sin(phi) * rimR * 0.66);
+  cal.rotation.x = phi;
+  return cal;
+}
+
+/** One wheel of a car with these options, upright and facing +X, for garage thumbnails. */
+export function wheelPreview(id: CarId, w: WheelSetup): THREE.Group {
+  const pivot = new THREE.Group();
+  const wheel = new THREE.Group();
+  pivot.add(wheel, fillWheel(wheel, id, cleanWheels(w), false));
+  return pivot;
+}
+
+/** A design's own rim and caliper colours (the garage's "Factory" swatches). */
+export function factoryWheelColors(id: CarId): { rim: number; caliper: number } {
+  return { rim: DESIGNS[id].rim, caliper: DESIGNS[id].caliper };
+}
+
+/** Radius and width of a car's tyre (garage thumbnails frame the wheel with them). */
+export function wheelSize(id: CarId): { r: number; w: number } {
+  return { r: DESIGNS[id].wheelR, w: DESIGNS[id].tireW };
 }
 
 const thumbPainters = new Map<CarId, LiveryPainter>();
@@ -1765,7 +1848,7 @@ export function vinylThumb(id: CarId, color: number, vinyl: number): string {
 }
 
 export class ProceduralCarFactory implements CarFactory {
-  create(id: CarId, color: number, vinyl = 0, nitro = 0): CarModel {
+  create(id: CarId, color: number, vinyl = 0, nitro = 0, wheelSetup?: WheelSetup): CarModel {
     const d = DESIGNS[id];
     const b = getBuilt(id);
     const root = new THREE.Group();
@@ -1812,33 +1895,35 @@ export class ProceduralCarFactory implements CarFactory {
       body.add(mesh);
     }
 
-    // Wheels.
-    const rm = getRimMats(id);
+    // Wheels (rebuilt in place by setWheels: the pivots and spinning groups stay, so CarView keeps them).
     const wheels: THREE.Object3D[] = [];
     const steer: THREE.Object3D[] = [];
     const rearContacts: THREE.Vector3[] = [];
-    const rimR = d.wheelR * 0.75;
-    tireMat ??= new THREE.MeshStandardMaterial({ map: tyreTexture(), roughness: 0.9 });
+    const corners: { pivot: THREE.Group; wheel: THREE.Group; cal: THREE.Mesh | null; left: boolean }[] = [];
+    let wheelsNow = cleanWheels(wheelSetup);
     for (const zf of [-1, 1]) {
       for (const sx of [-1, 1]) {
         const pivot = new THREE.Group();
         pivot.position.set((sx * d.track) / 2, d.wheelR, (zf * d.wheelBase) / 2);
         const wheel = new THREE.Group();
         wheel.scale.x = sx;
-        const tire = new THREE.Mesh(sx < 0 ? b.wheel.tireL : b.wheel.tire, tireMat);
-        tire.castShadow = true;
-        wheel.add(tire, new THREE.Mesh(b.wheel.rim, rm.rim), new THREE.Mesh(b.wheel.bright, brightMat), new THREE.Mesh(b.wheel.barrel, barrelMat), new THREE.Mesh(b.wheel.disc, discMat));
-        const cal = new THREE.Mesh(b.wheel.caliper, rm.caliper);
-        const phi = 0.85;
-        cal.position.set(sx * (d.tireW * 0.36 - 0.11), Math.cos(phi) * rimR * 0.66, Math.sin(phi) * rimR * 0.66);
-        cal.rotation.x = phi;
-        pivot.add(wheel, cal);
+        pivot.add(wheel);
         root.add(pivot);
+        corners.push({ pivot, wheel, cal: null, left: sx < 0 });
         wheels.push(wheel);
         if (zf < 0) steer.push(pivot);
         else rearContacts.push(new THREE.Vector3((sx * d.track) / 2, 0.05, d.wheelBase / 2));
       }
     }
+    const fitWheels = (): void => {
+      for (const c of corners) {
+        c.wheel.clear();
+        if (c.cal) c.pivot.remove(c.cal);
+        c.cal = fillWheel(c.wheel, id, wheelsNow, c.left);
+        c.pivot.add(c.cal);
+      }
+    };
+    fitWheels();
 
     // Nitro flames (animated shader, see nitroFlame.ts).
     const flames: THREE.Mesh[] = [];
@@ -1877,6 +1962,12 @@ export class ProceduralCarFactory implements CarFactory {
       },
       setNitro(index: number) {
         flameSet.setColor(index);
+      },
+      setWheels(w: WheelSetup) {
+        const next = cleanWheels(w);
+        if (next.rim === wheelsNow.rim && next.rimColor === wheelsNow.rimColor && next.caliper === wheelsNow.caliper) return;
+        wheelsNow = next;
+        fitWheels();
       },
       setGhost(on: boolean) {
         root.traverse((o) => {

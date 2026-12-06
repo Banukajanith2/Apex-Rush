@@ -13,6 +13,100 @@ const BACK_Z = -8;
 const SIDE_X = 13;
 const CEIL = 7.6;
 
+/** The roll-up door in the back wall: centre x, width, height, how far it is open (gap) and the wall's z. */
+export const DOOR = { x: -0.4, w: 5.4, h: 3.7, gap: 2.3, z: BACK_Z };
+
+/**
+ * The view through the half-open door at sunset: a warm sky with the sun low on the right, a far skyline and
+ * palms in silhouette, a fence and a bright wet lot catching the glare. Seen only through the opening.
+ */
+function outsideTexture(): THREE.CanvasTexture {
+  const W = 1024;
+  const H = 300;
+  const [c, g] = canvas(W, H);
+  const horizon = H * 0.62;
+  const sky = g.createLinearGradient(0, 0, 0, horizon);
+  sky.addColorStop(0, '#8fa6c4');
+  sky.addColorStop(0.45, '#f2b27a');
+  sky.addColorStop(0.85, '#ffd29a');
+  sky.addColorStop(1, '#fff0c8');
+  g.fillStyle = sky;
+  g.fillRect(0, 0, W, horizon);
+  // The sun, low on the right, with a wide glow.
+  const sx = W * 0.74;
+  const sy = horizon - 22;
+  const glow = g.createRadialGradient(sx, sy, 0, sx, sy, 360);
+  glow.addColorStop(0, 'rgba(255,250,225,1)');
+  glow.addColorStop(0.08, 'rgba(255,235,180,0.95)');
+  glow.addColorStop(0.35, 'rgba(255,190,120,0.35)');
+  glow.addColorStop(1, 'rgba(255,170,100,0)');
+  g.fillStyle = glow;
+  g.fillRect(0, 0, W, H);
+  // Far skyline and nearer buildings.
+  const rnd = prng(91);
+  g.fillStyle = 'rgba(120,80,70,0.55)';
+  for (let x = 0; x < W; ) {
+    const w = 20 + rnd() * 50;
+    const h = 14 + rnd() * 60;
+    g.fillRect(x, horizon - h, w, h);
+    x += w + rnd() * 6;
+  }
+  g.fillStyle = 'rgba(60,36,34,0.85)';
+  for (let x = -10; x < W; ) {
+    const w = 40 + rnd() * 90;
+    const h = 8 + rnd() * 34;
+    if (Math.abs(x + w / 2 - sx) > 70) g.fillRect(x, horizon - h, w, h);
+    x += w + 10 + rnd() * 50;
+  }
+  // Palms.
+  const palm = (x: number, h: number): void => {
+    g.strokeStyle = '#2a1a1a';
+    g.lineWidth = 4;
+    g.beginPath();
+    g.moveTo(x, horizon);
+    g.quadraticCurveTo(x + 8, horizon - h * 0.5, x + 4, horizon - h);
+    g.stroke();
+    g.fillStyle = '#2a1a1a';
+    for (let k = 0; k < 7; k++) {
+      const a = (k / 7) * Math.PI * 2;
+      g.beginPath();
+      g.ellipse(x + 4 + Math.cos(a) * 16, horizon - h + Math.sin(a) * 6 + 4, 20, 4, a, 0, Math.PI * 2);
+      g.fill();
+    }
+  };
+  palm(140, 120);
+  palm(210, 95);
+  palm(880, 135);
+  // The lot: dark asphalt with a bright glare streak from the sun, and a chain-link fence line.
+  const lot = g.createLinearGradient(0, horizon, 0, H);
+  lot.addColorStop(0, '#6b4a3c');
+  lot.addColorStop(1, '#2a221f');
+  g.fillStyle = lot;
+  g.fillRect(0, horizon, W, H - horizon);
+  const glare = g.createRadialGradient(sx, horizon + 10, 0, sx, horizon + 10, 420);
+  glare.addColorStop(0, 'rgba(255,220,160,0.9)');
+  glare.addColorStop(1, 'rgba(255,200,140,0)');
+  g.fillStyle = glare;
+  g.save();
+  g.scale(1, 0.3);
+  g.fillRect(0, (horizon) / 0.3, W, (H - horizon) / 0.3);
+  g.restore();
+  g.strokeStyle = 'rgba(30,20,20,0.6)';
+  g.lineWidth = 1;
+  for (let x = 0; x < W; x += 9) {
+    g.beginPath();
+    g.moveTo(x, horizon - 18);
+    g.lineTo(x + 9, horizon + 2);
+    g.moveTo(x + 9, horizon - 18);
+    g.lineTo(x, horizon + 2);
+    g.stroke();
+  }
+  g.fillStyle = 'rgba(30,20,20,0.8)';
+  g.fillRect(0, horizon - 19, W, 2);
+  for (let x = 0; x < W; x += 120) g.fillRect(x, horizon - 22, 3, 24);
+  return finish(c, true, false);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Textures
 // ---------------------------------------------------------------------------------------------
@@ -378,7 +472,8 @@ export function buildGarageRoom(): GarageRoom {
   // Floor: sealed concrete with painted bay lines.
   const floorTex = concreteTexture(0x34373c, 51);
   floorTex.repeat.set(7, 2.5);
-  const floorMat = std({ map: floorTex, color: 0x9a9da3, roughness: 0.3, metalness: 0.1, envMapIntensity: 0.8 });
+  // Satin surface: the gloss comes from the reflection pass in garage.ts; a shiny surface mirrored the low sun.
+  const floorMat = std({ map: floorTex, color: 0x9a9da3, roughness: 0.55, metalness: 0.05, envMapIntensity: 0.75 });
   const floor = add(new THREE.PlaneGeometry(SIDE_X * 2, 22).rotateX(-Math.PI / 2), floorMat, 0, 0, 3);
   floor.receiveShadow = true;
   const lineMat = std({ color: 0xd9a514, roughness: 0.6 });
@@ -431,24 +526,34 @@ export function buildGarageRoom(): GarageRoom {
     add(new THREE.CircleGeometry(0.5, 24).rotateX(Math.PI / 2), lampMat, x, CEIL - 1.99, z);
   }
 
-  // Roll-up door behind the car, open a little: daylight spills under it.
-  const doorX = -0.4;
-  const doorW = 5.4;
-  const doorH = 3.7;
-  const gap = 0.32;
+  // Roll-up door behind the car, half open on a sunset: the low sun comes in under it (garage.ts lights it).
+  const doorX = DOOR.x;
+  const doorW = DOOR.w;
+  const doorH = DOOR.h;
+  const gap = DOOR.gap;
   const shTex = shutterTexture();
   shTex.repeat.set(doorW / 1.2, (doorH - gap) / 0.8);
   const shutterMat = std({ map: shTex, roughness: 0.45, metalness: 0.6 });
-  add(new THREE.PlaneGeometry(doorW, doorH - gap), shutterMat, doorX, gap + (doorH - gap) / 2, BACK_Z + 0.06);
-  box(doorW, 0.06, 0.08, std({ color: 0x1a1b1e, roughness: 0.6 }), doorX, gap, BACK_Z + 0.08);
-  const dayMat = glow(0xd6e8ff, 2.6);
+  const shutter = add(new THREE.PlaneGeometry(doorW, doorH - gap), shutterMat, doorX, gap + (doorH - gap) / 2, BACK_Z + 0.06);
+  const doorEdge = box(doorW, 0.06, 0.08, std({ color: 0x1a1b1e, roughness: 0.6 }), doorX, gap, BACK_Z + 0.08);
+  const dayMat = new THREE.MeshBasicMaterial({ map: outsideTexture(), toneMapped: false });
+  dayMat.color.setScalar(1.7);
   add(new THREE.PlaneGeometry(doorW, gap), dayMat, doorX, gap / 2, BACK_Z + 0.02);
+  // Sun blockers: invisible boxes in the wall's place around the opening, so the sun's shadow map sees a wall
+  // with a hole (the painted wall is one plane over the whole back).
+  const blockMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  const blockers: THREE.Mesh[] = [shutter, doorEdge];
+  const x0 = doorX - doorW / 2;
+  const x1 = doorX + doorW / 2;
+  blockers.push(box(x0 + SIDE_X, CEIL, 0.1, blockMat, (x0 - SIDE_X) / 2, CEIL / 2, BACK_Z - 0.06));
+  blockers.push(box(SIDE_X - x1, CEIL, 0.1, blockMat, (x1 + SIDE_X) / 2, CEIL / 2, BACK_Z - 0.06));
+  blockers.push(box(doorW, CEIL - doorH, 0.1, blockMat, doorX, (CEIL + doorH) / 2, BACK_Z - 0.06));
   // Light spill on the floor in front of the gap.
   const spillTex = (() => {
     const [cc, gg] = canvas(16, 128);
     const gr = gg.createLinearGradient(0, 0, 0, 128);
-    gr.addColorStop(0, 'rgba(200,220,255,0.55)');
-    gr.addColorStop(1, 'rgba(200,220,255,0)');
+    gr.addColorStop(0, 'rgba(255,190,120,0.25)');
+    gr.addColorStop(1, 'rgba(255,190,120,0)');
     gg.fillStyle = gr;
     gg.fillRect(0, 0, 16, 128);
     return finish(cc, true, false);
@@ -581,6 +686,9 @@ export function buildGarageRoom(): GarageRoom {
   group.traverse((o) => {
     if ((o as THREE.Mesh).isMesh && o !== floor) o.receiveShadow = false;
   });
+  for (const b of blockers) b.castShadow = true;
+  // Things on the floor in the sunbeam's path throw long shadows too.
+  floor.receiveShadow = true;
 
   const signBase = signMat.color.r;
   return {
