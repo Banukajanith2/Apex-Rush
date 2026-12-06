@@ -155,9 +155,12 @@ export class Hud {
     const arc = (a0: number, a1: number, r: number): string => `M${pt(a0, r)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} ${a1 > a0 ? 1 : 0} ${pt(a1, r)}`;
     const dial = el('svg', { viewBox: '-110 -110 220 220', class: 'gauge-svg' });
     el('defs', {}, dial).innerHTML = `<radialGradient id="dialFace"><stop offset="0.55" stop-color="#101a20" stop-opacity="0.82"/><stop offset="1" stop-color="#060b0e" stop-opacity="0.92"/></radialGradient>
-      <linearGradient id="dialArc" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#2fb8ff"/><stop offset="0.6" stop-color="#8fe6ff"/><stop offset="1" stop-color="#e8fbff"/></linearGradient>
+      <linearGradient id="dialArc" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#a8101c"/><stop offset="0.55" stop-color="#ff3b30"/><stop offset="1" stop-color="#ff9d8a"/></linearGradient>
+      <radialGradient id="dialHeat"><stop offset="0.35" stop-color="#ff5a00" stop-opacity="0"/><stop offset="0.75" stop-color="#ff4a00" stop-opacity="0.22"/><stop offset="0.93" stop-color="#ff7a00" stop-opacity="0.55"/><stop offset="1" stop-color="#ffb000" stop-opacity="0.8"/></radialGradient>
       <linearGradient id="dialFire" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#c81405"/><stop offset="0.45" stop-color="#ff5a00"><animate attributeName="offset" values="0.38;0.55;0.42;0.38" dur="0.7s" repeatCount="indefinite"/></stop><stop offset="0.8" stop-color="#ffb000"><animate attributeName="offset" values="0.8;0.7;0.86;0.8" dur="0.55s" repeatCount="indefinite"/></stop><stop offset="1" stop-color="#fff07a"/></linearGradient>`;
     el('circle', { r: 104, fill: 'url(#dialFace)', class: 'dial-face' }, dial);
+    // Nitro heat: an orange glow creeping in from the edge, flickering while nitro burns.
+    el('circle', { r: 104, fill: 'url(#dialHeat)', class: 'dial-heat' }, dial);
     el('circle', { r: 104, class: 'dial-rim' }, dial);
     el('path', { d: arc(135, 405, R), class: 'dial-track' }, dial);
     for (let v = 0; v <= DIAL_MAX; v += 10) {
@@ -187,6 +190,12 @@ export class Hud {
     const bolt = el('g', { class: 'dial-nitro', transform: 'translate(0 80)' }, dial);
     el('path', { d: 'M-4.5 -12 h9 l1.5 3 v15 a3 3 0 0 1 -3 3 h-6 a3 3 0 0 1 -3 -3 v-15 Z M-2.5 -16 h5 v4 h-5 Z' }, bolt);
     el('path', { d: 'M1 -6 L-3 1 H0 L-1 6 L3 -1 H0 Z', class: 'dial-nitro-bolt' }, bolt);
+    // Embers rising inside the dial while nitro burns (CSS animation, staggered by --e).
+    const embers = el('g', { class: 'dial-embers' }, dial);
+    for (let i = 0; i < 10; i++) {
+      const x = -52 + ((i * 37) % 104);
+      el('circle', { cx: x, cy: 70 - ((i * 23) % 30), r: 1.2 + (i % 3) * 0.6, style: `--e:${i}` }, embers);
+    }
     el('circle', { r: 104, class: 'dial-flash' }, dial);
 
     this.gearEl = h('span', { class: 'hud-gear' }, 'N');
