@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CarId } from '@apex/shared';
+import { carFontsReady, grilleTexture, plateTexture } from './carTextures';
 
 /** A renderable car. Forward is -Z, right +X, up +Y; origin at ground level between the axles. */
 export interface CarModel {
@@ -37,6 +38,10 @@ type BodyKey = [t: number, yb: number, ys: number, yt: number, hw: number];
 type GlassKey = [t: number, roofY: number, bw: number, rw: number];
 type Wing = 'lip' | 'duck' | 'roof' | 'gt' | 'big';
 type Livery = 'twotone' | 'twin' | 'blade' | 'muscle' | 'pin' | 'chevron';
+/** Headlight signature: twin projectors, slim swept unit, halo rings, round pair, LED slit, chevron DRL. */
+type HeadStyle = 'twin' | 'slim' | 'rings' | 'round' | 'slit' | 'arrow';
+/** Tail lamp signature: stacked bars, thin full-width bar, quad rounds, segmented panel, light line, chevrons. */
+type TailStyle = 'bars' | 'thin' | 'quad' | 'segments' | 'line' | 'chevron';
 
 interface Design {
   length: number;
@@ -65,6 +70,10 @@ interface Design {
   livery: Livery;
   number: string;
   head: number;
+  headStyle: HeadStyle;
+  tailStyle: TailStyle;
+  /** Name on the licence plates. */
+  plate: string;
 }
 
 const DESIGNS: Record<CarId, Design> = {
@@ -75,7 +84,7 @@ const DESIGNS: Record<CarId, Design> = {
       [0.6, 0.17, 0.82, 0.9, 0.87], [0.85, 0.19, 0.86, 0.92, 0.86], [0.96, 0.24, 0.86, 0.9, 0.82], [1, 0.32, 0.82, 0.84, 0.76]],
     glass: [[0.31, 0.86, 0.78, 0.6], [0.47, 1.32, 0.76, 0.62], [0.76, 1.3, 0.74, 0.6], [0.94, 0.92, 0.72, 0.58]],
     roof: [0.465, 0.78], wing: 'roof', splitter: 0.03,
-    rim: 0xc9cdd6, spokes: 6, caliper: 0x3a3d45, livery: 'twotone', number: '11', head: 0.3,
+    rim: 0xc9cdd6, spokes: 6, caliper: 0x3a3d45, livery: 'twotone', number: '11', head: 0.3, headStyle: 'twin', tailStyle: 'bars', plate: 'ROOKIE',
   },
   // Front-engine GT: long hood, fastback, ducktail.
   sprinter: {
@@ -84,7 +93,7 @@ const DESIGNS: Record<CarId, Design> = {
       [0.6, 0.15, 0.78, 0.86, 0.92], [0.82, 0.16, 0.82, 0.9, 0.91], [0.95, 0.22, 0.86, 0.95, 0.88], [1, 0.32, 0.84, 0.9, 0.8]],
     glass: [[0.39, 0.8, 0.8, 0.6], [0.53, 1.24, 0.76, 0.58], [0.66, 1.24, 0.74, 0.56], [0.9, 0.93, 0.72, 0.56]],
     roof: [0.52, 0.67], wing: 'duck', splitter: 0.06, vents: true,
-    rim: 0x4a4f5a, spokes: 5, caliper: 0xd8262e, livery: 'twin', number: '07', head: 0.36,
+    rim: 0x4a4f5a, spokes: 5, caliper: 0xd8262e, livery: 'twin', number: '07', head: 0.36, headStyle: 'slim', tailStyle: 'thin', plate: 'SPRINTER',
   },
   // Widebody tuner coupe: big flares, GT wing on uprights, louvred hood.
   drifter: {
@@ -93,7 +102,7 @@ const DESIGNS: Record<CarId, Design> = {
       [0.6, 0.14, 0.78, 0.86, 0.9], [0.84, 0.15, 0.8, 0.88, 0.89], [0.97, 0.2, 0.8, 0.87, 0.86], [1, 0.3, 0.78, 0.82, 0.8]],
     glass: [[0.36, 0.8, 0.78, 0.6], [0.5, 1.27, 0.74, 0.6], [0.68, 1.27, 0.72, 0.58], [0.88, 0.89, 0.7, 0.56]],
     roof: [0.49, 0.69], wing: 'gt', splitter: 0.14, vents: true, fenderVents: true,
-    rim: 0xb58a3c, spokes: 6, caliper: 0xf2c230, livery: 'blade', number: '26', head: 0.34,
+    rim: 0xb58a3c, spokes: 6, caliper: 0xf2c230, livery: 'blade', number: '26', head: 0.34, headStyle: 'rings', tailStyle: 'quad', plate: 'DRIFTER',
   },
   // Muscle GT: tall, broad shoulders, hood scoop, ducktail.
   bruiser: {
@@ -102,7 +111,7 @@ const DESIGNS: Record<CarId, Design> = {
       [0.6, 0.18, 0.9, 0.98, 0.97], [0.84, 0.2, 0.92, 1.0, 0.96], [0.96, 0.26, 0.94, 1.02, 0.92], [1, 0.36, 0.9, 0.96, 0.86]],
     glass: [[0.37, 0.94, 0.82, 0.64], [0.5, 1.42, 0.78, 0.62], [0.66, 1.42, 0.76, 0.6], [0.88, 1.02, 0.74, 0.6]],
     roof: [0.49, 0.67], wing: 'duck', splitter: 0.08, scoop: true,
-    rim: 0x1c1d22, spokes: 5, caliper: 0xff7a1a, livery: 'muscle', number: '88', head: 0.4,
+    rim: 0x1c1d22, spokes: 5, caliper: 0xff7a1a, livery: 'muscle', number: '88', head: 0.4, headStyle: 'round', tailStyle: 'segments', plate: 'BRUISER',
   },
   // Mid-engine supercar: cab-forward, low nose, side intakes.
   phantom: {
@@ -111,7 +120,7 @@ const DESIGNS: Record<CarId, Design> = {
       [0.55, 0.14, 0.7, 0.78, 0.95], [0.8, 0.15, 0.74, 0.84, 0.95], [0.95, 0.2, 0.76, 0.86, 0.92], [1, 0.3, 0.72, 0.8, 0.84]],
     glass: [[0.28, 0.68, 0.78, 0.52], [0.42, 1.14, 0.7, 0.52], [0.54, 1.14, 0.66, 0.5], [0.8, 0.84, 0.58, 0.44]],
     roof: [0.41, 0.55], wing: 'lip', splitter: 0.08, intakes: true,
-    rim: 0x7d838f, spokes: 10, caliper: 0xe8e8ea, livery: 'pin', number: '00', head: 0.3,
+    rim: 0x7d838f, spokes: 10, caliper: 0xe8e8ea, livery: 'pin', number: '00', head: 0.3, headStyle: 'slit', tailStyle: 'line', plate: 'PHANTOM',
   },
   // Hypercar: very low, bubble canopy, shark fin, big wing.
   apex: {
@@ -120,7 +129,7 @@ const DESIGNS: Record<CarId, Design> = {
       [0.55, 0.12, 0.66, 0.7, 0.96], [0.8, 0.13, 0.7, 0.76, 0.96], [0.95, 0.18, 0.72, 0.78, 0.94], [1, 0.28, 0.68, 0.72, 0.86]],
     glass: [[0.27, 0.6, 0.62, 0.42], [0.41, 1.06, 0.56, 0.42], [0.52, 1.06, 0.52, 0.4], [0.74, 0.76, 0.46, 0.32]],
     roof: [0.4, 0.53], wing: 'big', splitter: 0.16, fin: true, intakes: true, fenderVents: true,
-    rim: 0x16171b, spokes: 10, caliper: 0x36e2ff, livery: 'chevron', number: '01', head: 0.32,
+    rim: 0x16171b, spokes: 10, caliper: 0x36e2ff, livery: 'chevron', number: '01', head: 0.32, headStyle: 'arrow', tailStyle: 'chevron', plate: 'APEX',
   },
 };
 
@@ -356,7 +365,7 @@ function glassRing(gs: GlassSec, t: number, hwAt: number, m: UvMap): Ring {
 // Parts
 // ---------------------------------------------------------------------------------------------
 
-type PartMat = 'livery' | 'paint' | 'glass' | 'dark' | 'gloss' | 'head' | 'tail' | 'metal';
+type PartMat = 'livery' | 'paint' | 'glass' | 'dark' | 'gloss' | 'head' | 'tail' | 'metal' | 'lens' | 'amber' | 'rev' | 'grille' | 'plate' | 'cabin';
 
 class PartList {
   readonly lists = new Map<PartMat, THREE.BufferGeometry[]>();
@@ -378,6 +387,11 @@ class PartList {
 
   box(mat: PartMat, w: number, h: number, l: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): void {
     this.add(mat, new THREE.BoxGeometry(w, h, l), x, y, z, rx, ry, rz);
+  }
+
+  /** A box whose faces tile a repeating texture every `cell` metres (grille mesh). */
+  tiledBox(mat: PartMat, w: number, h: number, l: number, x: number, y: number, z: number, cell: number): void {
+    this.add(mat, tiled(w, h, l, cell), x, y, z);
   }
 
   merged(): Map<PartMat, THREE.BufferGeometry> {
@@ -429,6 +443,14 @@ interface BuiltDesign {
   wheel: WheelGeo;
 }
 
+/** Box geometry whose faces tile a repeating texture every `cell` metres. */
+function tiled(w: number, h: number, l: number, cell: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(w, h, l);
+  const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w / cell), uv.getY(i) * (h / cell));
+  return g;
+}
+
 function buildDesign(d: Design): BuiltDesign {
   const parts = new PartList();
   const L = d.length;
@@ -473,6 +495,42 @@ function buildDesign(d: Design): BuiltDesign {
   parts.add('livery', green[1]!);
   green[2]!.dispose();
 
+  // Cabin seen through the tinted glass: a dark floor over the painted crown, seat backs with headrests,
+  // the dash and a steering wheel (left-hand drive).
+  const cabinRings: Ring[] = [];
+  for (let i = 0; i <= 24; i++) {
+    const t = g0 + ((g1 - g0) * i) / 24;
+    const sc = section(d, t);
+    const gs = glassSection(d, t);
+    const pts: [number, number][] = [];
+    for (let k = 0; k <= 8; k++) {
+      const x = gs.bw * 0.98 * (1 - (2 * k) / 8);
+      pts.push([x, crownY(sc, Math.abs(x)) + 0.006]);
+    }
+    cabinRings.push({ z: sc.z, u: t, pts, vs: pts.map(() => 0) });
+  }
+  const cab = loft(cabinRings, {});
+  parts.add('cabin', cab[0]!);
+  cab[1]!.dispose();
+  cab[2]!.dispose();
+  const tSeat = d.roof[0] + (d.roof[1] - d.roof[0]) * 0.55;
+  const sSeat = section(d, tSeat);
+  const gSeat = glassSection(d, tSeat);
+  const headroom = gSeat.roofY - sSeat.yt;
+  const seatX = Math.min(0.4, gSeat.bw * 0.48);
+  const hb = headroom * 0.5;
+  for (const sx of [-1, 1]) {
+    parts.box('cabin', 0.44, hb + 0.25, 0.09, sx * seatX, sSeat.yt + (hb - 0.25) / 2, sSeat.z + 0.1, 0.2);
+    parts.box('cabin', 0.24, 0.12, 0.1, sx * seatX, sSeat.yt + hb + 0.05, sSeat.z + 0.1 + Math.sin(0.2) * hb * 0.9);
+  }
+  const tDash = g0 + (d.roof[0] - g0) * 0.6;
+  const sDash = section(d, tDash);
+  const gDash = glassSection(d, tDash);
+  const dashTop = Math.min(sDash.yt + 0.1, gDash.roofY - 0.04);
+  parts.box('cabin', gDash.bw * 1.84, dashTop - sDash.yt + 0.1, 0.3, 0, (dashTop + sDash.yt - 0.1) / 2, sDash.z + 0.14);
+  parts.add('dark', new THREE.TorusGeometry(0.15, 0.02, 6, 20), -seatX, dashTop + 0.03, sDash.z + 0.36, -0.5);
+  parts.add('dark', new THREE.CylinderGeometry(0.045, 0.045, 0.04, 12).rotateX(Math.PI / 2), -seatX, dashTop + 0.03, sDash.z + 0.37, -0.5);
+
   const S = (t: number): Sec => section(d, t);
   const front = S(0);
   const rear = S(1);
@@ -483,13 +541,103 @@ function buildDesign(d: Design): BuiltDesign {
   const tubW = d.track - d.tireW - 0.14;
   parts.box('dark', tubW, 0.34, L * 0.92, 0, 0.3, d.shift);
 
-  // Front: grille, side intakes, headlights, splitter.
-  parts.box('gloss', front.hw * 1.05, 0.13, 0.06, 0, front.yb + 0.13, zFront + 0.02);
+  // A lamp unit: local x across the car (+x = car's right), y up, `o` outwards from the unit's face; the unit is
+  // centred at (cx, cy, cz), turned by `ry` about Y, and faces -Z (front, face -1) or +Z (rear, face 1).
+  type Put = (mat: PartMat, geo: THREE.BufferGeometry, lx: number, ly: number, o: number, rz?: number) => void;
+  const lampUnit = (cx: number, cy: number, cz: number, ry: number, face: -1 | 1): Put => (mat, geo, lx, ly, o, rz = 0) => {
+    if (face < 0) geo.rotateY(Math.PI);
+    const c = Math.cos(ry);
+    const sn = Math.sin(ry);
+    const lz = face * o;
+    parts.add(mat, geo, cx + lx * c + lz * sn, cy + ly, cz - lx * sn + lz * c, 0, ry, rz);
+  };
+  const slab = (w: number, h: number, dep = 0.01): THREE.BufferGeometry => new THREE.BoxGeometry(w, h, dep);
+  const disc = (r: number): THREE.BufferGeometry => new THREE.CircleGeometry(r, 22);
+  const ring = (r: number, tube: number): THREE.BufferGeometry => new THREE.TorusGeometry(r, tube, 6, 26);
+  /** A thin bar from (x0, y0) to (x1, y1) in the unit's face plane. */
+  const bar = (put: Put, mat: PartMat, x0: number, y0: number, x1: number, y1: number, thick: number, o: number): void => {
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    put(mat, slab(len + thick, thick, 0.008), (x0 + x1) / 2, (y0 + y1) / 2, o, Math.atan2(y1 - y0, x1 - x0));
+  };
+
+  // Front: grille (hex mesh in a gloss surround), lower intakes, licence plate, headlights, splitter.
+  parts.box('gloss', front.hw * 1.12, 0.16, 0.05, 0, front.yb + 0.13, zFront + 0.03);
+  parts.tiledBox('grille', front.hw * 1.05, 0.13, 0.06, 0, front.yb + 0.13, zFront + 0.02, 0.075);
   for (const sx of [-1, 1]) {
-    parts.box('gloss', 0.24, 0.1, 0.06, sx * front.hw * 0.74, front.yb + 0.1, zFront + 0.03, 0, -sx * 0.25);
-    parts.box('gloss', d.head + 0.08, 0.085, 0.07, sx * front.hw * 0.6, front.ys - 0.035, zFront + 0.035, 0, -sx * 0.22);
-    parts.box('head', d.head, 0.035, 0.05, sx * front.hw * 0.6, front.ys - 0.025, zFront + 0.02, 0, -sx * 0.22);
-    parts.box('head', d.head * 0.8, 0.014, 0.05, sx * front.hw * 0.62, front.ys - 0.07, zFront + 0.025, 0, -sx * 0.22);
+    parts.box('gloss', 0.27, 0.12, 0.05, sx * front.hw * 0.74, front.yb + 0.1, zFront + 0.04, 0, -sx * 0.25);
+    parts.add('grille', tiled(0.24, 0.1, 0.06, 0.06), sx * front.hw * 0.74, front.yb + 0.1, zFront + 0.03, 0, -sx * 0.25);
+  }
+  const plateW = 0.52;
+  const plateH = 0.112;
+  const plateFace = (rear: boolean): THREE.BufferGeometry => {
+    const g = new THREE.PlaneGeometry(plateW, plateH);
+    const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) uv.setY(i, (rear ? 0 : 0.5) + uv.getY(i) * 0.5);
+    if (!rear) g.rotateY(Math.PI);
+    return g;
+  };
+  const plateY = front.yb + 0.125;
+  parts.box('gloss', plateW + 0.03, plateH + 0.024, 0.014, 0, plateY, zFront - 0.018);
+  parts.add('plate', plateFace(false), 0, plateY, zFront - 0.026);
+
+  for (const sx of [-1, 1]) {
+    const W = d.head;
+    const H = 0.085;
+    // Slightly forward of the old units and turned less, so the outer end clears the fender.
+    const put = lampUnit(sx * front.hw * 0.54, front.ys - 0.035, zFront + 0.018, -sx * 0.14, -1);
+    const housing = (w: number, h: number): void => {
+      put('gloss', slab(w + 0.08, h, 0.07), 0, 0, 0);
+      put('metal', slab(w + 0.03, h - 0.022, 0.004), 0, 0, 0.036);
+    };
+    switch (d.headStyle) {
+      case 'twin':
+        housing(W, H);
+        for (const k of [-1, 1]) {
+          put('metal', ring(0.029, 0.007), k * W * 0.22, 0.006, 0.04);
+          put('head', disc(0.021), k * W * 0.22, 0.006, 0.043);
+        }
+        put('head', slab(W * 0.95, 0.011), 0, -H / 2 + 0.016, 0.04);
+        put('amber', slab(W * 0.14, H * 0.5, 0.008), sx * W * 0.5, 0.006, 0.039);
+        break;
+      case 'slim':
+        housing(W, H * 0.7);
+        put('head', slab(W, 0.012), 0, H * 0.35 - 0.014, 0.041);
+        put('metal', ring(0.022, 0.006), -sx * W * 0.3, -0.006, 0.04);
+        put('head', disc(0.016), -sx * W * 0.3, -0.006, 0.043);
+        put('head', slab(W * 0.42, 0.016, 0.008), sx * W * 0.12, -0.008, 0.04);
+        put('amber', slab(W * 0.12, 0.016, 0.008), sx * W * 0.46, -0.008, 0.039);
+        break;
+      case 'rings':
+        housing(W, H);
+        for (const k of [-1, 1]) {
+          put('metal', disc(0.03), k * W * 0.24, 0.006, 0.038);
+          put('head', ring(0.033, 0.0055), k * W * 0.24, 0.006, 0.043);
+          put('head', disc(0.011), k * W * 0.24, 0.006, 0.044);
+        }
+        put('amber', slab(W * 0.8, 0.01, 0.008), 0, -H / 2 + 0.012, 0.04);
+        break;
+      case 'round':
+        housing(W + 0.02, H + 0.035);
+        for (const k of [-1, 1]) {
+          put('metal', disc(0.045), k * W * 0.25, 0, 0.039);
+          put('head', ring(0.04, 0.0045), k * W * 0.25, 0, 0.044);
+          put('head', disc(0.017), k * W * 0.25, 0, 0.045);
+        }
+        break;
+      case 'slit':
+        housing(W, H * 0.55);
+        put('head', slab(W * 1.02, 0.01), 0, H * 0.275 - 0.01, 0.041);
+        for (let i = 0; i < 3; i++) put('head', slab(0.035, 0.014, 0.008), (i - 1) * W * 0.3, -0.006, 0.04);
+        put('amber', slab(W * 0.6, 0.006, 0.008), -sx * W * 0.15, -H * 0.275 + 0.008, 0.039);
+        break;
+      case 'arrow':
+        housing(W, H);
+        bar(put, 'head', sx * W * 0.5, -0.004, -sx * W * 0.02, 0.026, 0.011, 0.042);
+        bar(put, 'head', sx * W * 0.5, -0.004, -sx * W * 0.02, -0.03, 0.011, 0.042);
+        for (const k of [0.2, 0.36]) put('head', slab(0.03, 0.022, 0.008), -sx * W * k, -0.002, 0.04);
+        put('amber', slab(W * 0.12, 0.008, 0.008), sx * W * 0.12, 0.034, 0.039);
+        break;
+    }
   }
   const tSplit = 0.07;
   const lip = d.splitter * 0.45;
@@ -509,13 +657,76 @@ function buildDesign(d: Design): BuiltDesign {
   const gm = glassSection(d, tm);
   for (const sx of [-1, 1]) {
     parts.box('dark', 0.14, 0.025, 0.05, sx * (gm.bw + 0.06), gm.base + 0.06, gm.z + 0.02, 0, 0, sx * 0.3);
-    parts.box('paint', 0.17, 0.085, 0.12, sx * (gm.bw + 0.15), gm.base + 0.11, gm.z);
+    // Rounded cap facing forward, mirror glass at the back.
+    parts.add('paint', new THREE.SphereGeometry(0.1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62).rotateX(-Math.PI / 2).scale(0.95, 0.5, 0.85), sx * (gm.bw + 0.15), gm.base + 0.11, gm.z + 0.03);
+    parts.box('gloss', 0.16, 0.08, 0.008, sx * (gm.bw + 0.15), gm.base + 0.11, gm.z + 0.035);
   }
 
-  // Rear: light bar, light units, dark panel, diffuser, exhausts.
+  // Rear: black fascia band, tail lamps (smoked lens, LED light guides, reverse and indicator lenses), plate,
+  // dark panel, diffuser, exhausts.
   parts.box('gloss', rear.hw * 1.8, 0.15, 0.03, 0, rear.ys - 0.07, zRear - 0.005);
-  parts.box('tail', rear.hw * 1.64, 0.03, 0.04, 0, rear.ys - 0.045, zRear + 0.008);
-  for (const sx of [-1, 1]) parts.box('tail', 0.3, 0.07, 0.04, sx * rear.hw * 0.66, rear.ys - 0.085, zRear + 0.01);
+  const rFace = zRear + 0.01;
+  const center = lampUnit(0, rear.ys - 0.07, rFace, 0, 1);
+  for (const sx of [-1, 1]) {
+    const put = lampUnit(sx * rear.hw * 0.66, rear.ys - 0.085, rFace, 0, 1);
+    switch (d.tailStyle) {
+      case 'bars':
+        put('gloss', slab(0.36, 0.11, 0.02), 0, 0, 0.004);
+        put('lens', slab(0.34, 0.09), 0, 0, 0.011);
+        put('tail', slab(0.3, 0.014, 0.008), 0, 0.022, 0.017);
+        put('tail', slab(0.3, 0.014, 0.008), 0, -0.004, 0.017);
+        put('rev', slab(0.08, 0.022, 0.008), -sx * 0.1, -0.03, 0.017);
+        put('amber', slab(0.08, 0.016, 0.008), sx * 0.1, -0.03, 0.017);
+        break;
+      case 'thin':
+        put('lens', slab(0.33, 0.055), 0, -0.004, 0.011);
+        bar(put, 'tail', -sx * 0.14, 0.016, sx * 0.14, 0.016, 0.009, 0.017);
+        bar(put, 'tail', -sx * 0.02, -0.018, sx * 0.14, -0.018, 0.009, 0.017);
+        bar(put, 'tail', sx * 0.14, -0.018, sx * 0.14, 0.016, 0.009, 0.017);
+        put('rev', slab(0.08, 0.016, 0.008), -sx * 0.09, -0.017, 0.016);
+        break;
+      case 'quad':
+        put('gloss', slab(0.34, 0.12, 0.02), 0, 0, 0.004);
+        for (const k of [-1, 1]) {
+          const x = k * 0.08;
+          put('lens', disc(0.05), x, 0, 0.015);
+          put('tail', ring(0.04, 0.007), x, 0, 0.018);
+          put(k === -sx ? 'rev' : 'tail', disc(0.015), x, 0, 0.019);
+        }
+        break;
+      case 'segments':
+        for (let i = 0; i < 3; i++) put('tail', slab(0.085, 0.06, 0.008), sx * (i - 1) * 0.1, 0.008, 0.018);
+        put('rev', slab(0.07, 0.03, 0.008), -sx * 0.21, 0.008, 0.018);
+        break;
+      case 'line':
+        put('rev', slab(0.12, 0.012, 0.008), -sx * 0.1, -0.028, 0.016);
+        break;
+      case 'chevron':
+        put('lens', slab(0.34, 0.085), 0, 0, 0.011);
+        for (const [k, o] of [[0, 0.018], [0.07, 0.018]] as [number, number][]) {
+          bar(put, 'tail', sx * (0.15 - k), 0, -sx * (0.04 + k), 0.03, 0.01, o);
+          bar(put, 'tail', sx * (0.15 - k), 0, -sx * (0.04 + k), -0.03, 0.01, o);
+        }
+        put('rev', slab(0.05, 0.014, 0.008), -sx * 0.14, -0.03, 0.017);
+        break;
+    }
+  }
+  if (d.tailStyle === 'thin') {
+    center('lens', slab(rear.hw * 1.64, 0.03), 0, 0.025, 0.011);
+    center('tail', slab(rear.hw * 1.6, 0.008, 0.008), 0, 0.025, 0.016);
+  } else if (d.tailStyle === 'segments') {
+    center('lens', slab(rear.hw * 1.7, 0.1), 0, -0.012, 0.011);
+    center('metal', slab(0.12, 0.03, 0.008), 0, -0.012, 0.017);
+  } else if (d.tailStyle === 'line') {
+    center('lens', slab(rear.hw * 1.76, 0.05), 0, 0.004, 0.011);
+    center('tail', slab(rear.hw * 1.72, 0.012, 0.008), 0, 0.004, 0.017);
+  } else if (d.tailStyle === 'chevron') {
+    center('tail', slab(rear.hw * 0.62, 0.006, 0.008), 0, 0.04, 0.016);
+  }
+  // Rear plate between the lamps and the diffuser.
+  const rPlateY = Math.max(0.4, (rear.yb + rear.ys - 0.16) / 2);
+  parts.box('gloss', plateW + 0.03, plateH + 0.024, 0.014, 0, rPlateY, zRear - 0.002);
+  parts.add('plate', plateFace(true), 0, rPlateY, zRear + 0.006);
   const lowH = rear.yb - 0.14;
   if (lowH > 0.02) parts.box('dark', rear.hw * 1.7, lowH, 0.05, 0, 0.14 + lowH / 2, zRear - 0.01);
   parts.box('dark', rear.hw * 1.6, 0.025, 0.5, 0, 0.16, zRear - 0.2);
@@ -537,6 +748,8 @@ function buildDesign(d: Design): BuiltDesign {
     const gs = glassSection(d, d.roof[1]);
     parts.box('paint', gs.rw * 2.1, 0.03, 0.3, 0, gs.roofY + 0.005, gs.z + 0.12, 0.14);
     for (const sx of [-1, 1]) parts.box('paint', 0.03, 0.06, 0.3, sx * gs.rw * 1.03, gs.roofY - 0.01, gs.z + 0.12);
+    // High-level brake light under the spoiler's trailing edge.
+    parts.box('tail', gs.rw * 0.7, 0.014, 0.012, 0, gs.roofY - 0.008, gs.z + 0.27);
   }
   if (d.wing === 'gt' || d.wing === 'big') {
     const big = d.wing === 'big';
@@ -839,12 +1052,162 @@ class LiveryPainter {
         this.roundel(0.35, 0.42, 0.13, d.number, '#f2f3f6', '#17181d');
         break;
     }
+    this.details();
     this.tex.needsUpdate = true;
+  }
+
+  /** A path on both sides (or over the top), mirrored like `poly`. */
+  private stroke(pts: [number, number][], v: (a: number) => number, color: string, width: number, du = 0): void {
+    const g = this.g;
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    for (const mirror of [false, true]) {
+      g.beginPath();
+      pts.forEach(([t, a], i) => {
+        const vv = v(a);
+        const y = (mirror ? 1 - vv : vv) * LH;
+        if (i === 0) g.moveTo(t * LW + du, y);
+        else g.lineTo(t * LW + du, y);
+      });
+      g.stroke();
+    }
+  }
+
+  /** A panel gap: dark groove with a faint lit edge. */
+  private seam(pts: [number, number][], top: boolean): void {
+    const v = top ? (x: number): number => vTop(this.b.uv, x) : (y: number): number => vSide(this.b.uv, y);
+    this.stroke(pts, v, 'rgba(0, 0, 0, 0.6)', 2.4);
+    this.stroke(pts, v, 'rgba(255, 255, 255, 0.13)', 1, 2);
+  }
+
+  /** Shading, panel gaps, door handles, fuel cap and side markers over any livery. */
+  private details(): void {
+    const g = this.g;
+    const d = this.d;
+    const S = (t: number): Sec => section(d, t);
+    // Darker towards the sills.
+    for (const mirror of [false, true]) {
+      const y0 = (mirror ? 1 : 0) * LH;
+      const y1 = (mirror ? 1 - vSide(this.b.uv, this.b.uv.ysMax * 0.45) : vSide(this.b.uv, this.b.uv.ysMax * 0.45)) * LH;
+      const grad = g.createLinearGradient(0, y0, 0, y1);
+      grad.addColorStop(0, 'rgba(0, 0, 0, 0.32)');
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      g.fillStyle = grad;
+      g.fillRect(0, Math.min(y0, y1), LW, Math.abs(y1 - y0));
+    }
+    const g0 = d.glass[0]![0];
+    const g1 = d.glass[d.glass.length - 1]![0];
+    const tA = g0 + 0.012;
+    const tB = g0 + (g1 - g0) * 0.55;
+    const sill = (t: number): number => S(t).yb + 0.085;
+    // Door: front and rear shut lines up to the beltline, and the lower edge.
+    this.seam([[tA, sill(tA)], [tA + 0.004, S(tA).ys - 0.01]], false);
+    this.seam([[tB, sill(tB)], [tB - 0.006, S(tB).ys - 0.01]], false);
+    const lower: [number, number][] = [];
+    for (let i = 0; i <= 10; i++) {
+      const t = tA + ((tB - tA) * i) / 10;
+      lower.push([t, sill(t)]);
+    }
+    this.seam(lower, false);
+    // Bonnet: across at the cowl, and both sides back to the nose.
+    const tH = g0 - 0.015;
+    const hood: [number, number][] = [];
+    for (let i = 0; i <= 10; i++) {
+      const t = 0.03 + ((tH - 0.03) * i) / 10;
+      hood.push([t, S(t).hw * 0.84]);
+    }
+    this.seam([...hood, [tH, 0]], true);
+    // Boot lid or tailgate.
+    const tT = g1 + 0.012;
+    if (tT < 0.97) {
+      const boot: [number, number][] = [[tT, 0]];
+      for (let i = 0; i <= 8; i++) {
+        const t = tT + ((0.985 - tT) * i) / 8;
+        boot.push([t, S(t).hw * 0.84]);
+      }
+      this.seam(boot, true);
+    }
+    // Door handle: dark recess with a chrome pull.
+    const hy = S(tB).ys - 0.075;
+    this.side([[tB - 0.036, hy - 0.014], [tB - 0.01, hy - 0.014], [tB - 0.01, hy + 0.014], [tB - 0.036, hy + 0.014]], 'rgba(0, 0, 0, 0.55)');
+    this.side([[tB - 0.033, hy - 0.004], [tB - 0.013, hy - 0.004], [tB - 0.013, hy + 0.006], [tB - 0.033, hy + 0.006]], '#b9bec7');
+    // Fuel cap.
+    const tf = tB + (g1 - tB) * 0.62;
+    this.onSides(tf, S(tf).ys - 0.12, (c) => {
+      c.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+      c.lineWidth = 0.008;
+      c.beginPath();
+      c.arc(0, 0, 0.045, 0, Math.PI * 2);
+      c.stroke();
+    });
+    // Side markers: amber at the front, red at the back.
+    const fm = S(0.035).ys - 0.11;
+    this.side([[0.024, fm], [0.048, fm], [0.048, fm + 0.025], [0.024, fm + 0.025]], '#ff9426');
+    const rm = S(0.965).ys - 0.11;
+    this.side([[0.952, rm], [0.976, rm], [0.976, rm + 0.025], [0.952, rm + 0.025]], '#c3121f');
   }
 
   dispose(): void {
     this.tex.dispose();
   }
+}
+
+/** Glass texture per design: dark tint (partly see-through), black pillars, frit borders and the roof rail trim. */
+function glassTexture(d: Design, b: BuiltDesign): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = LW;
+  canvas.height = LH;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = 'rgba(12, 17, 26, 0.66)';
+  g.fillRect(0, 0, LW, LH);
+  const fill = (pts: [number, number][], color: string): void => {
+    g.fillStyle = color;
+    for (const mirror of [false, true]) {
+      g.beginPath();
+      pts.forEach(([t, x], i) => {
+        const v = vTop(b.uv, x);
+        const y = (mirror ? 1 - v : v) * LH;
+        if (i === 0) g.moveTo(t * LW, y);
+        else g.lineTo(t * LW, y);
+      });
+      g.closePath();
+      g.fill();
+    }
+  };
+  /** Band between two lateral offsets (functions of t) over [t0, t1]. */
+  const band = (t0: number, t1: number, xa: (t: number) => number, xb: (t: number) => number, color: string): void => {
+    const top: [number, number][] = [];
+    const bot: [number, number][] = [];
+    for (let i = 0; i <= 16; i++) {
+      const t = t0 + ((t1 - t0) * i) / 16;
+      top.push([t, xa(t)]);
+      bot.unshift([t, xb(t)]);
+    }
+    fill([...top, ...bot], color);
+  };
+  const rw = (t: number): number => glassSection(d, t).rw;
+  const bw = (t: number): number => glassSection(d, t).bw;
+  const g0 = d.glass[0]![0];
+  const g1 = d.glass[d.glass.length - 1]![0];
+  const [r0, r1] = d.roof;
+  const tB = g0 + (g1 - g0) * 0.55;
+  const black = '#060709';
+  band(g0, r0 + 0.004, (t) => rw(t) * 0.86, (t) => rw(t) * 1.12, black); // A-pillars
+  band(r1 - 0.004, g1, (t) => rw(t) * 0.78, (t) => bw(t) * 1.05, black); // C-pillars / sail panels
+  band(tB - 0.011, tB + 0.011, (t) => rw(t) * 0.97, (t) => bw(t) * 1.05, black); // B-pillars
+  band(g0, g1, (t) => bw(t) * 0.95, (t) => bw(t) * 1.05, black); // frit along the window bottoms
+  band(g0, g0 + 0.016, () => 0, (t) => bw(t) * 1.05, black); // windscreen base
+  band(r0 - 0.014, r0 + 0.002, () => 0, (t) => rw(t), black); // windscreen top
+  band(r1 - 0.002, r1 + 0.012, () => 0, (t) => rw(t), black); // rear glass top
+  band(g1 - 0.014, g1, () => 0, (t) => bw(t) * 1.05, black); // rear glass base
+  band(r0, r1, (t) => rw(t) * 0.94, (t) => rw(t) * 1.03, '#2a2c31'); // roof rail trim
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -858,10 +1221,29 @@ const metalMat = new THREE.MeshStandardMaterial({ color: 0xc3c7cf, roughness: 0.
 const discMat = new THREE.MeshStandardMaterial({ color: 0x80838a, roughness: 0.38, metalness: 0.85 });
 const barrelMat = new THREE.MeshStandardMaterial({ color: 0x232429, roughness: 0.5, metalness: 0.6, side: THREE.DoubleSide });
 const headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xf4f8ff).multiplyScalar(3), toneMapped: false });
-const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x0a0e18, metalness: 0.5, roughness: 0.1, clearcoat: 0.7, envMapIntensity: 0.5 });
+const lensMat = new THREE.MeshStandardMaterial({ color: 0x3c0508, roughness: 0.12, metalness: 0.35, emissive: 0x6a000c });
+const amberMat = new THREE.MeshStandardMaterial({ color: 0xff8f1f, roughness: 0.16, metalness: 0.2, emissive: 0x3a1600 });
+const revMat = new THREE.MeshStandardMaterial({ color: 0xdfe4ea, roughness: 0.08, metalness: 0.55 });
+const cabinMat = new THREE.MeshStandardMaterial({ color: 0x1b1c21, roughness: 0.85, metalness: 0.05 });
+let grilleMat: THREE.MeshStandardMaterial | null = null;
 const flameGeo = new THREE.ConeGeometry(0.16, 1.3, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.65);
 
 const built = new Map<CarId, BuiltDesign>();
+const designMats = new Map<CarId, { glass: THREE.MeshPhysicalMaterial; plate: THREE.MeshStandardMaterial }>();
+
+/** Glass and plate materials, shared by every car of a design (they don't depend on the paint). */
+function getDesignMats(id: CarId): { glass: THREE.MeshPhysicalMaterial; plate: THREE.MeshStandardMaterial } {
+  let m = designMats.get(id);
+  if (!m) {
+    const d = DESIGNS[id];
+    m = {
+      glass: new THREE.MeshPhysicalMaterial({ map: glassTexture(d, getBuilt(id)), transparent: true, metalness: 0.2, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.1 }),
+      plate: new THREE.MeshStandardMaterial({ map: plateTexture(d.plate), roughness: 0.38, metalness: 0.15 }),
+    };
+    designMats.set(id, m);
+  }
+  return m;
+}
 const rimMats = new Map<CarId, { rim: THREE.MeshStandardMaterial; caliper: THREE.MeshStandardMaterial }>();
 
 function getBuilt(id: CarId): BuiltDesign {
@@ -892,17 +1274,31 @@ export class ProceduralCarFactory implements CarFactory {
     root.add(body);
 
     const livery = new LiveryPainter(d, b);
+    let current = color;
+    let alive = true;
     livery.draw(color);
+    // Roundel numbers and livery text need the web fonts; redraw once they are loaded.
+    void carFontsReady.then(() => {
+      if (alive) livery.draw(current);
+    });
     const paintParams = { metalness: 0.45, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04 };
     const paint = new THREE.MeshPhysicalMaterial({ ...paintParams, map: livery.tex });
     const plain = new THREE.MeshPhysicalMaterial({ ...paintParams, color });
     const tail = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff1830).multiplyScalar(1.6), toneMapped: false });
     const owned: { dispose(): void }[] = [paint, plain, tail, livery];
 
+    grilleMat ??= new THREE.MeshStandardMaterial({ map: grilleTexture(), roughness: 0.5, metalness: 0.45 });
+    const dm = getDesignMats(id);
     const mats: Record<PartMat, THREE.Material> = {
       livery: paint,
       paint: plain,
-      glass: glassMat,
+      glass: dm.glass,
+      lens: lensMat,
+      amber: amberMat,
+      rev: revMat,
+      grille: grilleMat,
+      plate: dm.plate,
+      cabin: cabinMat,
       dark: darkMat,
       gloss: glossMat,
       head: headMat,
@@ -974,6 +1370,7 @@ export class ProceduralCarFactory implements CarFactory {
       rearContacts,
       exhausts: b.exhausts.map((p) => p.clone()),
       setColor(hex: number) {
+        current = hex;
         livery.draw(hex);
         plain.color.setHex(hex);
       },
@@ -988,12 +1385,16 @@ export class ProceduralCarFactory implements CarFactory {
             owned.push(m.material as THREE.Material);
           }
           const mat = m.material as THREE.Material;
-          mat.transparent = on;
-          mat.opacity = on ? 0.38 : 1;
-          mat.depthWrite = !on;
+          // Remember a material's own transparency (the tinted glass) to restore it.
+          mat.userData.base ??= { transparent: mat.transparent, opacity: mat.opacity, depthWrite: mat.depthWrite };
+          const base = mat.userData.base as { transparent: boolean; opacity: number; depthWrite: boolean };
+          mat.transparent = on || base.transparent;
+          mat.opacity = on ? 0.38 * base.opacity : base.opacity;
+          mat.depthWrite = on ? false : base.depthWrite;
         });
       },
       dispose() {
+        alive = false;
         for (const o of owned) o.dispose();
       },
     };

@@ -6,6 +6,9 @@
 @import '@fontsource/barlow/400.css';
 @import '@fontsource/barlow/500.css';
 @import '@fontsource/barlow/600.css';
+@import '@fontsource/exo-2/800-italic.css';
+@import '@fontsource/exo-2/900-italic.css';
+@import '@fontsource/orbitron/900.css';
 
 /*
  * Visual language: dark slate glass panels with cut corners and a thin bright top edge,
