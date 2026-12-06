@@ -1,56 +1,110 @@
 import { REVERSE_MAX, type CarId } from '@apex/shared';
 
 /**
- * Sampled engine sounds for the player's car. Each sound profile is a folder in public/audio/cars/<profile>/ holding
- * start.mp3 (crank, then idle), gear-1..6.mp3 (a pull through each gear), release.mp3 (lifting off, then a low
- * rumble) and rev-1..3.mp3 (blips while waiting on the grid). Every car points at a profile; cars without their own
- * recordings yet share car-1.
+ * Sampled engine sounds for the player's car. Each sound profile is a folder in public/audio/cars/<profile>/:
+ *   gear-1..N.mp3  a pull through each gear (N = 4, 5 or 6); the last gear's end repeats while the throttle is held
+ *   rev-1..3.mp3   revs on the grid (optional)
+ *   idle.mp3       neutral idle (optional)
+ *   start.mp3      starter crank then idle; release.mp3 lifting off then a low rumble (car-1 only so far)
+ * Anything a profile doesn't have comes from car-1 (the reference set with every clip).
  */
+export interface SoundProfile {
+  gears: 4 | 5 | 6;
+  /** Own rev clips (rev-1..revs); 0 = car-1's revs. */
+  revs: number;
+  /** Has its own idle.mp3. */
+  idle: boolean;
+  /** Has its own start.mp3 / release.mp3. */
+  start: boolean;
+  release: boolean;
+  /** Extra presence for darker recordings, dB (peak around 3 kHz plus a little air above 6 kHz). */
+  presence: number;
+}
+
+/** Folder car-4 is kept in "SFX New" for a future car. */
+export const SOUND_PROFILES: Record<string, SoundProfile> = {
+  'car-1': { gears: 6, revs: 3, idle: false, start: true, release: true, presence: 0 },
+  'car-2': { gears: 6, revs: 0, idle: false, start: false, release: false, presence: 5 },
+  'car-3': { gears: 4, revs: 1, idle: false, start: false, release: false, presence: 2 },
+  'car-5': { gears: 4, revs: 1, idle: false, start: false, release: false, presence: 0 },
+  'car-6': { gears: 5, revs: 2, idle: true, start: false, release: false, presence: 0 },
+  'car-7': { gears: 4, revs: 1, idle: false, start: false, release: false, presence: 5 },
+};
+
+/** Which recording each car drives with. */
 export const CAR_SOUND_PROFILE: Record<CarId, string> = {
   rookie: 'car-1',
-  sprinter: 'car-1',
-  drifter: 'car-1',
-  bruiser: 'car-1',
-  phantom: 'car-1',
-  apex: 'car-1',
+  sprinter: 'car-5',
+  drifter: 'car-3',
+  bruiser: 'car-7',
+  phantom: 'car-2',
+  apex: 'car-6',
 };
 
 /**
- * Upper end of gears 1-5 as a share of the car's top speed; 6th covers the rest (and nitro beyond it). For a car
- * that shows 200 km/h: 1st to 60, 2nd to 94, 3rd to 124, 4th to 152, 5th to 178, then 6th.
+ * Upper end of every gear but the last, as a share of the car's top speed; the last gear covers the rest (and nitro
+ * beyond it). Six gears on a car that shows 200 km/h: 1st to 60, 2nd to 94, 3rd to 124, 4th to 152, 5th to 178.
  */
-export const GEAR_SPLIT = [0.3, 0.47, 0.62, 0.76, 0.89];
+export const GEAR_SPLITS: Record<4 | 5 | 6, number[]> = {
+  4: [0.38, 0.62, 0.84],
+  5: [0.33, 0.53, 0.71, 0.87],
+  6: [0.3, 0.47, 0.62, 0.76, 0.89],
+};
 
-export const CAR_CLIPS = ['start', 'release', 'gear-1', 'gear-2', 'gear-3', 'gear-4', 'gear-5', 'gear-6', 'rev-1', 'rev-2', 'rev-3'] as const;
-export type CarClip = (typeof CAR_CLIPS)[number];
+export type CarClip = 'start' | 'release' | 'idle' | `gear-${number}` | `rev-${number}`;
 
 export interface CarSoundBank {
   profile: string;
+  gears: number;
   buffers: Map<CarClip, AudioBuffer>;
-  /** Loudness gain per clip (gains.json). */
+  /** Loudness gain per clip (gains.json, keyed by the file it came from). */
   gains: Map<CarClip, number>;
+  /** Where each clip's sound really ends (fades and trailing silence cut off), seconds. */
+  ends: Map<CarClip, number>;
+  revs: CarClip[];
+  presence: number;
 }
 
-/** Seconds cut off the end of a gear clip: the recordings fade or start the next shift there. */
-const GEAR_TAIL = 0.25;
+/** The file each clip of a profile plays: its own, or car-1's. */
+export function profileFiles(profile: string): [CarClip, string][] {
+  const p = SOUND_PROFILES[profile] ?? SOUND_PROFILES['car-1']!;
+  const own = (clip: CarClip): [CarClip, string] => [clip, `cars/${profile}/${clip}.mp3`];
+  const ref = (clip: CarClip): [CarClip, string] => [clip, `cars/car-1/${clip}.mp3`];
+  const out: [CarClip, string][] = [];
+  for (let g = 1; g <= p.gears; g++) out.push(own(`gear-${g}`));
+  if (p.revs) for (let r = 1; r <= p.revs; r++) out.push(own(`rev-${r}`));
+  else for (let r = 1; r <= 3; r++) out.push(ref(`rev-${r}`));
+  out.push(p.start ? own('start') : ref('start'));
+  out.push(p.release ? own('release') : ref('release'));
+  if (p.idle) out.push(own('idle'));
+  return out;
+}
+
+/** Last moment the clip is still near its normal level (40 ms RMS windows over -9 dB under the median). */
+export function soundEnd(buf: AudioBuffer): number {
+  const d = buf.getChannelData(0);
+  const w = Math.max(1, Math.round(buf.sampleRate * 0.04));
+  const rms: number[] = [];
+  for (let s = 0; s + w <= d.length; s += w) {
+    let a = 0;
+    for (let i = s; i < s + w; i++) a += d[i]! * d[i]!;
+    rms.push(Math.sqrt(a / w));
+  }
+  if (!rms.length) return buf.duration;
+  const median = [...rms].sort((a, b) => a - b)[rms.length >> 1]!;
+  let last = rms.length - 1;
+  while (last > 0 && rms[last]! < median * 0.35) last--;
+  return Math.min(buf.duration, ((last + 1) * w) / buf.sampleRate);
+}
+
+/** Seconds always cut off a gear clip's end: the recordings often start the next shift there. */
+const GEAR_TAIL = 0.12;
 /** Seconds from the starter turning to the engine running (the crank part of start.mp3). */
 const CRANK_TIME = 1.05;
 /** Crossfade lengths, seconds. */
 const XF_LOOP = 0.16;
 const XF_SHIFT = 0.07;
 const XF_LIFT = 0.18;
-
-/** Which part of a clip repeats when the car stays in that state longer than the recording lasts. */
-function sustainWindow(clip: CarClip, len: number): [number, number] | null {
-  if (clip === 'start') return [Math.min(2.5, len * 0.4), len - 0.3];
-  if (clip === 'release') return [Math.min(2, len * 0.55), len - 0.2];
-  if (clip === 'gear-6') return [Math.max(0, len - GEAR_TAIL - 3), len - GEAR_TAIL];
-  if (clip.startsWith('gear-')) {
-    const end = len - GEAR_TAIL;
-    return [end - Math.min(0.8, end * 0.5), end];
-  }
-  return null;
-}
 
 /** One playing source with its own fade gain; `pos` is our estimate of its read position in the clip. */
 interface Layer {
@@ -78,7 +132,19 @@ export interface PlayerEngineInput {
   countdownLeft: number;
 }
 
-/** The player's engine: door, start, idle, gear pulls synced to speed, lift-off, and revs on the grid. */
+/** Equal-power fade in a few linear steps (a straight linear crossfade dips ~3 dB in the middle and sounds dull). */
+function fade(p: AudioParam, from: number, to: number, t: number, dur: number): void {
+  p.cancelScheduledValues(t);
+  p.setValueAtTime(from, t);
+  const steps = 6;
+  for (let k = 1; k <= steps; k++) {
+    const x = k / steps;
+    const shape = to > from ? Math.sin((x * Math.PI) / 2) : Math.cos((x * Math.PI) / 2);
+    p.linearRampToValueAtTime(to > from ? from + (to - from) * shape : to + (from - to) * shape, t + dur * x);
+  }
+}
+
+/** The player's engine: start, idle, grid revs, gear pulls synced to speed, lift-off. */
 export class PlayerEngine {
   private readonly out: GainNode;
   private cur: Layer | null = null;
@@ -88,45 +154,63 @@ export class PlayerEngine {
   private rev: AudioBufferSourceNode | null = null;
   private lastRev = -1;
   private revEnded = 0;
-  /** Automatic revs played on the grid so far (rev-1, rev-2, rev-3). */
+  /** Automatic revs played on the grid so far. */
   private autoRevs = 0;
   private seekAt = 0;
   private readonly startAt: number;
+  private readonly splits: number[];
+  private readonly top: number;
   private disposed = false;
 
   constructor(
     private readonly ctx: AudioContext,
     dest: AudioNode,
     private readonly bank: CarSoundBank,
-    private readonly topSpeed: number,
+    topSpeed: number,
     level: number,
     /** Seconds to wait before the starter turns (the door shut plays first). */
     startDelay: number,
   ) {
+    this.top = bank.gears;
+    this.splits = GEAR_SPLITS[bank.gears as 4 | 5 | 6] ?? GEAR_SPLITS[6];
+    this.topSpeedMs = Math.max(10, topSpeed);
     this.out = ctx.createGain();
     this.out.gain.value = level;
-    // Presence: lift the rasp of the exhaust and trim some low rumble, so the engine cuts through the music and wind.
+    // Clarity: trim the boom under 120 Hz, lift the bite of the exhaust around 3 kHz and a little air above 7 kHz.
+    // Darker recordings get more (profile presence).
     const low = ctx.createBiquadFilter();
     low.type = 'lowshelf';
-    low.frequency.value = 140;
+    low.frequency.value = 120;
     low.gain.value = -3;
-    const high = ctx.createBiquadFilter();
-    high.type = 'peaking';
-    high.frequency.value = 2600;
-    high.Q.value = 0.7;
-    high.gain.value = 5;
-    this.out.connect(low).connect(high).connect(dest);
+    const mid = ctx.createBiquadFilter();
+    mid.type = 'peaking';
+    mid.frequency.value = 2800;
+    mid.Q.value = 0.8;
+    mid.gain.value = 4 + bank.presence;
+    const air = ctx.createBiquadFilter();
+    air.type = 'highshelf';
+    air.frequency.value = 7000;
+    air.gain.value = 2 + bank.presence * 0.5;
+    this.out.connect(low).connect(mid).connect(air).connect(dest);
     this.lastT = ctx.currentTime;
     this.startAt = ctx.currentTime + startDelay;
-    if (startDelay <= 0) this.ignite(0);
-    else window.setTimeout(() => this.ignite(0), startDelay * 1000);
+    if (startDelay <= 0) this.ignite();
+    else window.setTimeout(() => this.ignite(), startDelay * 1000);
   }
 
-  /** The starter turns over and the engine settles into idle (start.mp3 loops its idle part). */
-  private ignite(offset: number): void {
+  private readonly topSpeedMs: number;
+
+  /** The starter turns over and the engine settles into idle. */
+  private ignite(): void {
     if (this.disposed || this.state !== 'off') return;
     this.state = 'idle';
-    this.crossfade('start', offset, 0.02);
+    this.crossfade('start', 0, 0.02);
+    // A car with its own idle recording settles into it once the crank is done.
+    if (this.bank.buffers.has('idle')) {
+      window.setTimeout(() => {
+        if (!this.disposed && this.state === 'idle' && this.cur?.clip === 'start') this.crossfade('idle', 0, 0.35);
+      }, (CRANK_TIME + 0.4) * 1000);
+    }
   }
 
   get running(): boolean {
@@ -149,7 +233,8 @@ export class PlayerEngine {
     const speed = Math.abs(i.v);
     const reversing = i.v < -0.5 && i.brake > 0.5;
     const drive = i.throttle > 0.1 || reversing;
-    const top = Math.max(10, this.topSpeed);
+    const top = this.topSpeedMs;
+    const lift = (i.nitro ? 1.03 : 1) * (i.airborne ? 1.06 : 1);
     if (drive) {
       // Reverse has one gear: the 1st-gear pull, over the reverse speed range.
       const g = reversing ? 1 : this.gearFor(speed / top);
@@ -159,13 +244,13 @@ export class PlayerEngine {
         const up = g > this.gear;
         this.state = 'drive';
         this.gear = g;
-        const clip = `gear-${g}` as CarClip;
+        const clip: CarClip = `gear-${g}`;
         // Up a gear: the pull starts from the bottom. Down a gear or back on the throttle: where the speed sits in it.
-        // 6th is one long pull, played through from the start.
-        const offset = g === 6 ? 0 : up && prev === 'drive' ? 0 : frac * this.usable(clip);
+        // The last gear is one long pull, played through from the start, its end repeating while W is held.
+        const offset = g === this.top ? 0 : up && prev === 'drive' ? 0 : frac * this.usable(clip);
         this.crossfade(clip, offset, prev === 'drive' ? XF_SHIFT : XF_LIFT);
-      } else if (this.cur && g < 6) {
-        // Keep the clip roughly in step with the speed: speed up or slow down a little, re-seek when far off.
+      } else if (this.cur && g < this.top) {
+        // Keep the clip roughly in step with the speed: a little faster when behind, re-seek when far ahead.
         const target = frac * this.usable(this.cur.clip);
         const err = target - this.cur.pos;
         if (err < -0.9 && now - this.seekAt > 0.5) {
@@ -173,10 +258,10 @@ export class PlayerEngine {
           this.crossfade(this.cur.clip, target, XF_LOOP);
         } else {
           // Only ever faster, never slower than recorded: a slowed clip drops in pitch and sounds dull.
-          this.setRate(Math.min(1.35, Math.max(1, 1 + err * 0.8)) * (i.nitro ? 1.03 : 1) * (i.airborne ? 1.06 : 1));
+          this.setRate(Math.min(1.35, Math.max(1, 1 + err * 0.8)) * lift);
         }
       } else if (this.cur) {
-        this.setRate((i.nitro ? 1.03 : 1) * (i.airborne ? 1.06 : 1));
+        this.setRate(lift);
       }
       return;
     }
@@ -185,8 +270,8 @@ export class PlayerEngine {
     if (speed < Math.max(5, top * 0.12)) {
       if (this.state !== 'idle') {
         this.state = 'idle';
-        const s = this.bank.buffers.get('start');
-        this.crossfade('start', s ? sustainWindow('start', s.duration)![0] : 0, 0.3);
+        if (this.bank.buffers.has('idle')) this.crossfade('idle', 0, 0.3);
+        else this.crossfade('start', this.sustainOf('start')?.[0] ?? 0, 0.3);
       }
     } else if (this.state !== 'lift') {
       const fromLow = this.state === 'drive' && this.cur ? this.cur.pos < this.usable(this.cur.clip) * 0.35 : false;
@@ -198,28 +283,28 @@ export class PlayerEngine {
   }
 
   /**
-   * On the grid, after the starter: the engine revs on its own (rev-1, rev-2, rev-3 in order) while the countdown
-   * leaves room, then idles until GO. Holding W on the grid adds more blips, one after another.
+   * On the grid, after the starter: the engine revs on its own (the car's rev clips in order) while the countdown
+   * leaves room, then idles until GO. Holding W on the grid adds more revs, one after another.
    */
   private updateGrid(i: PlayerEngineInput, now: number): void {
+    const revs = this.bank.revs;
     const cranked = now - this.startAt > CRANK_TIME;
-    if (cranked && !this.rev && now - this.revEnded > 0.1) {
+    if (cranked && !this.rev && now - this.revEnded > 0.1 && revs.length) {
       let n = -1;
-      if (this.autoRevs < 3 && i.countdownLeft > 0.55) n = this.autoRevs++;
+      if (this.autoRevs < revs.length && i.countdownLeft > 0.55) n = this.autoRevs++;
       else if (i.throttle > 0.1) {
-        n = Math.floor(Math.random() * 3);
-        if (n === this.lastRev) n = (n + 1) % 3;
+        n = Math.floor(Math.random() * revs.length);
+        if (n === this.lastRev && revs.length > 1) n = (n + 1) % revs.length;
       }
       if (n >= 0) {
-        this.playRev(n, now);
+        this.playRev(revs[n]!, n, now);
         return;
       }
     }
     if (!this.rev && this.cur) this.cur.gain.gain.setTargetAtTime(this.cur.level, now, 0.15);
   }
 
-  private playRev(n: number, now: number): void {
-    const clip = `rev-${n + 1}` as CarClip;
+  private playRev(clip: CarClip, n: number, now: number): void {
     const buf = this.bank.buffers.get(clip);
     if (!buf) return;
     this.lastRev = n;
@@ -237,8 +322,8 @@ export class PlayerEngine {
       }
     };
     this.rev = src;
-    // The idle dips under the blip.
-    this.cur?.gain.gain.setTargetAtTime(this.cur.level * 0.45, now, 0.05);
+    // The idle dips under the rev.
+    this.cur?.gain.gain.setTargetAtTime(this.cur.level * 0.4, now, 0.05);
   }
 
   private stopRev(): void {
@@ -248,24 +333,41 @@ export class PlayerEngine {
   }
 
   private gearFor(r: number): number {
-    // Hysteresis: shift down only a little below the shift-up point, so the gear doesn't flicker on a boundary.
+    const sp = this.splits;
     let g = 1;
-    while (g < 6 && r > GEAR_SPLIT[g - 1]!) g++;
-    if (this.state === 'drive' && this.gear > g && r > GEAR_SPLIT[g - 1]! - 0.025) return this.gear;
+    while (g < this.top && r > sp[g - 1]!) g++;
+    // Hysteresis: shift down only a little below the shift-up point, so the gear doesn't flicker on a boundary.
+    if (this.state === 'drive' && this.gear > g && r > sp[g - 1]! - 0.025) return this.gear;
     return g;
   }
 
   private gearFrac(g: number, r: number): number {
-    const lo = g === 1 ? 0 : GEAR_SPLIT[g - 2]!;
-    const hi = g === 6 ? 1 : GEAR_SPLIT[g - 1]!;
+    const sp = this.splits;
+    const lo = g === 1 ? 0 : sp[g - 2]!;
+    const hi = g === this.top ? 1 : sp[g - 1]!;
     return Math.min(1, Math.max(0, (r - lo) / (hi - lo)));
+  }
+
+  /** Which part of a clip repeats when the car stays in that state longer than the recording lasts. */
+  private sustainOf(clip: CarClip): [number, number] | null {
+    const buf = this.bank.buffers.get(clip);
+    if (!buf) return null;
+    const end = Math.min(this.bank.ends.get(clip) ?? buf.duration, buf.duration);
+    if (clip === 'start') return [Math.min(2.5, end * 0.4), end - 0.3];
+    if (clip === 'release') return [Math.min(2, end * 0.55), end - 0.2];
+    if (clip === 'idle') return [Math.min(0.3, end * 0.1), end - 0.05];
+    if (clip.startsWith('gear-')) {
+      const e = Math.min(end, buf.duration - GEAR_TAIL);
+      // The last gear repeats its last 3 s (less on a short clip); the others their last 0.8 s.
+      if (clip === `gear-${this.top}`) return [Math.max(e * 0.45, e - 3), e];
+      return [e - Math.min(0.8, e * 0.5), e];
+    }
+    return null;
   }
 
   /** Seconds of a clip that are a clean pull (before the sustain loop takes over). */
   private usable(clip: CarClip): number {
-    const b = this.bank.buffers.get(clip);
-    if (!b) return 1;
-    return sustainWindow(clip, b.duration)?.[1] ?? b.duration;
+    return this.sustainOf(clip)?.[1] ?? this.bank.buffers.get(clip)?.duration ?? 1;
   }
 
   private setRate(rate: number): void {
@@ -275,7 +377,7 @@ export class PlayerEngine {
     c.src.playbackRate.setTargetAtTime(rate, this.ctx.currentTime, 0.04);
   }
 
-  /** Moves the read-position estimates on and loops the sustain part of a clip with a crossfade. */
+  /** Moves the read-position estimate on and loops the sustain part of a clip with a crossfade. */
   private advance(elapsed: number): void {
     const c = this.cur;
     if (!c) return;
@@ -294,9 +396,7 @@ export class PlayerEngine {
     const t = ctx.currentTime;
     const old = this.cur;
     if (old) {
-      old.gain.gain.cancelScheduledValues(t);
-      old.gain.gain.setValueAtTime(old.gain.gain.value, t);
-      old.gain.gain.linearRampToValueAtTime(0, t + xf);
+      fade(old.gain.gain, old.gain.gain.value, 0, t, xf);
       old.src.stop(t + xf + 0.05);
       const g = old.gain;
       old.src.onended = () => g.disconnect();
@@ -304,20 +404,19 @@ export class PlayerEngine {
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = rate;
-    const sustain = sustainWindow(clip, buf.duration);
-    if (sustain) {
+    const sustain = this.sustainOf(clip);
+    if (sustain && sustain[1] - sustain[0] > 0.2) {
       src.loop = true;
       src.loopStart = sustain[0];
       src.loopEnd = sustain[1];
     }
     const level = this.bank.gains.get(clip) ?? 1;
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0, t);
-    gain.gain.linearRampToValueAtTime(level, t + xf);
+    fade(gain.gain, 0, level, t, xf);
     src.connect(gain).connect(this.out);
     const start = Math.max(0, Math.min(offset, buf.duration - 0.05));
     src.start(t, start);
-    this.cur = { clip, src, gain, level, pos: start, rate, sustain };
+    this.cur = { clip, src, gain, level, pos: start, rate, sustain: sustain && sustain[1] - sustain[0] > 0.2 ? sustain : null };
   }
 
   dispose(): void {

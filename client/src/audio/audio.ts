@@ -1,6 +1,6 @@
 import type { CarId } from '@apex/shared';
 import GAINS from './gains.json';
-import { CAR_CLIPS, CAR_SOUND_PROFILE, PlayerEngine, type CarSoundBank, type PlayerEngineInput } from './carSounds';
+import { CAR_SOUND_PROFILE, PlayerEngine, SOUND_PROFILES, profileFiles, soundEnd, type CarSoundBank, type PlayerEngineInput } from './carSounds';
 
 /**
  * All game audio. Music and the sampled effects live in public/audio (see CREDITS.md); engines, drift screech, nitro
@@ -42,7 +42,9 @@ const SAMPLES: SampleName[] = [
 ];
 const DRIFTS: SampleName[] = ['race/drift-1', 'race/drift-2', 'race/drift-3', 'race/drift-4'];
 /** Player engine samples, relative to the other race sounds. */
-const PLAYER_ENGINE_LEVEL = 0.85;
+const PLAYER_ENGINE_LEVEL = 1.5;
+/** Startup decode rate (before the AudioContext exists). */
+const DECODE_RATE = 48000;
 /** Drift screech samples. */
 const DRIFT_LEVEL = 0.5;
 /** The door shuts, then the starter turns this many seconds later. */
@@ -104,6 +106,8 @@ export class AudioEngine {
   private pendingPlayer: PlayerCarSound | undefined;
   /** Decoded engine profiles (public/audio/cars/<profile>), loaded in the background after the startup sounds. */
   private banks = new Map<string, Promise<CarSoundBank | null>>();
+  private bytes = new Map<string, Promise<ArrayBuffer | null>>();
+  private offline: OfflineAudioContext | null = null;
   private playerEngine: PlayerEngine | null = null;
   private playerIndex = -1;
   /** Bumped by every startRace/stopRace, so a bank that finishes loading late doesn't start an old race's engine. */
@@ -139,30 +143,55 @@ export class AudioEngine {
     for (const t of tasks) void t.then(() => this.loadDone++);
     this.loaded = Promise.all(tasks).then(() => undefined);
     // Engine sounds aren't needed on the title screen: fetch them once the startup sounds are in.
-    void this.loaded.then(() => this.loadBank(CAR_SOUND_PROFILE.rookie));
+    // Only the bytes: a profile is decoded when a race with that car starts (decoded, every car would take ~60 MB).
+    void this.loaded.then(() => {
+      for (const profile of new Set(Object.values(CAR_SOUND_PROFILE))) for (const [, file] of profileFiles(profile)) void this.fileBytes(file);
+    });
+  }
+
+  /** The bytes of a file, fetched once (decoding detaches a buffer, so callers get a copy). */
+  private fileBytes(file: string): Promise<ArrayBuffer | null> {
+    let p = this.bytes.get(file);
+    if (!p) {
+      p = fetch(`${AUDIO_BASE}${file}`).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+      this.bytes.set(file, p);
+    }
+    return p.then((b) => (b ? b.slice(0) : null));
+  }
+
+  /**
+   * Decodes at the sound card's own rate once the context exists: a buffer at another rate is resampled on every
+   * playback, which costs some top end. Before the first gesture an OfflineAudioContext at 48 kHz does it.
+   */
+  private decode(bytes: ArrayBuffer): Promise<AudioBuffer> {
+    if (this.ctx) return this.ctx.decodeAudioData(bytes);
+    const OAC = window.OfflineAudioContext || (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+    this.offline ??= new OAC(2, 1, DECODE_RATE);
+    return this.offline.decodeAudioData(bytes);
   }
 
   /** Fetches and decodes one engine profile (cached). Null if it can't be loaded: the synth engine plays instead. */
   private loadBank(profile: string): Promise<CarSoundBank | null> {
     let p = this.banks.get(profile);
     if (p) return p;
+    const def = SOUND_PROFILES[profile] ?? SOUND_PROFILES['car-1']!;
     p = (async () => {
-      const OAC = window.OfflineAudioContext || (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
-      if (!OAC) return null;
-      const ctx = new OAC(2, 1, 48000);
-      const bank: CarSoundBank = { profile, buffers: new Map(), gains: new Map() };
-      await Promise.all(CAR_CLIPS.map(async (clip) => {
-        const file = `cars/${profile}/${clip}.mp3`;
+      const bank: CarSoundBank = { profile, gears: def.gears, buffers: new Map(), gains: new Map(), ends: new Map(), revs: [], presence: def.presence };
+      await Promise.all(profileFiles(profile).map(async ([clip, file]) => {
         try {
-          const res = await fetch(`${AUDIO_BASE}${file}`);
-          if (!res.ok) return;
-          bank.buffers.set(clip, await ctx.decodeAudioData(await res.arrayBuffer()));
+          const bytes = await this.fileBytes(file);
+          if (!bytes) return;
+          const buf = await this.decode(bytes);
+          bank.buffers.set(clip, buf);
           bank.gains.set(clip, FILE_GAIN[file] ?? 1);
+          bank.ends.set(clip, soundEnd(buf));
         } catch {
           // Missing clip: that state stays silent or keeps the previous clip.
         }
       }));
-      return bank.buffers.has('start') && bank.buffers.has('gear-1') ? bank : null;
+      bank.revs = (['rev-1', 'rev-2', 'rev-3'] as const).filter((c) => bank.buffers.has(c));
+      for (let g = 1; g <= def.gears; g++) if (!bank.buffers.has(`gear-${g}`)) return null;
+      return bank.buffers.has('start') ? bank : null;
     })();
     this.banks.set(profile, p);
     return p;
@@ -181,9 +210,14 @@ export class AudioEngine {
       if (!AC) return;
       this.ctx = new AC();
       this.master = this.ctx.createGain();
+      // A safety compressor that only catches peaks. (The old one had the default 30 dB knee, so it was squeezing
+      // everything from about -29 dB up: engine and music lost their punch and sounded dull.)
       const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -14;
+      comp.threshold.value = -8;
+      comp.knee.value = 6;
       comp.ratio.value = 4;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.18;
       this.master.connect(comp).connect(this.ctx.destination);
       this.sfx = this.ctx.createGain();
       this.sfx.connect(this.master);
@@ -196,6 +230,14 @@ export class AudioEngine {
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.applyVolume();
+      // The sound card runs at another rate than the startup decode: decode again so nothing is resampled on playback.
+      if (this.ctx.sampleRate !== DECODE_RATE) {
+        this.banks.clear();
+        void Promise.all(SAMPLES.map(async (name) => {
+          const bytes = await this.fileBytes(`sfx/${name}.mp3`);
+          if (bytes) this.buffers.set(name, await this.decode(bytes).catch(() => this.buffers.get(name)!));
+        }));
+      }
       // Music asked for before the first gesture starts now.
       const mode = this.musicMode;
       this.musicMode = 'off';
@@ -208,18 +250,14 @@ export class AudioEngine {
 
   private loadSamples(): Promise<void>[] {
     // An OfflineAudioContext decodes without a gesture (and without the autoplay warning); AudioBuffers work in any context.
-    const OAC = window.OfflineAudioContext || (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
-    if (!OAC) return [];
-    const ctx = new OAC(2, 1, 48000);
     return SAMPLES.map(async (name) => {
-        try {
-          const res = await fetch(`${AUDIO_BASE}sfx/${name}.mp3`);
-          if (!res.ok) return;
-          this.buffers.set(name, await ctx.decodeAudioData(await res.arrayBuffer()));
-        } catch {
-          // Missing or undecodable: the synthesised fallback plays instead.
-        }
-      });
+      try {
+        const bytes = await this.fileBytes(`sfx/${name}.mp3`);
+        if (bytes) this.buffers.set(name, await this.decode(bytes));
+      } catch {
+        // Missing or undecodable: the synthesised fallback plays instead.
+      }
+    });
   }
 
   /** Plays a sample through its loudness gain. Returns null if it is not loaded (caller falls back to synthesis). */
@@ -442,7 +480,10 @@ export class AudioEngine {
       this.playerIndex = player.index;
       this.play('race/door', 0.8);
       const t0 = performance.now();
-      void this.loadBank(CAR_SOUND_PROFILE[player.carId] ?? 'car-1').then((bank) => {
+      const profile = CAR_SOUND_PROFILE[player.carId] ?? 'car-1';
+      // Keep one decoded profile at a time (the bytes stay cached).
+      for (const k of [...this.banks.keys()]) if (k !== profile) this.banks.delete(k);
+      void this.loadBank(profile).then((bank) => {
         if (!bank || token !== this.raceToken || !this.ctx) return;
         // A slow download: start the engine straight away instead of waiting the rest of the door delay.
         const late = (performance.now() - t0) / 1000;
