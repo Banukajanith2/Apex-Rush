@@ -227,6 +227,11 @@ function tameSunOn(m: THREE.Material): void {
 const easeInOut = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 /** Workshop garage: the room from `garageRoom.ts`, low sun through the door, a glossy floor and a turntable. */
+/** The showroom camera's orbit angle round the turntable after `t` seconds (a slow arc round the front). */
+const showroomOrbit = (t: number): number => 0.55 + t * 0.16;
+/** How far the car's nose turns off the camera line in the showroom (a three-quarter view). */
+const SHOWROOM_TURN = -0.62;
+
 export class GarageScene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(32, 16 / 9, 0.1, 200);
@@ -563,7 +568,7 @@ export class GarageScene {
     look.y -= this.liftNow * 0.55;
     if (w > 0) {
       // A slow low arc round the front; the car sits right of centre, leaving the left for its name.
-      const a = 0.55 + t * 0.16;
+      const a = showroomOrbit(t);
       const r = 8.4 - Math.min(1, t / 5) * 0.7;
       const orbit = new THREE.Vector3(-0.4 + Math.sin(a) * r, 0.9 + Math.sin(t * 0.35) * 0.12, Math.cos(a) * r);
       const right = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a));
@@ -607,9 +612,17 @@ export class GarageScene {
         }
       }
     }
-    if (!this.dragging) {
+    if (this.showT >= 0) {
+      // Showroom: turn the car so its nose points at the orbiting camera, a three-quarter view (not head-on), whichever
+      // way it faced before. Angle 0 shows the tail to a camera on +z, so nose-to-camera is the orbit angle + pi.
+      const t = Math.max(0, this.showT);
+      const target = showroomOrbit(t) + Math.PI + SHOWROOM_TURN + t * 0.03;
+      const diff = Math.atan2(Math.sin(target - this.angle), Math.cos(target - this.angle));
+      this.angle += diff * Math.min(1, dt * 2.5);
+      this.spin = 0;
+    } else if (!this.dragging) {
       this.spin *= Math.exp(-dt * 2);
-      this.angle += dt * (this.showT >= 0 ? 0.12 : 0.25) + this.spin;
+      this.angle += dt * 0.25 + this.spin;
     }
     this.turntable.rotation.y = this.angle;
     this.bounce(dt);
