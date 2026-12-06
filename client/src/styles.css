@@ -119,7 +119,7 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .map-outline, .map-road { fill: none; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .map-outline { stroke: rgba(0, 0, 0, 0.6); stroke-width: 11; }
 .map-road { stroke: rgba(228, 238, 243, 0.9); stroke-width: 6; }
-.map-start { fill: #fff; stroke: #111; stroke-width: 1.5; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.map-finish-edge { fill: #111; stroke: rgba(255, 178, 26, 0.95); stroke-width: 1.6; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9)); }
 .map-dot { stroke: rgba(0, 0, 0, 0.75); stroke-width: 1.6; transition: r 0.2s, opacity 0.2s; }
 .map-dot.edge { r: 3.6; opacity: 0.8; }
 /* Your own car: an arrow in your paint colour with a white rim, always in the centre, pointing the way you drive. */

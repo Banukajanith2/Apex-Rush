@@ -360,8 +360,10 @@ export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle,
 }
 
 /** Cable-stayed pylons on the longest straight: two A-frame towers with fanned stays. */
-export function addPylons(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, disp: Disp, pass: PassBy[] = []): THREE.Vector3[] {
-  // Find straight runs.
+/** Where the cable-stayed towers stand (s of each tower): mid-span of the two longest straights. Their cables reach
+ * `PYLON_REACH` metres either way along both sides of the road. */
+export const PYLON_REACH = 77;
+export function pylonTowers(track: Track): number[] {
   const runs: { s: number; len: number }[] = [];
   let start = -1;
   for (let s = 0; s < track.length; s += 5) {
@@ -374,14 +376,22 @@ export function addPylons(scene: THREE.Scene, track: Track, theme: ThemeStyle, s
     }
   }
   runs.sort((a, b) => b.len - a.len);
+  const out: number[] = [];
+  for (const run of runs.slice(0, 2)) {
+    if (run.len < 160) continue;
+    out.push(...(run.len > 320 ? [run.s + run.len * 0.3, run.s + run.len * 0.7] : [run.s + run.len / 2]));
+  }
+  return out;
+}
+
+export function addPylons(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, disp: Disp, pass: PassBy[] = []): THREE.Vector3[] {
   const tops: THREE.Vector3[] = [];
   const steel = new THREE.MeshStandardMaterial({ color: new THREE.Color(theme.concrete).multiplyScalar(0.95), roughness: 0.8, metalness: 0.1 });
   const cablePts: THREE.Vector3[] = [];
   const basis = new THREE.Matrix4();
   disp.push(steel);
-  for (const run of runs.slice(0, 2)) {
-    if (run.len < 160) continue;
-    const towers = run.len > 320 ? [run.s + run.len * 0.3, run.s + run.len * 0.7] : [run.s + run.len / 2];
+  {
+    const towers = pylonTowers(track);
     for (const ts of towers) {
       pass.push({ s: ts, d: 0, size: 1.5 });
       sampleTrack(track, ts, S);

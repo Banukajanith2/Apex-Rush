@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSample, sampleTrack, type Track } from '@apex/shared';
 import type { SkyStyle } from './themes';
 import type { QualityProfile } from './renderer';
@@ -13,6 +14,10 @@ import { envPackIfReady, envTexture, loadEnvPack, type EnvPack } from './envPack
 
 const S = createSample();
 type Disp = { dispose(): void }[];
+/** Distance from the centre line where the embankment's flat top ends: half the road, the barrier and a 1 m shoulder. */
+const EMBANK_EDGE = 9 + 0.5 + 1;
+/** The grass verge between the road and the woods (no trees nearer than this to the centre line). */
+const VERGE = 21;
 
 const smooth = (x: number, a: number, b: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -48,13 +53,14 @@ class TrackField {
           const k = j * this.nx + i;
           if (d < this.dist[k]!) {
             this.dist[k] = d;
-            this.y[k] = S.py;
+            // The road's lower edge (banked bends dip up to ~1.3 m on the inside), so ground fitted to it stays under.
+            this.y[k] = S.py - Math.abs(S.ry) * (S.width / 2 + 0.5);
           }
         }
       }
     }
   }
-  /** Bilinear distance (m) and road height; far from the road: dist 1e6. */
+  /** Bilinear distance (m) and the road's (lower edge) height; far from the road: dist 1e6. */
   at(x: number, z: number, out: { d: number; y: number }): void {
     const fx = (x - this.x0) / this.cell;
     const fz = (z - this.z0) / this.cell;
@@ -71,14 +77,11 @@ class TrackField {
     const D = this.dist;
     const Y = this.y;
     out.d = (D[k]! * (1 - u) + D[k + 1]! * u) * (1 - v) + (D[k + this.nx]! * (1 - u) + D[k + this.nx + 1]! * u) * v;
-    // Road height from the nearest corner that saw the road (heights do not blend well across two road parts).
-    let best = 1e9;
-    for (const kk of [k, k + 1, k + this.nx, k + this.nx + 1]) {
-      if (D[kk]! < best) {
-        best = D[kk]!;
-        out.y = Y[kk]!;
-      }
-    }
+    // Road height: the lowest of the corners that saw the same stretch of road (within 15 m of the nearest one). One
+    // corner alone was up to 1.8 m off on the steep descent, and heights do not blend across two road parts.
+    const best = Math.min(D[k]!, D[k + 1]!, D[k + this.nx]!, D[k + this.nx + 1]!);
+    out.y = Infinity;
+    for (const kk of [k, k + 1, k + this.nx, k + this.nx + 1]) if (D[kk]! < best + 15) out.y = Math.min(out.y, Y[kk]!);
   }
 }
 
@@ -149,13 +152,30 @@ export function buildTerrain(scene: THREE.Scene, track: Track, sky: SkyStyle, qu
     const lift = (roadY - minY) * (1 - smooth(d, 120, 450)) * (1 - lake);
     return minY - 4 + lift + hills + peaks - lake * 34;
   };
-  /** Final ground height: never closer than 8.5 m under the deck, rising away from the road like valley sides. */
+  /**
+   * Final ground height. Where the land lies within ~10 m of the road, the road sits on it: the ground meets the
+   * barrier foot (0.8 m under the deck), with a fill slope down from the verge and a cutting up into higher ground.
+   * Where the road crosses a valley or the lake it stays a bridge: the ground keeps 8.5 m under the deck there.
+   */
+  const R = radius + 4200;
+  const res = quality.scenery >= 1 ? 460 : quality.scenery >= 0.8 ? 380 : 300;
+  // The cutting starts one grid cell (diagonal) past the verge: a triangle with one corner at the barrier foot and one
+  // up the cutting slope otherwise rose through the road edge (0.8 m over the deck at Skyline 2780-2910).
+  const cutFrom = EMBANK_EDGE + ((R * 0.44) / res) * 1.5;
   const heightAt = (x: number, z: number): number => {
     field.at(x, z, fd);
     const n = fd.d > 5e5 ? natural(x, z, 2000, minY) : natural(x, z, fd.d, fd.y);
     if (fd.d > 5e5) return n;
     const cap = fd.y - 8.5 + Math.max(0, fd.d - 22) * 0.8;
-    return smin(n, cap, 10);
+    const bridge = smin(n, cap, 10);
+    const verge = fd.y - 0.8;
+    const e = Math.max(0, fd.d - EMBANK_EDGE);
+    const c = Math.max(0, fd.d - cutFrom);
+    // Clamp the land between the fill slope (1 in 2) and the cutting slope (about 33 degrees). The soft edge is kept
+    // small: a smooth max overshoots by up to k / 4, and with k = 4 the verge rose above the road.
+    const emb = -smin(-smin(n, verge + c * 0.65, 1), -(verge - e * 0.5), 1);
+    const w = 1 - smooth(fd.y - n, 9, 18);
+    return bridge + (emb - bridge) * w;
   };
   /**
    * Woods (0..1): only in a band along the road, like the Downtown buildings. From the deck you see the trees on
@@ -164,14 +184,13 @@ export function buildTerrain(scene: THREE.Scene, track: Track, sky: SkyStyle, qu
    */
   const forestAt = (x: number, z: number): number => {
     field.at(x, z, fd);
-    const band = 1 - smooth(fd.d, 80, 170);
+    // A grass verge along the road, then the woods.
+    const band = (1 - smooth(fd.d, 80, 170)) * smooth(fd.d, VERGE - 4, VERGE + 6);
     if (band <= 0) return 0;
     return band * (0.3 + 0.7 * smooth(fbm2(x / 200 + 40, z / 200, 610, 3), 0.36, 0.52));
   };
 
   // ---- Ground mesh: a grid warped so vertices crowd towards the middle (5-6 m spacing on the track, ~60 m at the rim).
-  const R = radius + 4200;
-  const res = quality.scenery >= 1 ? 460 : quality.scenery >= 0.8 ? 380 : 300;
   const warp = (u: number): number => R * (0.22 * u + 0.78 * u * u * u);
   const nv = res + 1;
   const pos = new Float32Array(nv * nv * 3);
@@ -232,7 +251,7 @@ export function buildTerrain(scene: THREE.Scene, track: Track, sky: SkyStyle, qu
       const forest = forestAt(px, pz);
       if (forest <= 0 || rand() > forest) continue;
       field.at(px, pz, fd);
-      if (fd.d < 15) continue;
+      if (fd.d < VERGE) continue;
       const h = heightAt(px, pz);
       if (h < waterY + 2.2 || h > treeLine - rand() * 60) continue;
       const sl = slope(px, pz);
@@ -283,20 +302,201 @@ export function buildTerrain(scene: THREE.Scene, track: Track, sky: SkyStyle, qu
   if (pack) attach(pack);
   else void loadEnvPack().then(attach, (e: unknown) => console.warn('Environment pack failed to load', e));
 
+  // ---- Grass on the verges and the forest floor, on the rendered ground triangles.
+  const meshHeight = (x: number, z: number): number => {
+    // Invert the warp (Newton) to find the grid cell, then interpolate on the same triangle split as the mesh.
+    const inv = (v: number): number => {
+      let u = v / R / 0.6;
+      for (let k = 0; k < 6; k++) u -= (0.22 * u + 0.78 * u * u * u - v / R) / (0.22 + 2.34 * u * u);
+      return ((u + 1) / 2) * res;
+    };
+    const fx = inv(x - center.x);
+    const fz = inv(z - center.z);
+    const i = Math.min(res - 1, Math.max(0, Math.floor(fx)));
+    const j = Math.min(res - 1, Math.max(0, Math.floor(fz)));
+    const u = fx - i;
+    const v = fz - j;
+    const a = j * nv + i;
+    const h00 = pos[a * 3 + 1]!, h10 = pos[(a + 1) * 3 + 1]!, h01 = pos[(a + nv) * 3 + 1]!, h11 = pos[(a + nv + 1) * 3 + 1]!;
+    return u + v <= 1 ? h00 + u * (h10 - h00) + v * (h01 - h00) : h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
+  };
+  const grass = quality.scenery >= 0.8 ? buildGrass(scene, field, meshHeight, tb, waterY, quality.scenery >= 1, rand) : null;
+
   return {
-    heightAt,
+    // The rendered surface (cars that fall off land on what you see).
+    heightAt: meshHeight,
     waterY,
     cityAngle,
     update(time, cam) {
       (water.material as THREE.Material).userData['time'].value = time;
       flora?.update(cam);
+      grass?.update(time, cam);
     },
     dispose() {
       disposed = true;
       flora?.dispose();
+      grass?.dispose();
       for (const d of disp) d.dispose();
     },
   };
+}
+
+/**
+ * Grass clumps: dense on the verge between the road and the woods, sparser on the forest floor. Every clump is placed
+ * up front (cells of 25 m); the ones within reach of the camera go into one instanced mesh, re-picked as it moves, and
+ * they shrink into the ground towards the edge of the reach. Lit with an upward normal, like the ground under them,
+ * so a clump never stands out brighter or darker than its patch of ground.
+ */
+function buildGrass(
+  scene: THREE.Scene,
+  field: { at(x: number, z: number, out: { d: number; y: number }): void },
+  groundY: (x: number, z: number) => number,
+  tb: THREE.Box3,
+  waterY: number,
+  high: boolean,
+  rand: () => number,
+): { update(time: number, cam: THREE.Vector3): void; dispose(): void } {
+  const reach = high ? 150 : 95;
+  const CAP = high ? 16000 : 7000;
+  const CELL = 25;
+  const fd = { d: 0, y: 0 };
+  // Clumps: x, y, z, scale, yaw.
+  const data: number[] = [];
+  const cells = new Map<number, number[]>();
+  const key = (i: number, j: number): number => (i + 4096) * 8192 + (j + 4096);
+  const step = high ? 1.3 : 1.7;
+  for (let z = tb.min.z - 70; z < tb.max.z + 70; z += step) {
+    for (let x = tb.min.x - 70; x < tb.max.x + 70; x += step) {
+      const px = x + (rand() - 0.5) * step;
+      const pz = z + (rand() - 0.5) * step;
+      field.at(px, pz, fd);
+      if (fd.d < EMBANK_EDGE - 0.4 || fd.d > 62) continue;
+      // Thick on the verge, patchy under the trees.
+      const p = fd.d < VERGE + 3 ? 0.85 : 0.32 * (1 - (fd.d - VERGE) / 50);
+      if (rand() > p) continue;
+      const y = groundY(px, pz);
+      if (y < waterY + 0.5 || y > fd.y + 30) continue;
+      const k = key(Math.floor(px / CELL), Math.floor(pz / CELL));
+      let list = cells.get(k);
+      if (!list) cells.set(k, (list = []));
+      list.push(data.length / 5);
+      const big = fd.d < VERGE + 3 ? 1 : 0.8;
+      data.push(px, y - 0.05, pz, (0.55 + rand() * 0.6) * big, rand() * Math.PI);
+    }
+  }
+  const clumps = new Float32Array(data);
+
+  // Three crossed cards, 1 m wide and tall; normals straight up.
+  const cards: THREE.BufferGeometry[] = [];
+  for (let k = 0; k < 3; k++) cards.push(new THREE.PlaneGeometry(1.3, 1).translate(0, 0.5, 0).rotateY((k * Math.PI) / 3));
+  const geo = mergeGeometries(cards)!;
+  const nrm = geo.getAttribute('normal') as THREE.BufferAttribute;
+  for (let i = 0; i < nrm.count; i++) nrm.setXYZ(i, 0, 1, 0);
+  const tex = grassTexture();
+  const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.25 });
+  const timeU = { value: 0 };
+  const reachU = { value: reach };
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms['gTime'] = timeU;
+    sh.uniforms['gReach'] = reachU;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float gTime; uniform float gReach; varying float vBase;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vec3 gO = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        // Shrink into the ground towards the edge of the reach, and sway the tips in the wind.
+        transformed *= 1.0 - smoothstep(gReach * 0.6, gReach * 0.95, distance(gO, cameraPosition));
+        float gw = sin(gTime * 1.7 + gO.x * 0.21 + gO.z * 0.17) + 0.5 * sin(gTime * 3.1 + gO.z * 0.4);
+        transformed.xz += vec2(0.07, 0.05) * gw * position.y * position.y;
+        vBase = position.y;`,
+      );
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vBase;')
+      // Darker at the roots, where the blades shade each other.
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(0.75, 1.0, smoothstep(0.0, 0.6, vBase));');
+  };
+  const mesh = new THREE.InstancedMesh(geo, mat, CAP);
+  mesh.count = 0;
+  mesh.frustumCulled = false;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const sc = new THREE.Vector3();
+  const pp = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  let last = new THREE.Vector3(1e9, 0, 0);
+  const pick = (cam: THREE.Vector3): void => {
+    const r = Math.ceil(reach / CELL);
+    const ci = Math.floor(cam.x / CELL);
+    const cj = Math.floor(cam.z / CELL);
+    const r2 = reach * reach;
+    let n = 0;
+    for (let j = cj - r; j <= cj + r && n < CAP; j++) {
+      for (let i = ci - r; i <= ci + r && n < CAP; i++) {
+        for (const c of cells.get(key(i, j)) ?? []) {
+          const o = c * 5;
+          const dx = clumps[o]! - cam.x;
+          const dz = clumps[o + 2]! - cam.z;
+          if (dx * dx + dz * dz > r2) continue;
+          const s = clumps[o + 3]!;
+          m.compose(pp.set(clumps[o]!, clumps[o + 1]!, clumps[o + 2]!), q.setFromAxisAngle(up, clumps[o + 4]!), sc.set(s, s, s));
+          mesh.setMatrixAt(n++, m);
+          if (n >= CAP) break;
+        }
+      }
+    }
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
+    last = cam.clone();
+  };
+  return {
+    update(time, cam) {
+      timeU.value = time;
+      if (cam.distanceToSquared(last) > 100) pick(cam);
+    },
+    dispose() {
+      scene.remove(mesh);
+      geo.dispose();
+      mat.dispose();
+      tex.dispose();
+    },
+  };
+}
+
+/** Grass blades on a transparent card: tapered strokes in the ground grass's olive greens, lighter at the tips. */
+function grassTexture(): THREE.CanvasTexture {
+  const W = 256;
+  const H = 192;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  let seed = 7;
+  const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 120; i++) {
+    const x0 = 12 + rnd() * (W - 24);
+    const h = H * (0.45 + rnd() * 0.55);
+    const lean = (rnd() - 0.5) * 70;
+    const w = 3 + rnd() * 4;
+    const t = rnd();
+    const gr = g.createLinearGradient(0, H, 0, H - h);
+    gr.addColorStop(0, `rgb(${Math.round(92 + t * 20)},${Math.round(90 + t * 20)},${Math.round(30 + t * 10)})`);
+    gr.addColorStop(1, `rgb(${Math.round(165 + t * 35)},${Math.round(165 + t * 30)},${Math.round(64 + t * 22)})`);
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(x0 - w, H);
+    g.quadraticCurveTo(x0 + lean * 0.3, H - h * 0.55, x0 + lean, H - h);
+    g.quadraticCurveTo(x0 + lean * 0.3 + w * 0.4, H - h * 0.5, x0 + w, H);
+    g.closePath();
+    g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
 }
 
 // ---------------------------------------------------------------------------------------------

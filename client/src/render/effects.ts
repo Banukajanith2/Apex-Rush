@@ -3,6 +3,7 @@ import { CarEvent, NITRO_COLORS, cleanNitro, type Racer } from '@apex/shared';
 import { ParticleSystem, TrailRibbon, type ParticleSpec } from './particles';
 import type { CarView } from './carView';
 import type { ChaseCamera } from './chaseCamera';
+import { TyreMarks } from './tyreMarks';
 
 const spec = (o: Partial<Omit<ParticleSpec, 'color'>> & { color: number }): ParticleSpec => ({
   life: 0.8, size0: 0.5, size1: 1.5, alpha: 0.8, gravity: 0, drag: 1.5, ...o, color: new THREE.Color(o.color),
@@ -25,6 +26,8 @@ export class Effects {
   readonly smoke = new ParticleSystem(900, false);
   readonly glow = new ParticleSystem(1400, true);
   private readonly trails: TrailRibbon[][] = [];
+  /** Rubber left by every drift, from every car, for the rest of the race. */
+  readonly marks = new TyreMarks();
   private density = 1;
   /** Per car: touching a wall last frame (a scrape raises WALL every tick). */
   private readonly inContact: boolean[] = [];
@@ -32,7 +35,7 @@ export class Effects {
   private readonly nitroFx: { hot: ParticleSpec; flame: ParticleSpec }[] = [];
 
   constructor(scene: THREE.Scene, private readonly camera: THREE.PerspectiveCamera, views: CarView[], racers: readonly Racer[], trailColor: number) {
-    scene.add(this.smoke.points, this.glow.points);
+    scene.add(this.smoke.points, this.glow.points, this.marks.mesh);
     if (!camera.parent) scene.add(camera);
     views.forEach((_, i) => {
       const nc = NITRO_COLORS[cleanNitro(racers[i]!.config.nitro)]!;
@@ -72,12 +75,15 @@ export class Effects {
       const isFocus = i === focus;
 
       // Drift smoke and glowing trails from the rear wheels.
-      const grounded = !st.airborne;
+      const grounded = !st.airborne && !st.falling;
       const sliding = grounded && (st.drifting || Math.abs(st.slip) > 0.15) && st.v > 12;
+      // Rubber: darker the harder the car slides (a full drift near the maximum).
+      const rubber = st.drifting ? 0.7 + Math.min(0.3, Math.abs(st.slip)) : Math.min(1, Math.abs(st.slip) * 2.2);
       view.model.rearContacts.forEach((c, k) => {
         const trail = this.trails[i]![k]!;
         if (sliding) {
           _v.copy(c).applyMatrix4(m);
+          this.marks.add(i * 2 + k, _w.copy(_v).addScaledVector(view.up, 0.015), _side, rubber);
           _w.copy(view.up).multiplyScalar(0.03);
           trail.add(_v.add(_w), _side, 0.18, st.drifting ? 1 : 0.5);
           if (this.chance(0.6)) {
@@ -85,6 +91,7 @@ export class Effects {
           }
         } else {
           trail.break();
+          this.marks.lift(i * 2 + k);
         }
       });
       for (const t of this.trails[i]!) t.update(dt);
@@ -146,6 +153,7 @@ export class Effects {
     }
     this.smoke.update(dt);
     this.glow.update(dt);
+    this.marks.update();
   }
 
   coinSparkle(pos: THREE.Vector3): void {
@@ -159,5 +167,6 @@ export class Effects {
     this.smoke.dispose();
     this.glow.dispose();
     for (const p of this.trails) for (const t of p) t.dispose();
+    this.marks.dispose();
   }
 }

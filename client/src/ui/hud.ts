@@ -54,6 +54,9 @@ export class Hud {
   private readonly mapBezel: SVGGElement;
   private readonly mapNorth: SVGGElement;
   private readonly mapMe: SVGPathElement;
+  /** Start/finish line: a chequered bar across the road, drawn at a fixed screen size. */
+  private readonly mapFinish: SVGGElement;
+  private readonly finishAt: { x: number; z: number; tx: number; tz: number };
   private mapRot = NaN;
   private mapZoom = 240;
   private meColor = '';
@@ -126,8 +129,11 @@ export class Hud {
     el('path', { d: path, class: 'map-road' }, this.mapWorld);
     sampleTrack(track, 0, S);
     // The start/finish line: a road-wide chequered bar across the track.
-    const ang = (Math.atan2(S.tz, S.tx) * 180) / Math.PI;
-    el('rect', { x: -3, y: -S.width / 2 - 2, width: 6, height: S.width + 4, class: 'map-start', transform: `translate(${S.px.toFixed(1)} ${S.pz.toFixed(1)}) rotate(${ang.toFixed(1)})` }, this.mapWorld);
+    this.finishAt = { x: S.px, z: S.pz, tx: S.tx, tz: S.tz };
+    // Chequered bar, 2 x 6 squares, long side across the road (local y), outlined so it reads on the white road.
+    this.mapFinish = el('g', { class: 'map-finish' }, inner);
+    el('rect', { x: -4.6, y: -11.6, width: 9.2, height: 23.2, rx: 1.5, class: 'map-finish-edge' }, this.mapFinish);
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 2; c++) el('rect', { x: -4 + c * 4, y: -10.8 + r * 3.6, width: 4, height: 3.6, fill: (r + c) % 2 ? '#111' : '#fff' }, this.mapFinish);
     const dotLayer = el('g', {}, inner);
     s.racers.forEach((r) => {
       const c = el('circle', { r: 4.6, fill: hexColor(r.config.color), class: 'map-dot' }, dotLayer);
@@ -280,6 +286,14 @@ export class Hud {
       this.meColor = col;
     }
     const cr = Math.cos(rot), sr = Math.sin(rot);
+    {
+      const f = this.finishAt;
+      const dx = f.x - px, dz = f.z - pz;
+      const fx = (dx * cr - dz * sr) * scale, fy = (dx * sr + dz * cr) * scale;
+      const ta = (Math.atan2(f.tx * sr + f.tz * cr, f.tx * cr - f.tz * sr) * 180) / Math.PI;
+      this.mapFinish.setAttribute('transform', `translate(${fx.toFixed(1)} ${fy.toFixed(1)}) rotate(${ta.toFixed(1)})`);
+      this.mapFinish.style.display = Math.hypot(fx, fy) < 100 ? '' : 'none';
+    }
     s.racers.forEach((r, i) => {
       const dot = this.dots[i]!;
       // Finished bots leave the track (see RaceController): drop them from the map too. The viewed car is the arrow.

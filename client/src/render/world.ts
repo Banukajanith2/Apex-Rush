@@ -9,6 +9,7 @@ import { addBeacons, addGantries, addLamps, addMesas, addPiers, addPylons, addTo
 import type { QualityProfile } from './renderer';
 import { buildDowntown, type Downtown } from './downtown';
 import { addRoadDetail } from './roadDetail';
+import { addRoadside } from './roadside';
 import { buildTerrain, type Terrain } from './terrain';
 
 const _S = createSample();
@@ -136,6 +137,7 @@ export function buildWorld(
   const sc = quality.scenery;
   let terrain: Terrain | null = null;
   if (valley) {
+    addRoadside(scene, track, theme, sky, disposables, passBys);
     terrain = buildTerrain(scene, track, sky, quality, center, radius, () => rng.next());
     disposables.push(terrain);
     // The city: a cluster of towers on the valley floor where the mountains open up.
