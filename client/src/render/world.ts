@@ -196,6 +196,7 @@ export function buildWorld(
     }
   }
   let lamps: THREE.InstancedMesh | null = null;
+  let glows: THREE.Points | null = null;
   if (blocks.length) {
     const geo = roadblockGeometry();
     const tex = roadblockTexture();
@@ -212,19 +213,40 @@ export function buildWorld(
     scene.add(inst);
     disposables.push(geo, tex, mat);
     if (sky.lampsOn) {
+      // Two emergency beacons per block, one near each end, with a glow sprite each so a row reads from far away
+      // (and in the dark Downtown tunnel). Instance 2i is the left lamp of block i, 2i + 1 the right one.
       const lgeo = mergeGeometries([
-        new THREE.CylinderGeometry(0.075, 0.09, 0.05, 12).translate(0, 0.025, 0).toNonIndexed(),
-        new THREE.SphereGeometry(0.075, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.05, 0).toNonIndexed(),
+        new THREE.CylinderGeometry(0.1, 0.12, 0.07, 14).translate(0, 0.035, 0).toNonIndexed(),
+        new THREE.SphereGeometry(0.1, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.07, 0).toNonIndexed(),
       ])!;
-      const lmat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-      lamps = new THREE.InstancedMesh(lgeo, lmat, blocks.length);
-      blocks.forEach((b, i) => lamps!.setMatrixAt(i, frameMatrix(track, b.s, b.d, ROADBLOCK.height, _m)));
+      const lmat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false });
+      lamps = new THREE.InstancedMesh(lgeo, lmat, blocks.length * 2);
+      const glowPos = new Float32Array(blocks.length * 2 * 3);
+      const p = new THREE.Vector3();
+      blocks.forEach((b, i) => {
+        const inset = Math.min(0.45, b.len * 0.2);
+        for (let k = 0; k < 2; k++) {
+          const d = b.d + (k ? 1 : -1) * (b.len / 2 - inset);
+          frameMatrix(track, b.s, d, ROADBLOCK.height, _m);
+          lamps!.setMatrixAt(i * 2 + k, _m);
+          p.set(0, 0.09, 0).applyMatrix4(_m).toArray(glowPos, (i * 2 + k) * 3);
+        }
+      });
       lamps.frustumCulled = false;
       scene.add(lamps);
-      disposables.push(lgeo, lmat);
+      const ggeo = new THREE.BufferGeometry();
+      ggeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3));
+      ggeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(glowPos.length), 3));
+      const gtex = glowSpriteTexture();
+      const gmat = new THREE.PointsMaterial({ size: 2.2, map: gtex, vertexColors: true, transparent: true, depthWrite: false,
+        blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: true, fog: false });
+      glows = new THREE.Points(ggeo, gmat);
+      glows.frustumCulled = false;
+      scene.add(glows);
+      disposables.push(lgeo, lmat, ggeo, gtex, gmat);
     }
   }
-  const lampOn = new THREE.Color(0xff2a1a).multiplyScalar(4);
+  const lampOn = new THREE.Color(0xff2a1a).multiplyScalar(6);
   const lampOff = new THREE.Color(0x400806);
 
   // Coins: polished gold, embossed rim, wreath and car; reeded edge.
@@ -307,9 +329,20 @@ export function buildWorld(
         coins.instanceMatrix.needsUpdate = true;
       }
       if (lamps) {
-        // Each lamp flashes on its own beat (half a second on, half off), neighbours out of step.
-        for (let i = 0; i < blocks.length; i++) lamps.setColorAt(i, Math.sin(time * 6.3 + i * 1.7) > 0 ? lampOn : lampOff);
+        // Emergency pattern: a quick double flash, left and right lamps alternating, each block on its own phase.
+        const gc = glows!.geometry.getAttribute('color') as THREE.BufferAttribute;
+        for (let i = 0; i < blocks.length; i++) {
+          for (let k = 0; k < 2; k++) {
+            const t = (time + i * 0.37 + k * 0.4) % 0.8;
+            const on = t < 0.09 || (t > 0.16 && t < 0.25);
+            const j = i * 2 + k;
+            lamps.setColorAt(j, on ? lampOn : lampOff);
+            const g = on ? 1 : 0.06;
+            gc.setXYZ(j, g, g * 0.12, g * 0.06);
+          }
+        }
         lamps.instanceColor!.needsUpdate = true;
+        gc.needsUpdate = true;
       }
       if (bottles.count > 0) {
         spin.makeRotationY(time * 2.2);
@@ -461,4 +494,19 @@ export function nitroBottleGeometry(): THREE.BufferGeometry {
     if (i > 0) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((g.attributes['position'] as THREE.BufferAttribute).count * 2), 2));
     return g;
   }), true)!;
+}
+
+/** Soft round glow for the roadblock beacons: a bright core falling off to nothing at the edge. */
+function glowSpriteTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.18, 'rgba(255,255,255,0.75)');
+  grad.addColorStop(0.45, 'rgba(255,255,255,0.18)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
 }

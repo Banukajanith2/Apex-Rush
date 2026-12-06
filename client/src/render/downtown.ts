@@ -513,6 +513,8 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   // The tunnel: a block over the road with portals, a vaulted tube inside, ceiling lights
   // ---------------------------------------------------------------------------------------------
   const lightMats: THREE.Matrix4[] = [];
+  const tunnelGlow: V3[] = [];
+  const tunnelPools: THREE.Matrix4[] = [];
   const tunnelGeo = new CityGeo();
   for (const t of tunnels) {
     pass.push({ s: t.s0, d: 0, size: 2 }, { s: t.s1 % L, d: 0, size: 2 });
@@ -569,13 +571,14 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         const r3 = at(f, -W, H);
         g4(tunnelGeo, [r0, r1, r2, r3], [[0, prev.s / 8], [pW / 4, prev.s / 8], [W / 4, (prev.s + 2) / 8], [0, (prev.s + 2) / 8]], ROOF0 + 1, UP);
       }
-      // Ceiling lights: two rows every 4 m.
-      if (i % 2 === 0 && i > 0 && i < steps) {
-        for (const k of [K / 2 - 2, K / 2 + 2]) {
-          const [d, y] = arch(A - 0.15, TUNNEL_H - 0.15, k);
-          const m = new THREE.Matrix4().makeBasis(f.r, UP, f.t.clone().negate()).setPosition(at(f, d, y));
-          lightMats.push(m);
-        }
+      // Ceiling lights: one row down the middle, a fitting every 12 m (user: few, spaced apart), each with a soft
+      // yellow pool on the road below.
+      if (i % 6 === 3 && i < steps) {
+        const [d, y] = arch(A - 0.15, TUNNEL_H - 0.15, K / 2);
+        const m = new THREE.Matrix4().makeBasis(f.r, UP, f.t.clone().negate()).setPosition(at(f, d, y));
+        lightMats.push(m);
+        tunnelGlow.push(at(f, d, y - 0.12));
+        tunnelPools.push(new THREE.Matrix4().makeTranslation(at(f, d, 0.035)));
       }
       prev = { f, s: (i / steps) * len };
     }
@@ -654,12 +657,28 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     disp.push(g);
   }
   if (lightMats.length) {
-    const geo = new THREE.BoxGeometry(0.35, 0.08, 1.6);
-    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff1d6).multiplyScalar(3.2), toneMapped: false });
+    const geo = new THREE.BoxGeometry(0.5, 0.1, 2.4);
+    // Warm yellow tunnel lamps (sodium-like), not white floodlights: the fittings, a small glow each, and soft
+    // pools of yellow light on the road below.
+    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc04a).multiplyScalar(1.9), toneMapped: false });
     const inst = new THREE.InstancedMesh(geo, mat, lightMats.length);
     lightMats.forEach((m, i) => inst.setMatrixAt(i, m));
     scene.add(inst);
     disp.push(geo, mat);
+    const dot = softDotTexture();
+    const gg = new THREE.BufferGeometry().setFromPoints(tunnelGlow);
+    const gm = new THREE.PointsMaterial({ color: new THREE.Color(0xffb236).multiplyScalar(0.9), map: dot, size: 2.4, transparent: true,
+      depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    scene.add(new THREE.Points(gg, gm));
+    const pg = new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2);
+    const pm = new THREE.MeshBasicMaterial({ map: dot, color: new THREE.Color(0xffc455).multiplyScalar(sky.lampsOn ? 0.24 : 0.14), transparent: true,
+      depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
+    const pi = new THREE.InstancedMesh(pg, pm, tunnelPools.length);
+    tunnelPools.forEach((m, i) => pi.setMatrixAt(i, m));
+    pi.renderOrder = 1;
+    pi.frustumCulled = false;
+    scene.add(pi);
+    disp.push(dot, gg, gm, pg, pm);
   }
 
   // Ground between everything (seen through alleys and gaps).
