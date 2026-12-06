@@ -1126,7 +1126,7 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .pf-t-prog { font: 700 12px var(--font-display); letter-spacing: 0.08em; text-transform: uppercase; }
 
 /* ---- Results: XP strip. ---- */
-.xp-strip { position: relative; display: flex; align-items: center; gap: 14px; margin-top: 14px; padding: 10px 14px; background: rgba(8, 14, 18, 0.55); border: 1px solid var(--line); }
+.xp-strip { position: relative; display: flex; align-items: center; gap: 14px; margin: 4px 0 16px; padding: 10px 14px; background: rgba(8, 14, 18, 0.55); border: 1px solid var(--line); }
 .xs-face { flex: none; width: 56px; height: 56px; padding: 2px; background: radial-gradient(circle at 42% 32%, #3d505d, #10181d 74%); border: 1px solid rgba(255, 255, 255, 0.28); }
 .xs-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .xs-row { display: flex; align-items: baseline; gap: 12px; }
