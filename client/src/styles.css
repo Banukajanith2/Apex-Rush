@@ -183,34 +183,36 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45); }
 .gauge-svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .dial-rim { fill: none; stroke: rgba(175, 225, 240, 0.35); stroke-width: 1.5; }
-.dial-track { fill: none; stroke: rgba(143, 230, 255, 0.1); stroke-width: 10; stroke-linecap: round; }
+.dial-track { fill: none; stroke: rgba(255, 80, 70, 0.1); stroke-width: 10; stroke-linecap: round; }
 .dial-speed { fill: none; stroke: url(#dialArc); stroke-width: 10; stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: 1;
-  filter: drop-shadow(0 0 5px rgba(80, 200, 255, 0.65)); transition: stroke 0.25s; }
-.hud-gauge.active .dial-speed { stroke: var(--accent); filter: drop-shadow(0 0 7px rgba(255, 178, 26, 0.85)); }
-.dial-tip-glow { fill: rgba(190, 240, 255, 0.35); filter: blur(2.5px); }
+  filter: drop-shadow(0 0 5px rgba(255, 60, 50, 0.65)); transition: stroke 0.25s; }
+/* Nitro firing: the speed arc turns yellow. */
+.hud-gauge.active .dial-speed { stroke: #ffd60a; filter: drop-shadow(0 0 7px rgba(255, 214, 10, 0.85)); }
+.dial-tip-glow { fill: rgba(255, 150, 130, 0.4); filter: blur(2.5px); }
 .dial-tip-core { fill: #fff; }
-.hud-gauge.active .dial-tip-glow { fill: rgba(255, 200, 90, 0.55); }
+.hud-gauge.active .dial-tip-glow { fill: rgba(255, 225, 90, 0.6); }
 .dial-tick { stroke: rgba(200, 225, 235, 0.25); stroke-width: 1.4; transition: stroke 0.15s; }
 .dial-tick.major { stroke-width: 2.4; }
-.dial-tick.on { stroke: var(--ice); }
+.dial-tick.on { stroke: #ff7b6e; }
+.hud-gauge.active .dial-tick.on { stroke: #ffe066; }
 .dial-tick.red { stroke: rgba(255, 90, 70, 0.45); }
-.dial-tick.red.on { stroke: #ff5a46; }
+.dial-tick.red.on { stroke: #ff1f1f; }
 .dial-num { fill: rgba(220, 235, 242, 0.55); font: 700 italic 11px var(--font-display); text-anchor: middle; }
-.hud { --nitro: #7f8dff; --nitro-hi: #b9c1ff; }
-/* Nitro ring: its own violet-blue (the speed arc is cyan), amber while it fires. */
-.nitro-cells path { fill: none; stroke: rgba(127, 141, 255, 0.15); stroke-width: 9; transition: stroke 0.2s; }
-.nitro-cells path.on { stroke: var(--nitro); filter: drop-shadow(0 0 4px rgba(127, 141, 255, 0.75)); }
-.hud-gauge.active .nitro-cells path.on { stroke: var(--accent); filter: drop-shadow(0 0 4px rgba(255, 178, 26, 0.8)); }
+.hud { --nitro: #2f8fff; --nitro-hi: #9fd2ff; }
+/* Nitro ring: blue (the speed arc is red, yellow while nitro fires); brighter blue while it fires. */
+.nitro-cells path { fill: none; stroke: rgba(47, 143, 255, 0.15); stroke-width: 9; transition: stroke 0.2s; }
+.nitro-cells path.on { stroke: var(--nitro); filter: drop-shadow(0 0 4px rgba(47, 143, 255, 0.8)); }
+.hud-gauge.active .nitro-cells path.on { stroke: var(--nitro-hi); filter: drop-shadow(0 0 6px rgba(47, 143, 255, 1)); }
 /* Full tank: the whole ring pulses. On the group, not the cells: swapping the cells' animation back to the intro's
    cellIgnite when the tank stopped being full replayed it, and its backwards delay hid every cell for up to 1 s. */
 .hud-gauge.full .nitro-cells path.on { stroke: var(--nitro-hi); }
 .hud-gauge.full .nitro-cells { animation: cellPulse 0.9s ease-in-out infinite; }
 @keyframes cellPulse { 50% { opacity: 0.7; } }
-.dial-nitro path { fill: rgba(127, 141, 255, 0.25); transition: fill 0.25s; }
+.dial-nitro path { fill: rgba(47, 143, 255, 0.3); transition: fill 0.25s; }
 .dial-nitro .dial-nitro-bolt { fill: rgba(10, 16, 20, 0.9); }
-.hud-gauge.full .dial-nitro path:first-child { fill: var(--nitro-hi); filter: drop-shadow(0 0 4px rgba(127, 141, 255, 0.95)); }
-.hud-gauge.active .dial-nitro path:first-child { fill: var(--accent); filter: drop-shadow(0 0 5px rgba(255, 178, 26, 0.9)); }
-.dial-flash { fill: none; stroke: var(--accent); stroke-width: 0; opacity: 0; }
+.hud-gauge.full .dial-nitro path:first-child { fill: var(--nitro-hi); filter: drop-shadow(0 0 4px rgba(47, 143, 255, 0.95)); }
+.hud-gauge.active .dial-nitro path:first-child { fill: var(--nitro-hi); filter: drop-shadow(0 0 6px rgba(47, 143, 255, 1)); }
+.dial-flash { fill: none; stroke: #ffd60a; stroke-width: 0; opacity: 0; }
 .hud-speed { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; pointer-events: none; }
 .hud-speed-n { font: 800 italic calc(var(--dial) * 0.27) / 0.9 var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: 0.01em;
   margin-top: -6%; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }

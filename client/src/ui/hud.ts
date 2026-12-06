@@ -155,7 +155,7 @@ export class Hud {
     const arc = (a0: number, a1: number, r: number): string => `M${pt(a0, r)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} ${a1 > a0 ? 1 : 0} ${pt(a1, r)}`;
     const dial = el('svg', { viewBox: '-110 -110 220 220', class: 'gauge-svg' });
     el('defs', {}, dial).innerHTML = `<radialGradient id="dialFace"><stop offset="0.55" stop-color="#101a20" stop-opacity="0.82"/><stop offset="1" stop-color="#060b0e" stop-opacity="0.92"/></radialGradient>
-      <linearGradient id="dialArc" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#2fb8ff"/><stop offset="0.6" stop-color="#8fe6ff"/><stop offset="1" stop-color="#e8fbff"/></linearGradient>`;
+      <linearGradient id="dialArc" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#a8101c"/><stop offset="0.55" stop-color="#ff3b30"/><stop offset="1" stop-color="#ff9d8a"/></linearGradient>`;
     el('circle', { r: 104, fill: 'url(#dialFace)', class: 'dial-face' }, dial);
     el('circle', { r: 104, class: 'dial-rim' }, dial);
     el('path', { d: arc(135, 405, R), class: 'dial-track' }, dial);
