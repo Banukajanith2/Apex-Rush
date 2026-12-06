@@ -181,7 +181,7 @@ export function xpStrip(ctx: MenuCtx, xp: XpGain): HTMLElement {
       : null,
   );
   let level = a.level;
-  const t0 = performance.now() + 700;
+  const t0 = performance.now() + 250;
   const dur = 1500;
   const step = (): void => {
     if (!box.isConnected && performance.now() > t0 + 200) return;

@@ -583,7 +583,7 @@ export class App implements M.MenuCtx, DevHost {
           else this.mainMenu();
         },
       });
-    }, 1200);
+    }, 600);
   }
 
   /** Dev test race finished: show the results screen without touching the save. */
@@ -595,7 +595,7 @@ export class App implements M.MenuCtx, DevHost {
       this.race.hud.clearCenter();
       this.audio.pauseRace(true);
       M.resultsScreen(this, view, { retry: () => this.startDevRace(this.lastDev!), menu: () => this.mainMenu() });
-    }, 1200);
+    }, 600);
   }
 
   // ---- Attract mode (menu background) ------------------------------------------

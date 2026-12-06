@@ -153,6 +153,8 @@ export interface RaceSession {
 const GRID_SPACING = 9;
 /** Multiplayer: once the first player finishes, the others have this long before results are final. */
 export const MP_FINISH_GRACE = 30;
+/** Singleplayer: seconds after the player finishes before the results (cars still racing get estimated times). */
+export const FINISH_GRACE = 2.5;
 const GRID_LANES = [-4, 4, 0];
 
 export function createRaceTrack(cfg: RaceConfig): Track {
@@ -284,7 +286,7 @@ export class LocalRaceSession implements RaceSession {
         if (playersDone || this.finishGrace > MP_FINISH_GRACE) this.finishRace();
       } else {
         const allDone = this.racers.every((r) => r.finished);
-        if (allDone || this.finishGrace > 6) this.finishRace();
+        if (allDone || this.finishGrace > FINISH_GRACE) this.finishRace();
       }
     }
   }
