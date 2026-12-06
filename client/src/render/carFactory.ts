@@ -194,6 +194,76 @@ const archRadius = (d: Design): number => d.wheelR + 0.035;
 const zAt = (d: Design, t: number): number => -d.length / 2 + t * d.length + d.shift;
 const tAt = (d: Design, z: number): number => (z + d.length / 2 - d.shift) / d.length;
 
+/**
+ * Bonnet scoop in its own frame (y up from the bonnet, -z = forward): half width `hw`, mouth height `hh`, length
+ * `len`. The top is nearly flat with rounded shoulders (a round dome looked wrong, user); its height falls from the mouth to nothing at the back; its edges sink
+ * 2.5 cm so it grows out of the bonnet. The mouth: a gloss ring and a mesh panel set 1.5 cm back.
+ */
+function scoopGeometry(hw: number, hh: number, len: number): { shell: THREE.BufferGeometry; surround: THREE.BufferGeometry; mesh: THREE.BufferGeometry } {
+  const NU = 16;
+  const NX = 21;
+  const SINK = 0.025;
+  const halfW = (u: number): number => hw * (1 - 0.16 * u);
+  const height = (u: number): number => hh * (1 - Math.pow(u, 1.7)) + 0.002;
+  const arch = (x: number, w: number, h: number): number => h * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x / w), 3.6)), 0.42) - SINK * Math.pow(Math.abs(x / w), 3);
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (let j = 0; j < NU; j++) {
+    const u = j / (NU - 1);
+    const z = -len / 2 + u * len;
+    const w = halfW(u);
+    const hgt = height(u);
+    for (let i = 0; i < NX; i++) {
+      const x = -w + (2 * w * i) / (NX - 1);
+      pos.push(x, arch(x, w, hgt) - (u > 0.9 ? (u - 0.9) * 0.15 : 0), z);
+      uv.push(i / (NX - 1), u);
+    }
+  }
+  for (let j = 0; j < NU - 1; j++) {
+    for (let i = 0; i < NX - 1; i++) {
+      const a = j * NX + i;
+      idx.push(a, a + NX, a + 1, a + 1, a + NX, a + NX + 1);
+    }
+  }
+  const shell = new THREE.BufferGeometry();
+  shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  shell.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  shell.setIndex(idx);
+  shell.computeVertexNormals();
+  // The mouth outline (front section), and the opening inside it.
+  // Mouth outlines, closed along their own bottom edge (closing straight across from the arch's ends left only a
+  // thin slit open). The opening keeps 6 cm in from the sides so it stays inside the outer outline; its lower lip
+  // curves up towards the corners (a wide, smile-shaped mouth).
+  const outline = (w: number, h: number, base: number, inset: number): THREE.Vector2[] => {
+    const pts: THREE.Vector2[] = [];
+    const side = inset > 0 ? 0.06 : 0;
+    const lip = (x: number): number => base + (inset > 0 ? 0.03 * Math.pow(x / w, 2) : 0);
+    const N = 24;
+    for (let i = 0; i <= N; i++) {
+      const x = -w + side + ((2 * (w - side)) * i) / N;
+      pts.push(new THREE.Vector2(x, Math.max(lip(x) + 0.01, arch(x, w, h) - inset)));
+    }
+    for (let i = N - 1; i >= 1; i--) {
+      const x = -w + side + ((2 * (w - side)) * i) / N;
+      pts.push(new THREE.Vector2(x, lip(x)));
+    }
+    return pts;
+  };
+  const w0 = halfW(0);
+  const h0 = height(0);
+  const outer = outline(w0, h0, -SINK, 0);
+  const inner = outline(w0, h0, -0.012, 0.018);
+  const ring = new THREE.Shape(outer);
+  ring.holes.push(new THREE.Path([...inner].reverse()));
+  const surround = new THREE.ShapeGeometry(ring).rotateY(Math.PI).translate(0, 0, -len / 2 - 0.001);
+  const mesh = new THREE.ShapeGeometry(new THREE.Shape(inner)).rotateY(Math.PI).translate(0, 0, -len / 2 + 0.015);
+  // The mesh texture repeats every 4 cm.
+  const muv = mesh.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < muv.count; i++) muv.setXY(i, muv.getX(i) / 0.04, muv.getY(i) / 0.04);
+  return { shell, surround, mesh };
+}
+
 function section(d: Design, t: number): Sec {
   const k = d.body;
   let yb = interp(k, 1, t);
@@ -483,7 +553,6 @@ function tiled(w: number, h: number, l: number, cell: number): THREE.BufferGeome
 
 function buildDesign(d: Design): BuiltDesign {
   const parts = new PartList();
-  const L = d.length;
   const archR = archRadius(d);
 
   // Stations: uniform plus a pair either side of each arch edge so the cut-out is crisp.
@@ -975,9 +1044,19 @@ function buildDesign(d: Design): BuiltDesign {
   if (d.scoop) {
     const t = 0.24;
     const s = S(t);
-    const slope = Math.atan2(S(t + 0.02).yt - S(t - 0.02).yt, d.length * 0.04);
-    parts.box('paint', 0.66, 0.12, 0.85, 0, s.yt + 0.03, s.z, -slope);
-    parts.box('gloss', 0.56, 0.07, 0.04, 0, s.yt + 0.055, s.z - 0.42, -slope);
+    // A bonnet scoop: a rounded dome, tallest at the front opening, blending down into the bonnet towards the
+    // windscreen, with a gloss surround and a recessed mesh in the mouth. (It was a flat box with a black slot.)
+    // Sat on the chord between the bonnet heights under its front and back ends (the bonnet curves down to the nose
+    // faster than the slope at its middle, and the mouth hung above it).
+    const SL = 0.85;
+    const f = S(tAt(d, s.z - SL / 2));
+    const b = S(tAt(d, s.z + SL / 2));
+    const tilt = Math.atan2(b.yt - f.yt, SL);
+    const cy = (f.yt + b.yt) / 2 - 0.004;
+    const sc = scoopGeometry(0.4, 0.12, SL);
+    parts.add('paint', sc.shell, 0, cy, s.z, -tilt);
+    parts.add('paint', sc.surround, 0, cy, s.z, -tilt);
+    parts.add('grille', sc.mesh, 0, cy, s.z, -tilt);
   }
   if (d.fenderVents) {
     const t = tAt(d, -d.wheelBase / 2 + archR + 0.12);
