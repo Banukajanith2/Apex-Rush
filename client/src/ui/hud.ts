@@ -163,12 +163,12 @@ export class Hud {
       const a = 135 + (v / DIAL_MAX) * 270;
       const major = v % 40 === 0;
       const t = el('line', { x1: 0, y1: 0, x2: 0, y2: 0, class: `dial-tick${major ? ' major' : ''}${v >= DIAL_RED ? ' red' : ''}` }, dial);
-      const [x1, y1] = pt(a, 78).split(' ');
-      const [x2, y2] = pt(a, major ? 69 : 73).split(' ');
+      const [x1, y1] = pt(a, 70).split(' ');
+      const [x2, y2] = pt(a, major ? 62 : 66).split(' ');
       t.setAttribute('x1', x1!); t.setAttribute('y1', y1!); t.setAttribute('x2', x2!); t.setAttribute('y2', y2!);
       this.ticks.push(t);
-      if (v % 80 === 0) {
-        const [lx, ly] = pt(a, 58).split(' ');
+      if (v % 160 === 0) {
+        const [lx, ly] = pt(a, 51).split(' ');
         el('text', { x: lx!, y: Number(ly) + 3.5, class: 'dial-num' }, dial).textContent = String(v);
       }
     }
@@ -176,11 +176,11 @@ export class Hud {
     this.speedTip = el('g', { class: 'dial-tip' }, dial);
     el('circle', { r: 9, class: 'dial-tip-glow' }, this.speedTip);
     el('circle', { r: 3.4, class: 'dial-tip-core' }, this.speedTip);
-    // Nitro: 18 cells across the bottom gap, filling left to right (from 127° down to 53°).
+    // Nitro: a ring of 18 thick cells just inside the speed arc, over the same 270°, filling clockwise.
     const cells = el('g', { class: 'nitro-cells' }, dial);
     for (let i = 0; i < 18; i++) {
-      const a0 = 127 - i * (74 / 18);
-      const c = el('path', { d: arc(a0, a0 - 74 / 18 + 1, 96), style: `--i:${i}` }, cells);
+      const a0 = 135 + i * 15;
+      const c = el('path', { d: arc(a0 + 1, a0 + 14, 78.5), style: `--i:${i}` }, cells);
       this.nitroCells.push(c);
     }
     const bolt = el('g', { class: 'dial-nitro', transform: 'translate(0 80)' }, dial);

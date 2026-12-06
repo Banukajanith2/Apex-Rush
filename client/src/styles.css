@@ -157,7 +157,7 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 @keyframes fadeUp { from { transform: translateY(12px); opacity: 0; } }
 @keyframes cellIgnite {
   0% { opacity: 0; stroke-width: 2; }
-  35% { opacity: 1; stroke: #ffd36b; stroke-width: 11; filter: drop-shadow(0 0 4px rgba(255, 178, 26, 0.9)); }
+  35% { opacity: 1; stroke: #ffd36b; stroke-width: 13; filter: drop-shadow(0 0 4px rgba(255, 178, 26, 0.9)); }
 }
 @keyframes digitsBoot { 0% { opacity: 0; } 20% { opacity: 1; } 35% { opacity: 0.2; } 50% { opacity: 1; } 62% { opacity: 0.4; } 75% { opacity: 1; } }
 
@@ -196,14 +196,19 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .dial-tick.red { stroke: rgba(255, 90, 70, 0.45); }
 .dial-tick.red.on { stroke: #ff5a46; }
 .dial-num { fill: rgba(220, 235, 242, 0.55); font: 700 italic 11px var(--font-display); text-anchor: middle; }
-.nitro-cells path { fill: none; stroke: rgba(143, 230, 255, 0.14); stroke-width: 7; transition: stroke 0.2s; }
-.nitro-cells path.on { stroke: var(--ice); filter: drop-shadow(0 0 3px rgba(143, 230, 255, 0.6)); }
+.hud { --nitro: #7f8dff; --nitro-hi: #b9c1ff; }
+/* Nitro ring: its own violet-blue (the speed arc is cyan), amber while it fires. */
+.nitro-cells path { fill: none; stroke: rgba(127, 141, 255, 0.15); stroke-width: 9; transition: stroke 0.2s; }
+.nitro-cells path.on { stroke: var(--nitro); filter: drop-shadow(0 0 4px rgba(127, 141, 255, 0.75)); }
 .hud-gauge.active .nitro-cells path.on { stroke: var(--accent); filter: drop-shadow(0 0 4px rgba(255, 178, 26, 0.8)); }
-.hud-gauge.full .nitro-cells path.on { stroke: #c9f4ff; animation: cellPulse 0.9s ease-in-out infinite; }
-@keyframes cellPulse { 50% { opacity: 0.75; filter: drop-shadow(0 0 6px rgba(143, 230, 255, 0.95)); } }
-.dial-nitro path { fill: rgba(143, 230, 255, 0.22); transition: fill 0.25s; }
+/* Full tank: the whole ring pulses. On the group, not the cells: swapping the cells' animation back to the intro's
+   cellIgnite when the tank stopped being full replayed it, and its backwards delay hid every cell for up to 1 s. */
+.hud-gauge.full .nitro-cells path.on { stroke: var(--nitro-hi); }
+.hud-gauge.full .nitro-cells { animation: cellPulse 0.9s ease-in-out infinite; }
+@keyframes cellPulse { 50% { opacity: 0.7; } }
+.dial-nitro path { fill: rgba(127, 141, 255, 0.25); transition: fill 0.25s; }
 .dial-nitro .dial-nitro-bolt { fill: rgba(10, 16, 20, 0.9); }
-.hud-gauge.full .dial-nitro path:first-child { fill: var(--ice); filter: drop-shadow(0 0 4px rgba(143, 230, 255, 0.9)); }
+.hud-gauge.full .dial-nitro path:first-child { fill: var(--nitro-hi); filter: drop-shadow(0 0 4px rgba(127, 141, 255, 0.95)); }
 .hud-gauge.active .dial-nitro path:first-child { fill: var(--accent); filter: drop-shadow(0 0 5px rgba(255, 178, 26, 0.9)); }
 .dial-flash { fill: none; stroke: var(--accent); stroke-width: 0; opacity: 0; }
 .hud-speed { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; pointer-events: none; }
