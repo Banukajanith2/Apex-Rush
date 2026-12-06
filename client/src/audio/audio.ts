@@ -658,6 +658,22 @@ export class AudioEngine {
     this.hornVoice = v;
   }
 
+  /** Another player's horn (online), heard from their car: quieter with distance, panned to its side. */
+  hornAt(distance: number, pan: number): void {
+    if (!this.ctx) return;
+    const vol = 0.75 * Math.min(1, 14 / (14 + Math.max(0, distance - 6)));
+    if (vol < 0.03) return;
+    const v = this.play('race/horn', vol);
+    if (!v) {
+      this.tone('square', 415, 415, 0.5, 0.05 * vol);
+      return;
+    }
+    const p = this.ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    v.gain.disconnect();
+    v.gain.connect(p).connect(this.raceBus);
+  }
+
   /** `draft`: 0-1 slipstream strength (an airy swell on the wind loop). */
   /**
    * Passing a roadside object (Burnout-style pass-by): a band-passed noise swell that sweeps down in pitch as it goes

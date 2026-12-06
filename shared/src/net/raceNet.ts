@@ -55,6 +55,11 @@ const MAX_PLAUSIBLE_SPEED = 120;
  * Multiplayer host: the authoritative race. Its own car and the bots are simulated here; other players'
  * cars come from their snapshots, interpolated INTERP_DELAY behind. Sends the world to everyone 20 times a second.
  */
+/** A horn: the racer index that honked (guests send an empty one to the host, which fills it in). */
+interface HornMsg {
+  i: number;
+}
+
 export class HostRaceSession extends LocalRaceSession {
   private readonly buffers = new Map<number, SnapshotBuffer>();
   private readonly clocks = new Map<number, ClockSync>();
@@ -78,7 +83,22 @@ export class HostRaceSession extends LocalRaceSession {
     this.offs.push(
       transport.on('car', (d, from) => this.onCar(d as CarMsg, from)),
       transport.on('fin', (d, from) => this.onFin(d as FinMsg, from)),
+      transport.on('horn', (_d, from) => this.onHornMsg(from)),
     );
+  }
+
+  /** A guest honked: play it here and pass it on to the other guests. */
+  private onHornMsg(from: PeerId): void {
+    const i = this.indexOf.get(from);
+    if (i === undefined || !this.hornAllowed(i, this.now())) return;
+    this.onHorn?.(i);
+    const others = [...this.indexOf.keys()].filter((p) => p !== from);
+    if (others.length) this.transport.send('horn', { i } satisfies HornMsg, others);
+  }
+
+  override honk(): void {
+    if (!this.hornAllowed(this.localIndex, this.now())) return;
+    this.transport.send('horn', { i: this.localIndex } satisfies HornMsg);
   }
 
   private onCar(m: CarMsg, from: PeerId): void {
@@ -196,7 +216,18 @@ export class NetworkRaceSession extends LocalRaceSession {
     this.autoClose = false;
     this.buffers = this.racers.map(() => new SnapshotBuffer(this.track.length));
     this.lastHostMessage = now();
-    this.offs.push(transport.on('world', (d, from) => from === hostId && this.onWorld(d as WorldMsg)));
+    this.offs.push(
+      transport.on('world', (d, from) => from === hostId && this.onWorld(d as WorldMsg)),
+      transport.on('horn', (d, from) => {
+        const i = (d as HornMsg | null)?.i;
+        if (from !== hostId || typeof i !== 'number' || i === this.localIndex || !this.racers[i]) return;
+        if (this.hornAllowed(i, this.now())) this.onHorn?.(i);
+      }),
+    );
+  }
+
+  override honk(): void {
+    if (this.hornAllowed(this.localIndex, this.now())) this.transport.send('horn', {}, this.hostId);
   }
 
   private onWorld(m: WorldMsg): void {

@@ -145,6 +145,16 @@ export class RaceScreen {
     const s = rc.session;
     this.frameEvents = s.racers.map(() => 0);
     this.frameStrength = s.racers.map(() => 0);
+    // Online horns: heard at the car that honked, relative to the camera.
+    s.onHorn = (i) => {
+      const v = rc.views[i];
+      if (!v || rc.paused) return;
+      const cam = rc.camera;
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
+      const to = v.position.clone().sub(cam.position);
+      const dist = to.length();
+      deps.audio.hornAt(dist, right.dot(to.normalize()) * 0.8);
+    };
     this.effects = new Effects(rc.world.scene, rc.camera, rc.views, s.racers, deps.trailColor);
     this.effects.setDensity(deps.renderer.profile.particles);
     const isTT = setup.config.mode === 'timetrial';
@@ -449,7 +459,11 @@ export class RaceScreen {
         countdown: s.phase === 'countdown',
         countdownLeft: s.phase === 'countdown' ? s.countdown : 0,
       });
-      if (this.deps.keyboard.consume('KeyH') && !s.over) a.horn();
+      if (this.deps.keyboard.consume('KeyH') && !s.over) {
+        a.horn();
+        // Online: everyone else hears it at your car.
+        s.honk();
+      }
     }
     const fr = s.racers[rc.focus]!;
     const ev = this.frameEvents[rc.focus]!;

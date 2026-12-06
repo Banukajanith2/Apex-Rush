@@ -168,6 +168,41 @@ describe('multiplayer race over the memory transport', () => {
 });
 
 describe('multiplayer disconnects', () => {
+  it('a horn reaches every other player, marked with the honking car, and is rate limited', async () => {
+    const { rooms, lobbies } = await lobbyOfThree();
+    lobbies[1]!.setPick({ ready: true });
+    lobbies[2]!.setPick({ ready: true });
+    await flush();
+    let start: RaceStart | null = null;
+    lobbies[0]!.onStart = (s) => (start = s);
+    lobbies[0]!.start(7);
+    await flush();
+    let clock = 0;
+    const now = (): number => clock;
+    const sessions: LocalRaceSession[] = rooms.map((room, i) => {
+      const cfg = multiplayerConfig(start!, room.transport.selfId, i === 0);
+      return i === 0 ? new HostRaceSession(cfg, room.transport, now) : new NetworkRaceSession(cfg, room.transport, room.hostId!, now);
+    });
+    const heard: number[][] = sessions.map(() => []);
+    sessions.forEach((s, k) => (s.onHorn = (i) => heard[k]!.push(i)));
+    // Guest 1 honks: the host and guest 2 hear guest 1's car; guest 1 doesn't hear itself twice.
+    sessions[1]!.honk();
+    await flush();
+    const g1 = sessions[1]!.localIndex;
+    expect(heard[0]).toEqual([g1]);
+    expect(heard[2]).toEqual([g1]);
+    expect(heard[1]).toEqual([]);
+    // A second honk straight away is dropped; after 0.3 s it goes through.
+    sessions[1]!.honk();
+    await flush();
+    expect(heard[0]).toEqual([g1]);
+    clock += 0.4;
+    sessions[0]!.honk();
+    await flush();
+    expect(heard[1]).toEqual([sessions[0]!.localIndex]);
+    expect(heard[2]).toEqual([g1, sessions[0]!.localIndex]);
+  });
+
   it('a guest that goes silent mid-race is dropped and ranks last on every screen', async () => {
     const { rooms, lobbies } = await lobbyOfThree();
     lobbies[0]!.setSettings({ trackId: 'skyline', laps: 1 });

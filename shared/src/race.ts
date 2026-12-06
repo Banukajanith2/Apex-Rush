@@ -165,6 +165,9 @@ export class LocalRaceSession implements RaceSession {
   raceTime = 0;
   readonly racers: Racer[] = [];
   readonly localIndex: number;
+  /** Multiplayer: another racer honked (index into `racers`). The client plays it at that car. */
+  onHorn: ((index: number) => void) | null = null;
+  private readonly lastHorn = new Map<number, number>();
   over = false;
   /** Seconds after the local finisher before results are forced. */
   protected finishGrace = -1;
@@ -229,6 +232,17 @@ export class LocalRaceSession implements RaceSession {
       this.sorted.push(racer);
     });
   }
+  /** The local player honked: online sessions send it to the others (offline there is no one to tell). */
+  honk(): void {}
+
+  /** At most one horn per racer every 0.3 s (`now` in seconds), so a held key or a bad peer can't flood the channel. */
+  protected hornAllowed(index: number, now: number): boolean {
+    const last = this.lastHorn.get(index) ?? -Infinity;
+    if (now - last < 0.3) return false;
+    this.lastHorn.set(index, now);
+    return true;
+  }
+
 
   setInput(index: number, input: Input): void {
     const r = this.racers[index];
