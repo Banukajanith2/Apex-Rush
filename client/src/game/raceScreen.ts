@@ -447,6 +447,7 @@ export class RaceScreen {
         nitro: local.car.nitroActive,
         airborne: local.car.airborne,
         countdown: s.phase === 'countdown',
+        countdownLeft: s.phase === 'countdown' ? s.countdown : 0,
       });
       if (this.deps.keyboard.consume('KeyH') && !s.over) a.horn();
     }

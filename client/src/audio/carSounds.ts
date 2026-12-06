@@ -33,6 +33,8 @@ export interface CarSoundBank {
 
 /** Seconds cut off the end of a gear clip: the recordings fade or start the next shift there. */
 const GEAR_TAIL = 0.25;
+/** Seconds from the starter turning to the engine running (the crank part of start.mp3). */
+const CRANK_TIME = 1.05;
 /** Crossfade lengths, seconds. */
 const XF_LOOP = 0.16;
 const XF_SHIFT = 0.07;
@@ -72,6 +74,8 @@ export interface PlayerEngineInput {
   airborne: boolean;
   /** True while waiting on the grid. */
   countdown: boolean;
+  /** Seconds until GO (0 once racing). */
+  countdownLeft: number;
 }
 
 /** The player's engine: door, start, idle, gear pulls synced to speed, lift-off, and revs on the grid. */
@@ -83,6 +87,9 @@ export class PlayerEngine {
   private lastT: number;
   private rev: AudioBufferSourceNode | null = null;
   private lastRev = -1;
+  private revEnded = 0;
+  /** Automatic revs played on the grid so far (rev-1, rev-2, rev-3). */
+  private autoRevs = 0;
   private seekAt = 0;
   private readonly startAt: number;
   private disposed = false;
@@ -190,30 +197,48 @@ export class PlayerEngine {
     if (this.cur) this.setRate(1);
   }
 
-  /** On the grid: idle, and a blip for every press of the throttle (one after another while it's held). */
+  /**
+   * On the grid, after the starter: the engine revs on its own (rev-1, rev-2, rev-3 in order) while the countdown
+   * leaves room, then idles until GO. Holding W on the grid adds more blips, one after another.
+   */
   private updateGrid(i: PlayerEngineInput, now: number): void {
-    if (i.throttle > 0.1 && now - this.startAt > 1.3 && !this.rev) {
-      let n = Math.floor(Math.random() * 3);
-      if (n === this.lastRev) n = (n + 1) % 3;
-      this.lastRev = n;
-      const buf = this.bank.buffers.get(`rev-${n + 1}` as CarClip);
-      if (!buf) return;
-      const src = this.ctx.createBufferSource();
-      src.buffer = buf;
-      const g = this.ctx.createGain();
-      g.gain.value = this.bank.gains.get(`rev-${n + 1}` as CarClip) ?? 1;
-      src.connect(g).connect(this.out);
-      src.start();
-      src.onended = () => {
-        g.disconnect();
-        if (this.rev === src) this.rev = null;
-      };
-      this.rev = src;
-      // The idle dips under the blip.
-      this.cur?.gain.gain.setTargetAtTime(this.cur.level * 0.45, now, 0.05);
-    } else if (!this.rev && this.cur) {
-      this.cur.gain.gain.setTargetAtTime(this.cur.level, now, 0.15);
+    const cranked = now - this.startAt > CRANK_TIME;
+    if (cranked && !this.rev && now - this.revEnded > 0.1) {
+      let n = -1;
+      if (this.autoRevs < 3 && i.countdownLeft > 0.55) n = this.autoRevs++;
+      else if (i.throttle > 0.1) {
+        n = Math.floor(Math.random() * 3);
+        if (n === this.lastRev) n = (n + 1) % 3;
+      }
+      if (n >= 0) {
+        this.playRev(n, now);
+        return;
+      }
     }
+    if (!this.rev && this.cur) this.cur.gain.gain.setTargetAtTime(this.cur.level, now, 0.15);
+  }
+
+  private playRev(n: number, now: number): void {
+    const clip = `rev-${n + 1}` as CarClip;
+    const buf = this.bank.buffers.get(clip);
+    if (!buf) return;
+    this.lastRev = n;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const g = this.ctx.createGain();
+    g.gain.value = this.bank.gains.get(clip) ?? 1;
+    src.connect(g).connect(this.out);
+    src.start();
+    src.onended = () => {
+      g.disconnect();
+      if (this.rev === src) {
+        this.rev = null;
+        this.revEnded = this.ctx.currentTime;
+      }
+    };
+    this.rev = src;
+    // The idle dips under the blip.
+    this.cur?.gain.gain.setTargetAtTime(this.cur.level * 0.45, now, 0.05);
   }
 
   private stopRev(): void {

@@ -181,7 +181,8 @@ export class LocalRaceSession implements RaceSession {
       const car = createCarState();
       const s = L - 6 - i * GRID_SPACING;
       placeCar(car, s, config.racers.length === 1 ? 0 : GRID_LANES[i % 3]!, 0);
-      car.nitro = 20;
+      // An empty tank at the start (user): the first gears are heard, not skipped with nitro.
+      car.nitro = 0;
       const baseStats = carStats(rc.carId, !!config.balancedCars);
       const progress = new RacerProgress(this.track);
       progress.init(car.s);

@@ -46,7 +46,7 @@ const PLAYER_ENGINE_LEVEL = 0.85;
 /** Drift screech samples. */
 const DRIFT_LEVEL = 0.5;
 /** The door shuts, then the starter turns this many seconds later. */
-const DOOR_TO_START = 0.65;
+const DOOR_TO_START = 0.5;
 
 /** The player's car for a race: its engine plays samples instead of the synth voice. */
 export interface PlayerCarSound {
