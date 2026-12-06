@@ -31,6 +31,7 @@ import { LocalStorageSaveStore, type SaveData, type SaveStore } from './save/sav
 import { h } from './ui/dom';
 import { MenuNav } from './ui/nav';
 import * as M from './ui/menus';
+import { wornVinyl } from './ui/paint';
 import { DevPanel, type DevHost, type DevRaceOptions } from './ui/devPanel';
 import { CAMPAIGN_LENGTH, CARS, cleanUpgrades, countsForStats, maxUpgrades, stockUpgrades, humansIn, outcomeOf, parseRoomCode } from '@apex/shared';
 import { playerStats } from './net/playerStats';
@@ -285,7 +286,7 @@ export class App implements M.MenuCtx, DevHost {
   private playerChoice(): PlayerChoice {
     const s = this.save;
     const id = s.selectedCar;
-    return { name: s.playerName, carId: id, color: PAINTS[s.carColors[id] ?? 0]!.hex, vinyl: s.carVinyls[id] ?? 0, upgrades: cleanUpgrades(id, s.upgrades[id]) };
+    return { name: s.playerName, carId: id, color: PAINTS[s.carColors[id] ?? 0]!.hex, vinyl: wornVinyl(s, id), upgrades: cleanUpgrades(id, s.upgrades[id]) };
   }
 
   startCampaign(level: number): void {

@@ -1,5 +1,5 @@
 import { CARS, MAX_PLAYERS, PAINT_COST, PAINTS, ROOM_ERROR_TEXT, TRACKS, getCarDef, getTrackDef, parseRoomCode, type LobbySettings, type PlayerPick, type RoomError, type TimeOfDay } from '@apex/shared';
-import { repaint } from './paint';
+import { repaint, wornVinyl } from './paint';
 import { NetClient } from '../net/netClient';
 import { playerStats } from '../net/playerStats';
 import { profilePanel, rankLadder } from './profile';
@@ -39,7 +39,7 @@ function playerName(ctx: MenuCtx): string {
 /** The car and paint this player brings to a room (their garage choice). */
 function pickOf(ctx: MenuCtx): PlayerPick {
   const s = ctx.save;
-  return { carId: s.selectedCar, color: PAINTS[s.carColors[s.selectedCar] ?? 0]!.hex, vinyl: s.carVinyls[s.selectedCar] ?? 0, ready: false };
+  return { carId: s.selectedCar, color: PAINTS[s.carColors[s.selectedCar] ?? 0]!.hex, vinyl: wornVinyl(s, s.selectedCar), ready: false };
 }
 
 /** Keep the typed name in the save (localStorage). Empty input keeps the previous name. */
@@ -186,7 +186,7 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
   // Car and paint: your own cars, remembered in the save like the garage choice.
   const carName = h('b', { class: 'mp-car-name' });
   const swatches = h('div', { class: 'mp-swatches' });
-  const myPick = (): PlayerPick => ({ carId: save.selectedCar, color: PAINTS[save.carColors[save.selectedCar] ?? 0]!.hex, vinyl: save.carVinyls[save.selectedCar] ?? 0, ready: false });
+  const myPick = (): PlayerPick => ({ carId: save.selectedCar, color: PAINTS[save.carColors[save.selectedCar] ?? 0]!.hex, vinyl: wornVinyl(save, save.selectedCar), ready: false });
   // A click marks a paint; the coins are only taken on Confirm (like the garage).
   let pendingPaint: number | null = null;
   const renderCar = (): void => {

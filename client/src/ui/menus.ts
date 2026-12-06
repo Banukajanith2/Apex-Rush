@@ -15,7 +15,11 @@ import {
   tierOf,
   STAT_KEYS,
   PAINT_COST,
+  SHOP_VINYLS,
+  TIERS,
   VINYLS,
+  vinylRank,
+  vinylsFor,
   cleanUpgrades,
   stockUpgrades,
   upgradeCost,
@@ -34,7 +38,7 @@ import type { NetInfo, RaceResult } from '../game/raceScreen';
 import type { GarageScene } from '../render/garage';
 import { fmtTime, h, hexColor, ordinal, svgEl } from './dom';
 import { ICONS } from './icons';
-import { ownsVinyl, repaint, unlockVinyl, wearVinyl } from './paint';
+import { ownsVinyl, repaint, unlockVinyl, wearVinyl, wornVinyl } from './paint';
 import { vinylThumb } from '../render/carFactory';
 import { rankUpdate } from './rank';
 import type { StatsChange } from '../net/playerStats';
@@ -489,7 +493,7 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
   let pendingPaint: number | null = null;
   /** Body graphics being previewed on an owned car, not paid for yet. */
   let pendingVinyl: number | null = null;
-  const vinylOf = (id: CarId): number => s.carVinyls[id] ?? 0;
+  const vinylOf = (id: CarId): number => wornVinyl(s, id);
   const upgrade = (k: StatKey): void => {
     const u = cleanUpgrades(viewing, s.upgrades[viewing]);
     if (u[k] >= upgradeSteps(viewing, k)) return;
@@ -596,13 +600,16 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
     const applied = vinylOf(viewing);
     const shownVinyl = pendingVinyl ?? applied;
     const paintHex = PAINTS[shown()]!.hex;
+    const tierName = (i: number): string => TIERS.find((t) => t.id === vinylRank(i))?.name ?? '';
     const tiles = h('div', { class: 'vinyl-strip' },
-      VINYLS.map((v, i) => {
+      vinylsFor(viewing).map((i) => {
+        const v = VINYLS[i]!;
         const have = ownsVinyl(s, viewing, i);
-        const tile = h('button', { class: `vinyl-tile${i === applied ? ' on' : ''}${i === shownVinyl ? ' pending' : ''}${have ? '' : ' locked'}`, 'data-nav': true, 'data-vinyl': i, title: v.name },
+        const rank = vinylRank(i);
+        const tile = h('button', { class: `vinyl-tile${i === applied ? ' on' : ''}${i === shownVinyl ? ' pending' : ''}${have ? '' : ' locked'}${rank ? ` rank rank-${rank}` : ''}`, 'data-nav': true, 'data-vinyl': i, title: rank ? `${v.name}: ${tierName(i)} rank skin` : v.name },
           h('img', { src: vinylThumb(viewing, paintHex, i), alt: '' }),
           h('span', { class: 'vt-name' }, v.name),
-          h('span', { class: 'vt-price' }, i === 0 ? 'Free' : have ? 'Unlocked' : h('span', null, svgEl(ICONS.coin, 'coin'), ` ${v.price.toLocaleString()}`)),
+          h('span', { class: 'vt-price' }, i === 0 ? 'Free' : rank ? (have ? `${tierName(i)} rank` : `Reach ${tierName(i)}`) : have ? 'Unlocked' : h('span', null, svgEl(ICONS.coin, 'coin'), ` ${v.price.toLocaleString()}`)),
         );
         tile.addEventListener('click', () => {
           ctx.audio.click();
@@ -630,7 +637,11 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
         renderInfo();
         info.querySelector<HTMLElement>(`[data-vinyl="${vinylOf(viewing)}"]`)?.focus();
       }, { cls: 'small ghost' });
-      vinylConfirm = owned
+      vinylConfirm = vinylRank(pick)
+        ? h('div', { class: 'paint-confirm' }, h('span', { class: 'dim' }, owned
+          ? `Rank skin: reach ${tierName(pick)} in multiplayer to wear it. It locks again if your rank drops.`
+          : `Rank skin: buy the car, then reach ${tierName(pick)} in multiplayer.`), cancel)
+        : owned
         ? h('div', { class: 'paint-confirm' },
           btn(ctx, h('span', null, 'Unlock design ', svgEl(ICONS.coin, 'coin'), ` ${price.toLocaleString()}`), () => {
             if (!unlockVinyl(s, ctx.audio, viewing, pick)) return;
@@ -646,7 +657,7 @@ export function garage(ctx: MenuCtx, back: () => void = () => mainMenu(ctx)): vo
     }
     const vinylBlock = h('div', { class: 'ci-vinyl' },
       h('label', null, 'Design ', h('span', { class: 'dim' }, VINYLS[shownVinyl]!.name),
-        h('span', { class: 'paint-cost' }, `${VINYLS.filter((_, i) => i > 0 && ownsVinyl(s, viewing, i)).length}/${VINYLS.length - 1} unlocked`)),
+        h('span', { class: 'paint-cost' }, `${SHOP_VINYLS.filter((i) => ownsVinyl(s, viewing, i)).length}/${SHOP_VINYLS.length} unlocked`)),
       tiles,
       vinylConfirm,
     );

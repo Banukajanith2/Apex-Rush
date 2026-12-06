@@ -1,5 +1,5 @@
 import { upgradesAt, type CarId, type CarUpgrades } from './cars.js';
-import { VINYLS } from './vinyls.js';
+import { SHOP_VINYLS } from './vinyls.js';
 import type { RaceConfig, RacerConfig } from './race.js';
 import type { TimeOfDay } from './track/track.js';
 
@@ -109,7 +109,7 @@ export function botRacer(index: number, level: number, skill: number, avoidColor
   if (color === avoidColor) color = BOT_COLORS[(level + index * 2 + 1) % BOT_COLORS.length]!;
   const carId = BOT_CARS[carTier]!;
   // Bots wear a mix of factory liveries and vinyls, so the field doesn't look the same every race.
-  const vinyl = (level * 7 + index * 3) % 3 === 0 ? 0 : 1 + ((level * 5 + index * 4) % (VINYLS.length - 1));
+  const vinyl = (level * 7 + index * 3) % 3 === 0 ? 0 : SHOP_VINYLS[(level * 5 + index * 4) % SHOP_VINYLS.length]!;
   return { id: `bot${index}`, name, carId, color, kind: 'bot', skill, vinyl, upgrades: upgradesAt(carId, botUpgradeShare(level)) };
 }
 

@@ -1,4 +1,4 @@
-import { PAINT_COST, VINYLS, type CarId } from '@apex/shared';
+import { PAINT_COST, VINYLS, rankSkinOpen, vinylRank, type CarId } from '@apex/shared';
 import type { AudioEngine } from '../audio/audio';
 import type { SaveData } from '../save/saveStore';
 
@@ -23,7 +23,16 @@ export function repaint(save: SaveData, audio: AudioEngine, id: CarId, paint: nu
 
 /** The car has this design (the factory livery always counts). */
 export function ownsVinyl(save: SaveData, id: CarId, vinyl: number): boolean {
-  return vinyl === 0 || (save.vinylsOwned[id] ?? []).includes(vinyl);
+  if (vinyl === 0) return true;
+  // Rank skins follow the current multiplayer rank: they lock again when it drops.
+  if (vinylRank(vinyl)) return rankSkinOpen(vinyl, id, save.mp.stats.points);
+  return (save.vinylsOwned[id] ?? []).includes(vinyl);
+}
+
+/** The design a car actually wears: its saved choice if still unlocked, else the factory livery. */
+export function wornVinyl(save: SaveData, id: CarId): number {
+  const v = save.carVinyls[id] ?? 0;
+  return ownsVinyl(save, id, v) ? v : 0;
 }
 
 /** Puts an unlocked design on the car (free). */
@@ -39,7 +48,7 @@ export function wearVinyl(save: SaveData, id: CarId, vinyl: number): void {
  */
 export function unlockVinyl(save: SaveData, audio: AudioEngine, id: CarId, vinyl: number): boolean {
   const price = VINYLS[vinyl]?.price ?? 0;
-  if (!save.ownedCars.includes(id) || save.coins < price) {
+  if (vinylRank(vinyl) || !save.ownedCars.includes(id) || save.coins < price) {
     audio.error();
     return false;
   }

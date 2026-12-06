@@ -1,4 +1,4 @@
-import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, cleanStats, cleanUpgrades, cleanVinyl, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
+import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, cleanStats, cleanUpgrades, cleanVinyl, vinylRank, vinylsFor, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
 import type { Quality } from '../render/renderer';
 import { cleanLog, emptyLog, type MpLog } from '../net/matchLog';
 import type { CameraMode } from '../render/chaseCamera';
@@ -135,7 +135,8 @@ export function migrate(raw: Record<string, unknown>): SaveData {
     const list = Array.isArray(vown[c.id]) ? (vown[c.id] as unknown[]).map(cleanVinyl).filter((v, i, a) => v > 0 && a.indexOf(v) === i) : [];
     if (list.length) out.vinylsOwned[c.id] = list;
     const on = cleanVinyl(vin[c.id]);
-    if (on > 0 && list.includes(on)) out.carVinyls[c.id] = on;
+    // Rank skins stay chosen even while locked (they come back with the rank); bought ones must be owned.
+    if (on > 0 && (list.includes(on) || vinylsFor(c.id).includes(on) && vinylRank(on))) out.carVinyls[c.id] = on;
   }
   return out;
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { CarId } from '@apex/shared';
+import { vinylFinish, type CarId } from '@apex/shared';
 import { drawVinyl, type VinylPen } from './vinyls';
 import { carFontsReady, grilleTexture, plateTexture, tyreTexture } from './carTextures';
 
@@ -1342,6 +1342,7 @@ class LiveryPainter {
         }
       },
       roundel: (x, y, r, fill, ink) => this.roundel(toT(x), y, r, d.number, fill, ink),
+      text: (x, y, size, str, color) => this.text(toT(x), y, size, str, color),
       base: c,
       baseCss: base,
       contrast,
@@ -1684,7 +1685,7 @@ export class ProceduralCarFactory implements CarFactory {
     });
     const paintParams = { metalness: 0.45, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04 };
     const paint = new THREE.MeshPhysicalMaterial({ ...paintParams, map: livery.tex });
-    const plain = new THREE.MeshPhysicalMaterial({ ...paintParams, color });
+    const plain = new THREE.MeshPhysicalMaterial({ ...paintParams, color: vinylFinish(vinyl) ?? color });
     const tail = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff1830).multiplyScalar(1.6), toneMapped: false });
     const owned: { dispose(): void }[] = [paint, plain, tail, livery];
 
@@ -1775,12 +1776,13 @@ export class ProceduralCarFactory implements CarFactory {
       setColor(hex: number) {
         current = hex;
         livery.draw(hex, vinylNow);
-        plain.color.setHex(hex);
+        plain.color.setHex(vinylFinish(vinylNow) ?? hex);
       },
       setVinyl(index: number) {
         if (index === vinylNow) return;
         vinylNow = index;
         livery.draw(current, vinylNow);
+        plain.color.setHex(vinylFinish(vinylNow) ?? current);
       },
       setGhost(on: boolean) {
         root.traverse((o) => {

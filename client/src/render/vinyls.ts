@@ -32,6 +32,8 @@ export interface VinylPen {
   top(fn: (g: CanvasRenderingContext2D) => void): void;
   /** A number roundel on both sides (upright text). */
   roundel(x: number, y: number, r: number, fill: string, ink: string): void;
+  /** Upright text on both sides (centred at x, y; size in metres). */
+  text(x: number, y: number, size: number, str: string, color: string): void;
   base: { h: number; s: number; l: number; lum: number };
   baseCss: string;
   contrast: string;
@@ -78,6 +80,48 @@ const mid = (p: VinylPen, x: number, k = 0.5): number => {
   const s = p.sec(x);
   return s.yb + 0.08 + (s.ys - s.yb - 0.1) * k;
 };
+
+/** Paints the whole livery canvas (sides and top) in one colour: the rank skins' fixed base. */
+function fillAll(p: VinylPen, color: string): void {
+  p.g.fillStyle = color;
+  p.g.fillRect(0, 0, p.g.canvas.width, p.g.canvas.height);
+}
+
+/**
+ * A rank shield emblem with a star (and a crown for Apex). In the top frame (`top`), x points to the tail, so it is
+ * drawn turned to face forward; y = 0 is the centre line.
+ */
+function shield(g: CanvasRenderingContext2D, x: number, y: number, r: number, metal: string, ink: string, top = false, crown = false): void {
+  g.save();
+  g.translate(x, y);
+  // Side frame: y is up. Top frame: x runs back, so turn the emblem to point at the nose.
+  if (top) g.rotate(Math.PI / 2);
+  g.fillStyle = metal;
+  g.beginPath();
+  g.moveTo(-r * 0.8, r * 0.9);
+  g.lineTo(r * 0.8, r * 0.9);
+  g.lineTo(r * 0.8, -r * 0.1);
+  g.quadraticCurveTo(r * 0.7, -r * 0.75, 0, -r * 1.1);
+  g.quadraticCurveTo(-r * 0.7, -r * 0.75, -r * 0.8, -r * 0.1);
+  g.closePath();
+  g.fill();
+  g.fillStyle = ink;
+  star(g, 0, r * 0.12, r * 0.45, Math.PI / 2);
+  if (crown) {
+    g.fillStyle = metal;
+    g.beginPath();
+    g.moveTo(-r * 0.7, r * 1.0);
+    g.lineTo(-r * 0.75, r * 1.45);
+    g.lineTo(-r * 0.35, r * 1.2);
+    g.lineTo(0, r * 1.55);
+    g.lineTo(r * 0.35, r * 1.2);
+    g.lineTo(r * 0.75, r * 1.45);
+    g.lineTo(r * 0.7, r * 1.0);
+    g.closePath();
+    g.fill();
+  }
+  g.restore();
+}
 
 const DESIGNS: Record<string, (p: VinylPen) => void> = {
   stripes(p) {
@@ -582,6 +626,114 @@ const DESIGNS: Record<string, (p: VinylPen) => void> = {
       g.fillRect(-1, 0, p.L + 2, 0.04);
     });
     p.roundel(p.glass0 + (p.glass1 - p.glass0) * 0.35, mid(p, p.glass0 + 0.5, 0.55), 0.17, '#f2f3f6', '#15161a');
+  },
+
+  // ---- Rank skins: fixed finishes (they ignore the paint), with the rank's shield emblem. ----
+
+  gilded(p) {
+    const gold = (g: CanvasRenderingContext2D, y0: number, y1: number): CanvasGradient => {
+      const gr = g.createLinearGradient(0, y0, 0, y1);
+      gr.addColorStop(0, '#fff1b8');
+      gr.addColorStop(0.45, '#e2b23c');
+      gr.addColorStop(1, '#8a5f12');
+      return gr;
+    };
+    fillAll(p, '#0e0d0b');
+    p.side((g) => {
+      // Double gold pinstripe along the shoulder and a gold sill.
+      for (const [dy, w] of [[-0.1, 0.022], [-0.14, 0.008]] as const) {
+        g.fillStyle = gold(g, 0, 1);
+        g.beginPath();
+        for (let x = 0; x <= p.L; x += p.L / 40) g.lineTo(x, p.sec(x).ys + dy);
+        for (let x = p.L; x >= 0; x -= p.L / 40) g.lineTo(x, p.sec(x).ys + dy - w);
+        g.closePath();
+        g.fill();
+      }
+      g.fillStyle = gold(g, 0, 0.3);
+      g.fillRect(0, 0, p.L, mid(p, p.L / 2, 0) + 0.02);
+      // Filigree scrolls on the rear quarter.
+      g.strokeStyle = '#e2b23c';
+      g.lineWidth = 0.012;
+      const x0 = p.zR - p.wheelR - 0.5;
+      const y0 = mid(p, x0, 0.5);
+      for (let k = 0; k < 3; k++) {
+        g.beginPath();
+        for (let a = 0; a < Math.PI * 3; a += 0.15) {
+          const rr = 0.02 + a * 0.025;
+          g.lineTo(x0 + k * 0.22 + Math.cos(a) * rr, y0 + Math.sin(a) * rr * 0.7);
+        }
+        g.stroke();
+      }
+      shield(g, p.glass0 + (p.glass1 - p.glass0) * 0.3, mid(p, p.glass0 + 0.4, 0.55), 0.13, '#e2b23c', '#0e0d0b');
+    });
+    p.top((g) => {
+      g.fillStyle = gold(g, 0, 0.2);
+      g.fillRect(-1, 0.05, p.L + 2, 0.02);
+      shield(g, Math.max(0.5, p.zF), 0, 0.16, '#e2b23c', '#0e0d0b', true);
+    });
+  },
+
+  platinum(p) {
+    // Pearl platinum over graphite, icy pinlines, platinum shield.
+    p.side((g) => {
+      const gr = g.createLinearGradient(0, 0, 0, 1.2);
+      gr.addColorStop(0, '#5b616c');
+      gr.addColorStop(0.45, '#c9ced6');
+      gr.addColorStop(1, '#f3f5f8');
+      g.fillStyle = gr;
+      g.fillRect(-1, -1, p.L + 2, 4);
+      g.fillStyle = '#23262c';
+      g.beginPath();
+      g.moveTo(-1, 0);
+      for (let x = 0; x <= p.L; x += p.L / 40) g.lineTo(x, mid(p, x, 0.28 - (x / p.L) * 0.15));
+      g.lineTo(p.L + 1, 0);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = '#7fe8ff';
+      g.lineWidth = 0.01;
+      for (const k of [0.33, 0.38]) {
+        g.beginPath();
+        for (let x = 0; x <= p.L; x += p.L / 40) g.lineTo(x, mid(p, x, k - (x / p.L) * 0.15));
+        g.stroke();
+      }
+      shield(g, p.glass0 + (p.glass1 - p.glass0) * 0.3, mid(p, p.glass0 + 0.4, 0.6), 0.13, '#e9f6ff', '#23262c');
+    });
+    p.top((g) => {
+      g.fillStyle = '#dfe3e9';
+      g.fillRect(-1, -1, p.L + 2, 4);
+      g.fillStyle = '#23262c';
+      g.fillRect(-1, 0, p.L + 2, 0.12);
+      g.fillStyle = '#7fe8ff';
+      g.fillRect(-1, 0.13, p.L + 2, 0.012);
+      shield(g, Math.max(0.5, p.zF), 0, 0.16, '#e9f6ff', '#23262c', true);
+    });
+  },
+
+  predator(p) {
+    // Matte black with molten amber-red claw marks, the APEX name and a crowned shield.
+    fillAll(p, '#09090b');
+    const hot = (g: CanvasRenderingContext2D, x0: number, x1: number): CanvasGradient => {
+      const gr = g.createLinearGradient(x0, 0, x1, 0);
+      gr.addColorStop(0, '#ffd23a');
+      gr.addColorStop(0.4, '#ff6a14');
+      gr.addColorStop(1, '#c00c1c');
+      return gr;
+    };
+    p.side((g) => {
+      g.fillStyle = hot(g, p.L * 0.95, p.L * 0.35);
+      for (let k = 0; k < 3; k++) {
+        const y = mid(p, p.L * 0.7, 0.35 + k * 0.18);
+        blade(g, p.L * 0.98, y + 0.05, p.L * (0.42 - k * 0.04), y - 0.07, 0.03, 0.04);
+      }
+      g.fillStyle = '#c00c1c';
+      g.fillRect(0, mid(p, p.L * 0.2, 0.02), p.L, 0.02);
+    });
+    p.text(p.glass0 + (p.glass1 - p.glass0) * 0.22, mid(p, p.glass0 + 0.4, 0.62), 0.13, 'APEX', '#ff6a14');
+    p.top((g) => {
+      g.fillStyle = hot(g, 0, p.L);
+      g.fillRect(-1, 0, p.L + 2, 0.03);
+      shield(g, Math.max(0.5, p.zF), 0, 0.17, '#ff6a14', '#09090b', true, true);
+    });
   },
 };
 

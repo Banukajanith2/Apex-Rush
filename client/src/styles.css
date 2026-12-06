@@ -365,7 +365,7 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 
 /* Garage. */
 .garage { background: linear-gradient(90deg, rgba(6, 10, 13, 0.7) 0%, rgba(6, 10, 13, 0) 28%, rgba(6, 10, 13, 0) 66%, rgba(6, 10, 13, 0.7) 100%); }
-.garage-body { position: absolute; top: 96px; left: 30px; right: 30px; bottom: 26px; display: grid; grid-template-columns: 270px 1fr 370px; gap: 24px; }
+.garage-body { position: absolute; top: 96px; left: 30px; right: 30px; bottom: 26px; display: grid; grid-template-columns: 270px 1fr clamp(380px, 30vw, 580px); gap: 24px; }
 /* The 3D canvas sits under the UI layer: let pointer events through the empty middle so the car can be dragged round. */
 .screen.garage, .garage-body { pointer-events: none; }
 .garage .screen-head, .garage-body > :not(.garage-hint) { pointer-events: auto; }
@@ -378,10 +378,23 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .ci-n { font: 800 italic 22px var(--font-display); text-transform: uppercase; }
 .ci-p { margin-left: auto; font: 700 12px var(--font-display); letter-spacing: 0.14em; color: var(--ink-dim); }
 .car-item.owned .ci-p { color: var(--good); }
-.car-info { padding: 24px; display: flex; flex-direction: column; gap: 16px; align-self: start; }
-.ci-name { font: 800 italic 52px/0.95 var(--font-display); text-transform: uppercase; }
+.car-info { padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; align-self: start; max-height: 100%; overflow-y: auto; overflow-x: hidden; container-type: inline-size; }
+.car-info > * { flex-shrink: 0; }
+.ci-name { font: 800 italic 46px/0.95 var(--font-display); text-transform: uppercase; }
 .ci-tag { color: var(--ink-dim); margin-top: -6px; font-size: 14px; }
-.stats { display: flex; flex-direction: column; gap: 10px; }
+.stats { display: grid; grid-template-columns: 1fr; gap: 8px; }
+/* A wide panel puts the four stats in two columns, so the design strip and paint fit without scrolling. */
+@container (min-width: 500px) {
+  .stats { grid-template-columns: 1fr 1fr; column-gap: 24px; row-gap: 10px; }
+  .stats .stat-head { gap: 6px; }
+  .stats .stat label { letter-spacing: 0.12em; }
+  .car-info .swatches { grid-template-columns: repeat(8, minmax(0, 46px)); justify-content: space-between; }
+  .car-info .vinyl-strip { grid-auto-columns: 112px; }
+}
+@media (max-height: 800px) {
+  .car-info { gap: 9px; padding: 16px 20px; }
+  .ci-name { font-size: 40px; }
+}
 .stat label { font: 700 11px var(--font-display); letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink-dim); }
 .bar { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; margin-top: 5px; }
 .bar i { height: 8px; background: rgba(255, 255, 255, 0.1); transform: skewX(-18deg); }
