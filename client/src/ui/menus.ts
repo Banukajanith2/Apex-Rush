@@ -43,7 +43,7 @@ import { ICONS } from './icons';
 import { ownsVinyl, renitro, repaint, unlockVinyl, wearVinyl, wornVinyl } from './paint';
 import { vinylThumb } from '../render/carFactory';
 import { rankUpdate } from './rank';
-import { playerCard, playerColor, xpStrip } from './playerCard';
+import { playerCard, xpStrip } from './playerCard';
 import { campaignMap } from './campaignMap';
 import type { StatsChange } from '../net/playerStats';
 import type { XpGain } from '../save/profile';
@@ -443,7 +443,6 @@ export function campaign(ctx: MenuCtx, focusLevel?: number): void {
     unlocked: (l) => levelUnlocked(s, l),
     selected,
     next: firstOpen,
-    playerColor: playerColor(ctx),
     trackColor: (def) => TRACK_COLORS[def.trackId]!,
   });
   for (const node of map.querySelectorAll<HTMLButtonElement>('.cnode')) {

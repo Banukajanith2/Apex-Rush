@@ -1,13 +1,13 @@
 import { countStars, LEVELS, type LevelDef } from '@apex/shared';
 import { h, hexColor, svgEl } from './dom';
-import { helmetSvg } from './helmet';
+import { avatarHtml } from './helmet';
 import { ICONS } from './icons';
 
 /**
  * Campaign map: the 30 levels as a glowing route across a made-up region, west to east in six districts (one per
  * rival). The land, its district borders and the sea are drawn once into a canvas (cached); the route is SVG over
  * it, lit as far as the player has got; the levels are buttons on top (focus, keyboard navigation, clicks). Rival
- * levels are boss pins in the rival's colour, and a white pin with the player's helmet marks the next level.
+ * levels are boss pins in the rival's colour, and a white pin with the player's portrait marks the next level.
  */
 export const MAP_W = 1600;
 export const MAP_H = 900;
@@ -160,7 +160,6 @@ export interface MapOptions {
   selected: number;
   /** The next level to play (gets the player's pin). */
   next: number;
-  playerColor: number;
   trackColor(def: LevelDef): string;
 }
 
@@ -196,6 +195,6 @@ export function campaignMap(o: MapOptions): HTMLElement {
   }
   // The player's pin over the next level.
   const [px, py] = NODES[o.next - 1]!;
-  const pin = h('div', { class: `cmap-me${LEVELS[o.next - 1]?.rival ? ' over-boss' : ''}`, style: `left:${(px / MAP_W) * 100}%;top:${(py / MAP_H) * 100}%` }, h('div', { class: 'cm-head', html: helmetSvg(o.playerColor) }));
+  const pin = h('div', { class: `cmap-me${LEVELS[o.next - 1]?.rival ? ' over-boss' : ''}`, style: `left:${(px / MAP_W) * 100}%;top:${(py / MAP_H) * 100}%` }, h('div', { class: 'cm-head', html: avatarHtml() }));
   return h('div', { class: 'cmap-wrap' }, h('div', { class: 'cmap', style: `background-image:url(${mapBackground()})` }, svg, nodes, pin));
 }

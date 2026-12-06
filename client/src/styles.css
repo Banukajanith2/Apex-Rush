@@ -1060,10 +1060,10 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
   background: linear-gradient(160deg, rgba(30, 44, 53, 0.92), rgba(12, 19, 24, 0.9)); border: 1px solid var(--line);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%); transition: background 0.25s var(--ease-out); }
 .pcard:hover { background: linear-gradient(160deg, rgba(42, 60, 72, 0.95), rgba(16, 25, 31, 0.92)); }
-.pc-face { flex: none; width: 78px; height: 78px; padding: 2px; border: 1px solid rgba(255, 255, 255, 0.3); cursor: pointer; outline: none;
+.pc-face { flex: none; width: 78px; height: 78px; padding: 0; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.3); cursor: pointer; outline: none;
   background: radial-gradient(circle at 42% 32%, #3d505d, #10181d 74%); transition: border-color 0.2s, box-shadow 0.2s; }
 .pc-face:focus, .pcard:hover .pc-face { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(255, 178, 26, 0.3); }
-.helmet { display: block; width: 100%; height: 100%; }
+.avatar { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pc-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .pc-row { display: flex; align-items: baseline; gap: 10px; }
 .pc-lv { font: 700 italic 14px var(--font-display); color: var(--ink-dim); letter-spacing: 0.06em; }
@@ -1089,7 +1089,7 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .pf-layout { position: absolute; top: 96px; left: 30px; right: 30px; bottom: 26px; display: grid; grid-template-columns: 340px 1fr; gap: 24px;
   animation: bodyIn 0.45s calc(var(--in-delay, 0s) + 0.08s) var(--ease-out) backwards; }
 .pf-hero { display: flex; flex-direction: column; gap: 10px; padding: 22px; overflow: auto; }
-.pf-helmet { width: 170px; height: 170px; flex: none; align-self: center; padding: 6px; background: radial-gradient(circle at 42% 32%, #3d505d, #0e151a 74%); border: 1px solid rgba(255, 255, 255, 0.28); }
+.pf-helmet { width: 190px; height: 190px; flex: none; align-self: center; padding: 0; overflow: hidden; background: radial-gradient(circle at 42% 32%, #3d505d, #0e151a 74%); border: 1px solid rgba(255, 255, 255, 0.28); }
 .pf-name { font: 800 italic 28px var(--font-display); text-align: center; }
 .pf-title { align-self: center; padding: 3px 14px; font: 600 16px var(--font-text); border: 1px solid rgba(175, 225, 240, 0.45); background: rgba(8, 14, 18, 0.6); }
 .pf-level { display: flex; align-items: baseline; justify-content: center; gap: 10px; margin-top: 6px; }
@@ -1127,7 +1127,7 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 
 /* ---- Results: XP strip. ---- */
 .xp-strip { position: relative; display: flex; align-items: center; gap: 14px; margin: 4px 0 16px; padding: 10px 14px; background: rgba(8, 14, 18, 0.55); border: 1px solid var(--line); }
-.xs-face { flex: none; width: 56px; height: 56px; padding: 2px; background: radial-gradient(circle at 42% 32%, #3d505d, #10181d 74%); border: 1px solid rgba(255, 255, 255, 0.28); }
+.xs-face { flex: none; width: 56px; height: 56px; padding: 0; overflow: hidden; background: radial-gradient(circle at 42% 32%, #3d505d, #10181d 74%); border: 1px solid rgba(255, 255, 255, 0.28); }
 .xs-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .xs-row { display: flex; align-items: baseline; gap: 12px; }
 .xs-lv { font: 700 italic 15px var(--font-display); color: var(--ink-dim); letter-spacing: 0.06em; }
@@ -1195,6 +1195,6 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
   box-shadow: 0 0 0 2px #fff, 0 0 22px rgba(140, 210, 255, 0.95); animation: pinBob 1.6s ease-in-out infinite; }
 .cmap-me.over-boss .cm-head { top: -122px; }
 .cm-head::after { content: ''; position: absolute; left: 50%; bottom: -13px; margin-left: -8px; border: 8px solid transparent; border-top: 13px solid #f4f8fb; border-bottom: 0; }
-.cm-head .helmet { border-radius: 50%; background: radial-gradient(circle at 42% 32%, #3d505d, #10181d 74%); }
+.cm-head .avatar { border-radius: 50%; }
 @keyframes pinBob { 50% { transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .r-flow, .cm-head, .cnode.next .cn-dot::after { animation: none; } }

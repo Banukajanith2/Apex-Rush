@@ -1,16 +1,10 @@
-import { levelOf, MAX_LEVEL, PAINTS, TITLES, titleDef, titleEarned, type TitleDef } from '@apex/shared';
+import { levelOf, MAX_LEVEL, TITLES, titleDef, titleEarned, type TitleDef } from '@apex/shared';
 import { playerStats } from '../net/playerStats';
 import { titleCtx, type XpGain } from '../save/profile';
 import { h, svgEl } from './dom';
-import { helmetSvg } from './helmet';
+import { avatarHtml } from './helmet';
 import { ICONS } from './icons';
 import { header, type MenuCtx } from './menus';
-
-/** The paint of the car the player drives (the helmet wears it). */
-export function playerColor(ctx: MenuCtx): number {
-  const s = ctx.save;
-  return PAINTS[s.carColors[s.selectedCar] ?? 0]!.hex;
-}
 
 /**
  * The name, typed in place. One name for everything: singleplayer races, the profile, multiplayer rooms and the
@@ -46,7 +40,7 @@ function xpBar(into: number, need: number): HTMLElement {
 export function playerCard(ctx: MenuCtx, back: () => void, small = false): HTMLElement {
   const p = ctx.save.profile;
   const lv = levelOf(p.xp);
-  const face = h('button', { class: 'pc-face', 'data-nav': true, title: 'Profile', html: helmetSvg(playerColor(ctx)) });
+  const face = h('button', { class: 'pc-face', 'data-nav': true, title: 'Profile', html: avatarHtml() });
   const card = h('div', { class: `pcard${small ? ' small' : ''} interactive` },
     face,
     h('div', { class: 'pc-body' },
@@ -84,7 +78,7 @@ export function profileScreen(ctx: MenuCtx, back: () => void): void {
   const titleChip = h('div', { class: 'pf-title' }, titleDef(p.title).name);
 
   const hero = h('section', { class: 'pf-hero panel' },
-    h('div', { class: 'pf-helmet', html: helmetSvg(playerColor(ctx)) }),
+    h('div', { class: 'pf-helmet', html: avatarHtml() }),
     nameField(ctx, 'pf-name text-input'),
     titleChip,
     h('div', { class: 'pf-level' }, h('small', null, 'Level'), h('b', null, String(lv.level))),
@@ -157,7 +151,7 @@ export function xpStrip(ctx: MenuCtx, xp: XpGain): HTMLElement {
   const num = h('span', { class: 'xs-num' }, `${a.into}/${a.need}`);
   const gain = h('span', { class: 'xs-gain' }, '+0 XP');
   const box = h('div', { class: 'xp-strip' },
-    h('div', { class: 'xs-face', html: helmetSvg(playerColor(ctx)) }),
+    h('div', { class: 'xs-face', html: avatarHtml() }),
     h('div', { class: 'xs-main' },
       h('div', { class: 'xs-row' }, h('span', { class: 'xs-lv' }, 'LV. ', lvEl), num, gain),
       h('div', { class: 'pc-bar xs-bar' }, fill),
