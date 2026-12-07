@@ -355,11 +355,11 @@ export function addGantries(
     const low = new THREE.Mesh(beam2Geo, steel);
     low.position.y = H - 1.4;
     grp.add(top, low);
-    // The start gantry carries an LED panel (START / LAP n/N / FINISH), set from the race each frame.
+    // The start gantry carries an LED panel (READY / SET / GO, LAP n/N, FINISH), set from the race each frame.
     if (start) {
       led = ledBoard(9, 2.25, sky.lampsOn);
       led.object.position.set(0, H - 0.2, 0.2);
-      led.set('START');
+      led.set('');
       grp.add(led.object);
       disp.push(led);
       lights = startLights(grp, H - 1.52, disp);

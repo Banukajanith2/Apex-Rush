@@ -294,11 +294,10 @@ export class RaceScreen {
     const local = this.rc.local;
     switch (e.type) {
       case 'countdown':
-        this.hud.countdown(String(e.n));
+        // The count shows on the start gantry's LED board and lights (READY, SET, GO), not on screen (user).
         a.beep(false);
         break;
       case 'go':
-        this.hud.countdown('GO!', true);
         a.beep(true);
         a.fadeInRaceMusic();
         if (local) this.recorder.begin(local.car, local.progress);

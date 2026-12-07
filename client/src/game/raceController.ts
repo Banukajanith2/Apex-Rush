@@ -129,8 +129,9 @@ export class RaceController {
     // Start lights follow the countdown (3, 2, 1: one more red pair each; GO: green for 3 s, then dark).
     const ss = this.session;
     const n = Math.ceil(ss.countdown);
-    this.world.setStartLights(ss.phase === 'countdown' ? (n <= 3 ? 4 - n : 0) : ss.raceTime < 3 ? 4 : 0);
-    this.world.setStartBoard(boardText(ss.phase === 'countdown', fr.finished, fr.progress.lap, fr.progress.unwrapped - fr.progress.lap * ss.track.length, ss.config.laps));
+    const lightStep = ss.phase === 'countdown' ? (n <= 3 ? 4 - n : 0) : ss.raceTime < 3 ? 4 : 0;
+    this.world.setStartLights(lightStep);
+    this.world.setStartBoard(boardText(ss.phase === 'countdown' ? lightStep : ss.raceTime < 3 ? 4 : -1, fr.finished, fr.progress.lap, fr.progress.unwrapped - fr.progress.lap * ss.track.length, ss.config.laps));
     this.world.update(this.time, this.camera.position, this.local ? { coins: this.local.coinTaken, bottles: this.local.bottleTaken, boxes: this.local.boxTaken } : null);
     // Motion blur: grows with speed, more on nitro and in a slipstream; plus a sideways smear while the camera turns.
     const tow = Math.max(fr.car.draft, fr.car.slingshot / SLINGSHOT_TIME) * fr.car.towPower;
@@ -211,16 +212,17 @@ function addHeadlights(root: THREE.Object3D): void {
 }
 
 /**
- * The start/finish LED panel tells the focused driver what the line means the next time they cross it (user: START, then
- * LAP n/N, FINISH at the end). It keeps the lap just started until the car is 200 m past the line, so it still reads
- * right while driving under it.
+ * The start/finish LED panel. Through the start it follows the lights (user: READY, SET, GO in sync with the red and
+ * green lamps, instead of 3, 2, 1, GO on screen): dark, READY with the first two red pairs, SET with all reds, GO with
+ * the greens. Then it tells the focused driver what the line means the next time they cross it (LAP n/N, FINISH),
+ * keeping the lap just started for 200 m past the line so it still reads right while driving under it.
+ * `start` is the light step during the start (0 dark, 1-3 reds, 4 green) or -1 once the start is over.
  */
-function boardText(countdown: boolean, finished: boolean, lap: number, intoLap: number, laps: number): string {
+function boardText(start: number, finished: boolean, lap: number, intoLap: number, laps: number): string {
   if (finished) return 'FINISH';
-  if (countdown) return 'START';
+  if (start >= 0) return ['', 'READY', 'READY', 'SET', 'GO'][start]!;
   const current = lap + 1;
-  const next = intoLap < 200 ? current : current + 1;
-  if (next <= 1) return 'START';
+  const next = intoLap < 200 && current > 1 ? current : current + 1;
   if (next > laps) return 'FINISH';
   return `LAP ${next}/${laps}`;
 }

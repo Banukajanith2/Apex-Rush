@@ -14,6 +14,11 @@ const WIPE = 0.35;
 
 /** 5x7 glyphs, one string of 5 bits per row ('#' lit). */
 const FONT: Record<string, string[]> = {
+  D: ['####.', '#...#', '#...#', '#...#', '#...#', '#...#', '####.'],
+  E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
+  G: ['.####', '#....', '#....', '#.###', '#...#', '#...#', '.###.'],
+  O: ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+  Y: ['#...#', '#...#', '.#.#.', '..#..', '..#..', '..#..', '..#..'],
   A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
   F: ['#####', '#....', '#....', '####.', '#....', '#....', '#....'],
   H: ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
@@ -40,6 +45,7 @@ const FONT: Record<string, string[]> = {
 
 /** Lit LEDs for a text: glyphs 5 wide with 1 column between, scaled, centred on the panel. */
 function raster(t: string): Uint8Array {
+  if (!t) return new Uint8Array(COLS * ROWS);
   const glyphs = [...t.toUpperCase()].map((ch) => FONT[ch] ?? FONT[' ']!);
   const w = (glyphs.length * 6 - 1) * SCALE;
   const x0 = Math.floor((COLS - w) / 2);
@@ -119,6 +125,8 @@ export function ledBoard(width: number, height: number, night: boolean): LedBoar
   box.castShadow = true;
   grp.add(box, face);
 
+  // Unlit dots from the start (a blank text never triggers a redraw).
+  draw(-1);
   // Wall-clock time, so a text still wipes in while the race is paused or frozen.
   const now = (): number => performance.now() / 1000;
   return {
