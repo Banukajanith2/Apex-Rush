@@ -370,7 +370,17 @@ function startLights(grp: THREE.Group, top: number, disp: Disp): StartLights {
   const PITCH = 0.58;
   const W = COLS * PITCH + 0.4;
   const Hp = ROWS * PITCH + 0.3;
-  const panelGeo = new THREE.BoxGeometry(W, Hp, 0.4);
+  // Square top, rounded bottom corners (user), extruded 0.4 m deep and centred like a box.
+  const R = 0.32;
+  const shape = new THREE.Shape();
+  shape.moveTo(-W / 2, Hp / 2);
+  shape.lineTo(W / 2, Hp / 2);
+  shape.lineTo(W / 2, -Hp / 2 + R);
+  shape.quadraticCurveTo(W / 2, -Hp / 2, W / 2 - R, -Hp / 2);
+  shape.lineTo(-W / 2 + R, -Hp / 2);
+  shape.quadraticCurveTo(-W / 2, -Hp / 2, -W / 2, -Hp / 2 + R);
+  shape.closePath();
+  const panelGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.4, bevelEnabled: false, curveSegments: 8 }).translate(0, 0, -0.2);
   const panelMat = new THREE.MeshStandardMaterial({ color: 0x0d0e10, roughness: 0.6, metalness: 0.3 });
   const panel = new THREE.Mesh(panelGeo, panelMat);
   const y = top - Hp;
