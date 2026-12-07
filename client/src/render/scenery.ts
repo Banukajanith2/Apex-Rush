@@ -361,12 +361,12 @@ export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle,
 
 /**
  * Start lights (user: like real circuits, changing with 3, 2, 1, GO): a black panel under the start gantry's board with six
- * columns of lamps under hoods, two red rows and a green row. On 3, 2 and 1 another pair of columns turns red; at GO
+ * columns of lamps under hoods, a red row over a green row (user: one of each). On 3, 2 and 1 another pair of columns turns red; at GO
  * the reds go out and every green comes on. Lamps are one instanced mesh with per-lamp colour (unlit: dark glass).
  */
 function startLights(grp: THREE.Group, top: number, disp: Disp): StartLights {
   const COLS = 6;
-  const ROWS = 3;
+  const ROWS = 2;
   const PITCH = 0.58;
   const W = COLS * PITCH + 0.4;
   const Hp = ROWS * PITCH + 0.3;
