@@ -287,7 +287,7 @@ export class App implements M.MenuCtx, DevHost {
   leaveGarage(): void {
     this.mode = 'menu';
     sunOnCar.value = 1;
-    if (this.attract) this.renderer.setView(this.attract.world.scene, this.attract.camera, this.attract.world.sky.grade);
+    if (this.attract) this.renderer.setView(this.attract.world.scene, this.attract.camera, this.attract.world.sky.grade, this.attract.world.shafts);
   }
 
   private playerChoice(): PlayerChoice {
@@ -613,7 +613,7 @@ export class App implements M.MenuCtx, DevHost {
 
   private ensureAttract(): void {
     if (this.attract) {
-      if (this.mode !== 'garage') this.renderer.setView(this.attract.world.scene, this.attract.camera, this.attract.world.sky.grade);
+      if (this.mode !== 'garage') this.renderer.setView(this.attract.world.scene, this.attract.camera, this.attract.world.sky.grade, this.attract.world.shafts);
       return;
     }
     const unlocked = TRACKS.filter((t) => M.trackUnlocked(this.save, t.id));

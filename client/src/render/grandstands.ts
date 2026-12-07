@@ -4,13 +4,15 @@ import { createSample, Rng, sampleTrack, type Track } from '@apex/shared';
 import type { SkyStyle } from './themes';
 import { canvas, concreteTexture, finish } from './textures';
 import { tightBends } from './tyreWalls';
+import type { GroundProbe } from './terrain';
 
 /**
  * Grandstands (valley tracks): a long covered stand by the start straight and a smaller one on the outside of the
  * tightest bend. Stepped concrete tiers on the ground behind the barrier, plastic seats in blocks of colour, a crowd
  * holding up swaying signs and waving flags here and there (the rest sit still), a cantilevered roof with a sponsor fascia, banners along the front wall and
- * lights under the roof after dusk. Placement is pure track geometry (`planGrandstands`), so the terrain can clear the
- * woods and rocks under them before it places trees.
+ * lights under the roof after dusk. `planGrandstands` gets the bare ground from the terrain before it places trees: a
+ * stand goes only on dry ground at road level with woods behind it (never on a lake or a bridge), and the terrain then
+ * clears the woods and rocks under it.
  */
 const S = createSample();
 type Disp = { dispose(): void }[];
@@ -61,23 +63,74 @@ function plan(track: Track, s: number, side: number, len: number, rows: number):
   return { s, side, len, rows, origin, along, out, s0: s - len / 2 - 6, s1: s + len / 2 + 6 };
 }
 
-/** The main stand by the start line (the side with more room) and one on the outside of the tightest bend. */
-export function planGrandstands(track: Track): StandPlan[] {
-  const plans: StandPlan[] = [];
-  const main = plan(track, 14, -1, 72, 11) ?? plan(track, 14, 1, 72, 11);
-  if (main) plans.push(main);
-  const bends = tightBends(track);
-  let tight: { s: number; side: number; k: number } | null = null;
-  for (const b of bends) {
-    for (let s = b.s0; s <= b.s1; s += 4) {
-      const k = Math.abs(sampleTrack(track, s, S).curvR);
-      // The stand faces the middle of the tightest bend.
-      if (!tight || k > tight.k + 1e-4) tight = { s: (b.s0 + b.s1) / 2, side: -b.dir, k };
+/**
+ * Whether the ground suits a stand: dry land at about road height under the whole footprint and the gap in front
+ * (never over the lake, at most 12 m under the road, not buried in a cutting), and woods behind it.
+ */
+function siteOk(p: StandPlan, g: GroundProbe): boolean {
+  const depth = depthOf(p.rows);
+  const roadY = p.origin.y;
+  for (let a = 0; a <= p.len; a += p.len / 10) {
+    for (let b = -SETBACK + 2; b <= depth + 4; b += 2) {
+      const x = p.origin.x + p.along.x * a + p.out.x * b;
+      const z = p.origin.z + p.along.z * a + p.out.z * b;
+      const h = g.heightAt(x, z);
+      if (h < g.waterY + 3 || roadY - h > 12 || h - roadY > 2.5) return false;
     }
   }
-  if (tight) {
-    const p = plan(track, tight.s, tight.side, 44, 8);
-    if (p) plans.push(p);
+  let woods = 0;
+  let n = 0;
+  for (let a = -10; a <= p.len + 10; a += p.len / 8) {
+    for (let b = depth + 8; b <= depth + 48; b += 8) {
+      woods += g.forestAt(p.origin.x + p.along.x * a + p.out.x * b, p.origin.z + p.along.z * a + p.out.z * b);
+      n++;
+    }
+  }
+  return woods / n >= 0.3;
+}
+
+/**
+ * The main stand by the start line and one on the outside of a tight bend (the tightest that has a good site). With
+ * the ground given, each goes only where `siteOk` allows; with no good site that stand is left out.
+ */
+export function planGrandstands(track: Track, ground?: GroundProbe): StandPlan[] {
+  const L = track.length;
+  const ok = (p: StandPlan | null): p is StandPlan => !!p && (!ground || siteOk(p, ground));
+  const plans: StandPlan[] = [];
+  // As close to the start line as the ground allows (from 200 m before it to 400 m after).
+  const offs: number[] = [];
+  for (let o = -200; o <= 400; o += 10) offs.push(o);
+  offs.sort((a, b) => Math.abs(a - 14) - Math.abs(b - 14));
+  mainLoop: for (const off of offs) {
+    for (const side of [-1, 1]) {
+      const p = plan(track, (off + L) % L, side, 72, 11);
+      if (ok(p)) {
+        plans.push(p);
+        break mainLoop;
+      }
+    }
+  }
+  const bends = tightBends(track)
+    .map((b) => {
+      let k = 0;
+      for (let s = b.s0; s <= b.s1; s += 4) k = Math.max(k, Math.abs(sampleTrack(track, s, S).curvR));
+      return { ...b, k };
+    })
+    .sort((a, b) => b.k - a.k);
+  const farFromMain = (s: number): boolean => plans.every((m) => Math.min(Math.abs(m.s - s) % L, L - (Math.abs(m.s - s) % L)) > 150);
+  bendLoop: for (const b of bends) {
+    const mid = (b.s0 + b.s1) / 2;
+    const q = (b.s1 - b.s0) / 4;
+    // The stand faces the middle of the bend, or a quarter either side of it.
+    for (const s of [mid, mid - q, mid + q]) {
+      const ss = (s + L) % L;
+      if (!farFromMain(ss)) continue;
+      const p = plan(track, ss, -b.dir, 44, 8);
+      if (ok(p)) {
+        plans.push(p);
+        break bendLoop;
+      }
+    }
   }
   return plans;
 }

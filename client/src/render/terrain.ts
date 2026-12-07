@@ -95,6 +95,14 @@ export interface Terrain {
   dispose(): void;
 }
 
+/** The ground before anything stands on it: lets the grandstands pick dry, wooded sites before trees are placed. */
+export interface GroundProbe {
+  heightAt(x: number, z: number): number;
+  /** Woods density 0..1. */
+  forestAt(x: number, z: number): number;
+  waterY: number;
+}
+
 export function buildTerrain(
   scene: THREE.Scene,
   track: Track,
@@ -103,8 +111,8 @@ export function buildTerrain(
   center: THREE.Vector3,
   radius: number,
   rand: () => number,
-  /** Ground kept clear of trees, rocks and grass (grandstands). */
-  keepOut: (x: number, z: number) => boolean = () => false,
+  /** Given the ground, returns what to keep clear of trees, rocks and grass (the grandstands it places there). */
+  keepOutFrom: (ground: GroundProbe) => (x: number, z: number) => boolean = () => () => false,
 ): Terrain {
   const disp: Disp = [];
   let minY = Infinity;
@@ -199,6 +207,7 @@ export function buildTerrain(
     if (band <= 0) return 0;
     return band * (0.3 + 0.7 * smooth(fbm2(x / 200 + 40, z / 200, 610, 3), 0.36, 0.52));
   };
+  const keepOut = keepOutFrom({ heightAt, forestAt, waterY });
 
   // ---- Ground mesh: a grid warped so vertices crowd towards the middle (5-6 m spacing on the track, ~60 m at the rim).
   const warp = (u: number): number => R * (0.22 * u + 0.78 * u * u * u);

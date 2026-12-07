@@ -1,18 +1,18 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSample, ROADBLOCK, Rng, sampleTrack, type TimeOfDay, type Track, type TrackSample } from '@apex/shared';
-import { SKIES, THEMES, type SkyStyle, type ThemeStyle } from './themes';
+import { SKIES, sunDirection, THEMES, type SkyStyle, type ThemeStyle } from './themes';
 import { createLighting, createSky, skyEnvironment, type Lighting } from './sky';
 import { PHOTO_SKIES, photoHorizon, photoSkyReady, withPhotoSun } from './photoSky';
 import { buildTrackVisual, type TrackVisual } from './trackMesh';
 import { coinTextures, nitroBottleTexture, roadblockTexture } from './textures';
 import { addBeacons, addGantries, addLamps, addMesas, addPiers, addPylons, addTowers, hazardModel, type PassBy } from './scenery';
-import type { QualityProfile } from './renderer';
+import type { QualityProfile, SunShafts } from './renderer';
 import { buildDowntown, type Downtown } from './downtown';
 import { addRoadDetail } from './roadDetail';
 import { addRoadside } from './roadside';
 import { buildTerrain, type Terrain } from './terrain';
-import { addGrandstands, planGrandstands, standKeepOut, type Fan, type Grandstands } from './grandstands';
+import { addGrandstands, planGrandstands, standKeepOut, type Fan, type Grandstands, type StandPlan } from './grandstands';
 
 const _S = createSample();
 const _m = new THREE.Matrix4();
@@ -49,6 +49,8 @@ export interface World {
   passBys: PassBy[];
   /** Ground height under a world point (tracks with real ground), for cars that fall off the road. */
   groundAt: ((x: number, z: number) => number) | null;
+  /** Sun shafts for the post chain (valley at dusk: low sun behind trees and peaks), or null. */
+  shafts: SunShafts | null;
   update(time: number, cameraPos: THREE.Vector3, taken: PickupsTaken | null): void;
   /** Start lights: 0 dark, 1-3 red pairs (3, 2, 1), 4 green (GO). */
   setStartLights(step: number): void;
@@ -96,6 +98,10 @@ export function buildWorld(
   disposables.push({ dispose: () => env.dispose() });
 
   const lighting = createLighting(sky, scene, quality.shadowSize);
+  const shafts: SunShafts | null =
+    theme.scenery === 'valley' && timeOfDay === 'dusk'
+      ? { dir: new THREE.Vector3(...sunDirection(sky)), strength: 1, tint: new THREE.Color(1, 0.78, 0.55), threshold: 0.6 }
+      : null;
   const rng = new Rng(track.length * 1000 + track.theme.length);
 
   // Track bounds.
@@ -154,9 +160,13 @@ export function buildWorld(
   let terrain: Terrain | null = null;
   let stands: Grandstands | null = null;
   if (valley) {
-    const standPlans = planGrandstands(track);
+    // The terrain shows the stands its ground first, so they go on dry land by the woods, and it keeps them clear.
+    let standPlans: StandPlan[] = [];
+    terrain = buildTerrain(scene, track, sky, quality, center, radius, () => rng.next(), (ground) => {
+      standPlans = planGrandstands(track, ground);
+      return standKeepOut(standPlans);
+    });
     addRoadside(scene, track, theme, sky, quality.scenery, disposables, passBys, standPlans);
-    terrain = buildTerrain(scene, track, sky, quality, center, radius, () => rng.next(), standKeepOut(standPlans));
     disposables.push(terrain);
     stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans);
     disposables.push(stands);
@@ -330,6 +340,7 @@ export function buildWorld(
     track,
     theme,
     sky,
+    shafts,
     lighting,
     trackVisual,
     coins,
