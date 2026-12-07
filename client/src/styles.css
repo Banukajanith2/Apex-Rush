@@ -264,7 +264,6 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .cd-txt { position: relative; display: block; animation: cdSlam 0.95s cubic-bezier(.2, .9, .3, 1) forwards; }
 .cd-txt canvas { display: block; }
 .hud-count.go .cd-txt { animation: cdGo 1.25s cubic-bezier(.2, .9, .3, 1) forwards; }
-  background: linear-gradient(90deg, transparent, var(--c1)); box-shadow: 0 0 8px var(--glow);
 @keyframes cdSlam {
   0% { transform: scale(2.6) skewX(-12deg); opacity: 0; filter: blur(8px); }
   14% { transform: scale(0.92) skewX(4deg); opacity: 1; filter: blur(0); }
