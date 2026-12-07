@@ -106,84 +106,7 @@ export class GradeEffect extends Effect {
   }
 }
 
-const shaftFrag = /* glsl */ `
-uniform vec2 sunUv;
-uniform float shafts;
-uniform float aspect;
-uniform float threshold;
-uniform vec3 tint;
-uniform float seed;
-
-float shHash(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-
-void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-  vec3 c = inputColor.rgb;
-  if (shafts > 0.0) {
-    // March from the pixel towards the sun, adding up bright open sky (depth at the far plane) on the way: trees,
-    // mountains, gantries and cars block it, so light streams through the gaps between them.
-    vec2 toSun = sunUv - uv;
-    vec2 stepv = toSun / 30.0;
-    float j = shHash(uv * 977.0 + seed);
-    vec3 acc = vec3(0.0);
-    float w = 1.0;
-    for (int i = 0; i < 30; i++) {
-      vec2 q = uv + stepv * (float(i) + j);
-      if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0 && readDepth(q) > 0.99999) {
-        vec3 s = texture2D(inputBuffer, q).rgb;
-        float l = dot(s, vec3(0.2126, 0.7152, 0.0722));
-        acc += s * (max(l - threshold, 0.0) / max(l, 1e-4)) * w;
-      }
-      w *= 0.965;
-    }
-    acc /= 30.0;
-    // Strongest around the sun, fading out across the screen.
-    float dist = length(toSun * vec2(aspect, 1.0));
-    c += acc * tint * shafts * exp(-dist * 1.6);
-  }
-  outputColor = vec4(c, inputColor.a);
-}
-`;
-
-/** Sun shafts: a radial march through the open sky towards the sun (needs depth; linear HDR, before bloom). */
-export class SunShaftEffect extends Effect {
-  constructor() {
-    super('SunShaftEffect', shaftFrag, {
-      blendFunction: BlendFunction.NORMAL,
-      attributes: EffectAttribute.CONVOLUTION | EffectAttribute.DEPTH,
-      uniforms: new Map<string, THREE.Uniform>([
-        ['sunUv', new THREE.Uniform(new THREE.Vector2(0.5, 0.5))],
-        ['shafts', new THREE.Uniform(0)],
-        ['aspect', new THREE.Uniform(1)],
-        ['threshold', new THREE.Uniform(0.6)],
-        ['tint', new THREE.Uniform(new THREE.Color(1, 1, 1))],
-        ['seed', new THREE.Uniform(0)],
-      ]),
-    });
-  }
-
-  override update(_r: THREE.WebGLRenderer, _i: THREE.WebGLRenderTarget, dt?: number): void {
-    const s = this.uniforms.get('seed')!;
-    s.value = ((s.value as number) + (dt ?? 0.016) * 5.1) % 100;
-  }
-}
-
-/** A view's sun for the shafts: direction towards it, strength, colour, sky brightness that starts to shine. */
-export interface SunShafts {
-  dir: THREE.Vector3;
-  strength: number;
-  tint: THREE.Color;
-  threshold: number;
-}
-
-const _sun = new THREE.Vector3();
-const _sunCam = new THREE.Vector3();
-const _sunFwd = new THREE.Vector3();
-
-const NEUTRAL: Grade ={ saturation: 0.92, contrast: 0.2, shadowTint: [-0.01, 0, 0.015], highTint: [0.02, 0.01, -0.01], grain: 0.025 };
+const NEUTRAL: Grade = { saturation: 0.92, contrast: 0.2, shadowTint: [-0.01, 0, 0.015], highTint: [0.02, 0.01, -0.01], grain: 0.025 };
 
 /** Owns the WebGL renderer and the post-processing chain. */
 export class GameRenderer {
@@ -192,8 +115,6 @@ export class GameRenderer {
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private grade: GradeEffect | null = null;
-  private shaftFx: SunShaftEffect | null = null;
-  private shafts: SunShafts | null = null;
   private gradeStyle: Grade = NEUTRAL;
   quality: Quality = 'high';
   profile: QualityProfile = QUALITY.high;
@@ -235,11 +156,10 @@ export class GameRenderer {
     this.rebuild();
   }
 
-  setView(scene: THREE.Scene, camera: THREE.PerspectiveCamera, grade?: Grade, shafts?: SunShafts | null): void {
+  setView(scene: THREE.Scene, camera: THREE.PerspectiveCamera, grade?: Grade): void {
     this.scene = scene;
     this.camera = camera;
     this.gradeStyle = grade ?? NEUTRAL;
-    this.shafts = shafts ?? null;
     this.speedBlur = 0;
     this.rebuild();
   }
@@ -248,7 +168,6 @@ export class GameRenderer {
     this.composer?.dispose();
     this.composer = null;
     this.grade = null;
-    this.shaftFx = null;
     this.resize();
     if (!this.scene || !this.camera) return;
     const r = this.renderer;
@@ -276,13 +195,7 @@ export class GameRenderer {
     const bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.95, luminanceSmoothing: 0.3, intensity: 0.9, radius: 0.75 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
     const vignette = new VignetteEffect({ offset: 0.3, darkness: 0.5 });
-    // Sun shafts join the bloom pass (its only convolution effect) and work on the linear HDR image before bloom.
-    if (this.shafts) {
-      this.shaftFx = new SunShaftEffect();
-      this.shaftFx.uniforms.get('threshold')!.value = this.shafts.threshold;
-      (this.shaftFx.uniforms.get('tint')!.value as THREE.Color).copy(this.shafts.tint);
-      composer.addPass(new EffectPass(this.camera, this.shaftFx, bloom, tone, vignette));
-    } else composer.addPass(new EffectPass(this.camera, bloom, tone, vignette));
+    composer.addPass(new EffectPass(this.camera, bloom, tone, vignette));
     this.grade = new GradeEffect();
     this.grade.set(this.gradeStyle);
     composer.addPass(new EffectPass(this.camera, this.grade));
@@ -349,18 +262,6 @@ export class GameRenderer {
     if (this.grade) {
       this.grade.uniforms.get('blur')!.value = this.speedBlur;
       (this.grade.uniforms.get('pan')!.value as THREE.Vector2).copy(this.panBlur);
-    }
-    if (this.shaftFx && this.shafts) {
-      const cam = this.camera;
-      const u = this.shaftFx.uniforms;
-      // The sun's screen point (a far point along its direction); rays fade as it leaves the screen or goes behind.
-      _sun.copy(this.shafts.dir).multiplyScalar(1000).add(cam.getWorldPosition(_sunCam)).project(cam);
-      const facing = _sunCam.copy(this.shafts.dir).dot(cam.getWorldDirection(_sunFwd));
-      const off = Math.max(Math.abs(_sun.x), Math.abs(_sun.y));
-      const vis = facing <= 0.05 ? 0 : Math.min(1, (facing - 0.05) / 0.25) * (1 - THREE.MathUtils.smoothstep(off, 1.1, 2.2));
-      (u.get('sunUv')!.value as THREE.Vector2).set(_sun.x * 0.5 + 0.5, _sun.y * 0.5 + 0.5);
-      u.get('shafts')!.value = this.shafts.strength * vis;
-      u.get('aspect')!.value = cam.aspect;
     }
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);

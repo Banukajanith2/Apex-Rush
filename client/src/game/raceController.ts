@@ -74,7 +74,7 @@ export class RaceController {
       if (config.timeOfDay === 'night' && (r.config.kind === 'human' || renderer.profile.shadowSize > 0)) addHeadlights(model.root);
     }
     this.focus = Math.max(0, this.session.localIndex);
-    renderer.setView(this.world.scene, this.camera, this.world.sky.grade, this.world.shafts);
+    renderer.setView(this.world.scene, this.camera, this.world.sky.grade);
   }
 
   get local(): Racer | null {
