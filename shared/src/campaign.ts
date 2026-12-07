@@ -36,6 +36,8 @@ const RIVALS: RivalDef[] = [
 type Row = [LevelDef['trackId'], boolean, number, TimeOfDay, number];
 // track, reversed, laps, time of day, hazard density
 const LEVELS_TOTAL = 30;
+/** Final rival top speed / acceleration over his maxed Apex: 1% above the player's maxed Apex. scripts/rival30.ts: a skill-1 driver wins 36/40, skill 0.8 25/40. */
+export const FINAL_RIVAL_PACE = 1.01;
 const ROWS: Row[] = [
   ['skyline', false, 1, 'day', 0],
   ['skyline', false, 1, 'day', 0.2],
@@ -135,8 +137,11 @@ export function levelRaceConfig(def: LevelDef, player: PlayerChoice, seed: numbe
   if (def.rival) {
     const r = def.rival;
     // Rivals have the field's upgrades; the final one is fully upgraded.
-    const share = def.level >= LEVELS_TOTAL ? 1 : botUpgradeShare(def.level);
-    racers.push({ id: 'rival', name: r.name, carId: r.carId, color: r.color, kind: 'bot', skill: r.skill, boss: true, upgrades: upgradesAt(r.carId, share) });
+    const final = def.level >= LEVELS_TOTAL;
+    const share = final ? 1 : botUpgradeShare(def.level);
+    // The final rival drives a maxed Apex with the best line, but no pace bonus over it (user: a player with a maxed
+    // Apex must be able to beat him; with the skill/boss factor he had 6.5% more top speed than the car allows).
+    racers.push({ id: 'rival', name: r.name, carId: r.carId, color: r.color, kind: 'bot', skill: r.skill, boss: true, upgrades: upgradesAt(r.carId, share), ...(final ? { pace: FINAL_RIVAL_PACE } : {}) });
     racers.push(bot0);
   } else {
     racers.push(bot0, botRacer(1, def.level, Math.max(0.1, def.botSkill - 0.08), player.color));

@@ -47,6 +47,8 @@ export interface RacerConfig {
   /** Bot skill 0..1. */
   skill?: number;
   boss?: boolean;
+  /** Bot top-speed (and acceleration) factor over its car's stats; omitted = from skill (+ the boss bonus). */
+  pace?: number;
   /** Multiplayer: a bot filling an empty place (its kind is 'remote' on guests). */
   netBot?: boolean;
   /** Upgrade levels; omitted = fully upgraded (multiplayer races everyone at full spec). */
@@ -231,8 +233,9 @@ export class LocalRaceSession implements RaceSession {
       };
       if (bot) {
         // Bot pace scales with skill; bosses get extra.
-        const k = 0.9 + 0.13 * (rc.skill ?? 0.5) + (rc.boss ? 0.035 : 0);
-        racer.baseStats = { ...baseStats, topSpeed: baseStats.topSpeed * k, accel: baseStats.accel * (0.9 + 0.2 * (rc.skill ?? 0.5)) };
+        const k = rc.pace ?? 0.9 + 0.13 * (rc.skill ?? 0.5) + (rc.boss ? 0.035 : 0);
+        const ka = rc.pace ?? 0.9 + 0.2 * (rc.skill ?? 0.5);
+        racer.baseStats = { ...baseStats, topSpeed: baseStats.topSpeed * k, accel: baseStats.accel * ka };
         copyStats(racer.stats, racer.baseStats);
       }
       this.racers.push(racer);
