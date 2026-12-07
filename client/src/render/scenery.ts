@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSample, inRange, sampleTrack, TrackFlag, type Rng, type Track } from '@apex/shared';
 import type { SkyStyle, ThemeStyle } from './themes';
+import type { WetLight } from './wetStreaks';
 import { concreteTexture, coneTexture, facadeTextures, signTexture, softDotTexture } from './textures';
 
 const S = createSample();
@@ -241,7 +242,8 @@ export function addPiers(scene: THREE.Scene, track: Track, theme: ThemeStyle, gr
 }
 
 /** Street lights on the barrier crests (alternating sides) with glowing heads after dusk. */
-export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, disp: Disp, pass: PassBy[] = []): void {
+/** Street lamps along the road; returns the lit lamps (for reflections on a wet road), none by day. */
+export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, disp: Disp, pass: PassBy[] = []): WetLight[] {
   const spots: { s: number; side: number }[] = [];
   let side = 1;
   for (let s = 18; s < track.length - 10; s += 34) {
@@ -262,6 +264,7 @@ export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sk
   const heads = new THREE.InstancedMesh(lampHead, headMat, spots.length);
   const glow: THREE.Vector3[] = [];
   const pool: THREE.Vector3[] = [];
+  const wet: WetLight[] = [];
   const basis = new THREE.Matrix4();
   spots.forEach(({ s, side }, i) => {
     sampleTrack(track, s, S);
@@ -277,6 +280,7 @@ export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sk
     const hp = new THREE.Vector3(-2.5, 9.0, 0).applyMatrix4(basis);
     glow.push(hp);
     pool.push(new THREE.Vector3(-2.5, 0.05, 0).applyMatrix4(basis));
+    wet.push({ pos: hp, foot: new THREE.Vector3(-2.5, 0, 0).applyMatrix4(basis), normal: up.clone(), color: new THREE.Color(0xffc98a), center: new THREE.Vector3(S.px, S.py, S.pz), right: new THREE.Vector3(S.rx, S.ry, S.rz), halfWidth: S.width / 2 });
   });
   poles.castShadow = true;
   scene.add(poles, arms, heads);
@@ -300,6 +304,7 @@ export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sk
     scene.add(pools);
     disp.push(dot, g, m, pg, pm);
   }
+  return on ? wet : [];
 }
 
 /** Overhead sign gantries at checkpoints, and the start/finish gantry with a light bar. */

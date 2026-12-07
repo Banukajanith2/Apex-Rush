@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createSample, hasSurface, sampleTrack, surfaceHeight, TrackFlag, type Track, type TrackSample } from '@apex/shared';
-import type { SkyStyle, ThemeStyle } from './themes';
+import { roadIsWet, type SkyStyle, type ThemeStyle } from './themes';
 import { inTyreRun, tyreWallRuns } from './tyreWalls';
 import { uvDetail, worldDetail } from './photoDetail';
 import { checkerTexture, chevronTexture, concreteTexture, roadTextures, rumbleTexture } from './textures';
@@ -187,7 +187,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
     }
   }
 
-  const wet = theme.roadRough < 0.6;
+  const wet = roadIsWet(theme, sky);
   const roadTex = roadTextures(theme.asphalt, theme.paint, theme.edgePaint, wet);
   const rumbleTex = rumbleTexture(theme.rumbleA, theme.rumbleB);
   const concTex = concreteTexture(theme.concrete, 3);
@@ -196,7 +196,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   const roadMat = new THREE.MeshStandardMaterial({
     map: roadTex.map,
     roughnessMap: roadTex.rough,
-    roughness: theme.roadRough,
+    roughness: wet ? Math.min(theme.roadRough, 0.5) : theme.roadRough,
     metalness: 0,
     bumpMap: roadTex.map,
     bumpScale: 0.6,

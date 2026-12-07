@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSample, ROADBLOCK, Rng, sampleTrack, type TimeOfDay, type Track, type TrackSample } from '@apex/shared';
-import { SKIES, THEMES, type SkyStyle, type ThemeStyle } from './themes';
+import { roadIsWet, SKIES, THEMES, type SkyStyle, type ThemeStyle } from './themes';
 import { createLighting, createSky, skyEnvironment, type Lighting } from './sky';
 import { PHOTO_SKIES, photoHorizon, photoSkyReady, withPhotoSun } from './photoSky';
 import { buildTrackVisual, type TrackVisual } from './trackMesh';
@@ -10,6 +10,7 @@ import { addBeacons, addGantries, addLamps, addMesas, addPiers, addPylons, addTo
 import type { QualityProfile } from './renderer';
 import { buildDowntown, type Downtown } from './downtown';
 import { addRoadDetail } from './roadDetail';
+import { addWetStreaks } from './wetStreaks';
 import { addRoadside } from './roadside';
 import { buildTerrain, type Terrain } from './terrain';
 import { addGrandstands, planGrandstands, standKeepOut, type Fan, type Grandstands, type StandPlan } from './grandstands';
@@ -139,7 +140,9 @@ export function buildWorld(
   const passBys: PassBy[] = [];
   if (!street) {
     addPiers(scene, track, theme, groundY, disposables);
-    addLamps(scene, track, theme, sky, disposables, passBys);
+    const lamps = addLamps(scene, track, theme, sky, disposables, passBys);
+    // Wet road under lit lamps: their reflections streak down the asphalt towards the camera.
+    if (lamps.length && roadIsWet(theme, sky)) disposables.push(addWetStreaks(scene, lamps));
   }
   const startLights = addGantries(scene, track, theme, sky, track.name, disposables, passBys);
   const beacons: THREE.Vector3[] = street ? [] : addPylons(scene, track, theme, sky, disposables, passBys);

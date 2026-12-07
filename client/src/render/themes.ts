@@ -175,6 +175,11 @@ export const SKIES: Record<TimeOfDay, SkyStyle> = {
   },
 };
 
+/** Whether the road is wet: the Neon theme always, the valley at night (a rain-washed mountain road under the lamps). */
+export function roadIsWet(theme: ThemeStyle, sky: SkyStyle): boolean {
+  return theme.roadRough < 0.6 || (theme.scenery === 'valley' && !sky.sky);
+}
+
 /** Unit vector towards the sun (or moon) for a time of day. */
 export function sunDirection(sky: SkyStyle): [number, number, number] {
   const el = ((sky.sky?.elevation ?? 40) * Math.PI) / 180;
