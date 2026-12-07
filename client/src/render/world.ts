@@ -78,7 +78,9 @@ export function buildWorld(
 ): World {
   const theme = THEMES[track.theme];
   // The valley track uses a photographed sky (day, dusk) and takes its sun elevation from the photo.
-  const photo = theme.scenery === 'valley' ? PHOTO_SKIES[timeOfDay] : undefined;
+  // By day the open tracks (harbour, mesas) use it too: the simulated sky's pale horizon and matching fog washed their
+  // long views over the water / cloud sea to white (user: "sun glare"). Downtown's streets hide the horizon.
+  const photo = theme.scenery === 'valley' || (timeOfDay === 'day' && (theme.scenery === 'harbour' || theme.scenery === 'mesas')) ? PHOTO_SKIES[timeOfDay] : undefined;
   const sky = photo ? withPhotoSun(SKIES[timeOfDay], photo) : SKIES[timeOfDay];
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(sky.fog, sky.fogDensity);

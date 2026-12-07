@@ -222,7 +222,8 @@ function boardText(start: number, finished: boolean, lap: number, intoLap: numbe
   if (finished) return 'FINISH';
   if (start >= 0) return ['', 'READY', 'READY', 'SET', 'GO'][start]!;
   const current = lap + 1;
-  const next = intoLap < 200 && current > 1 ? current : current + 1;
+  // Still on the grid (behind the line) or just past it: the lap being started.
+  const next = intoLap < 200 ? current : current + 1;
   if (next > laps) return 'FINISH';
   return `LAP ${next}/${laps}`;
 }
