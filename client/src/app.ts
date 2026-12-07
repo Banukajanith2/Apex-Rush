@@ -36,7 +36,7 @@ import { MenuNav } from './ui/nav';
 import * as M from './ui/menus';
 import { wornVinyl } from './ui/paint';
 import { DevPanel, type DevHost, type DevRaceOptions } from './ui/devPanel';
-import { CAMPAIGN_LENGTH, CARS, cleanUpgrades, cleanWheels, countsForStats, maxUpgrades, stockUpgrades, humansIn, outcomeOf, parseRoomCode } from '@apex/shared';
+import { CAMPAIGN_LENGTH, CARS, TIME_TRIAL_SEED, cleanUpgrades, cleanWheels, countsForStats, maxUpgrades, stockUpgrades, humansIn, outcomeOf, parseRoomCode } from '@apex/shared';
 import { playerStats } from './net/playerStats';
 import { addMatch, makeEntry } from './net/matchLog';
 
@@ -332,7 +332,7 @@ export class App implements M.MenuCtx, DevHost {
       laps: 3,
       timeOfDay: def.defaultTime,
       hazardDensity: 0.3,
-      seed: 7,
+      seed: TIME_TRIAL_SEED,
       rubberBand: 0,
       coins: false,
       racers: [{ id: 'you', ...me, kind: 'human' }],
@@ -536,8 +536,9 @@ export class App implements M.MenuCtx, DevHost {
         cards: this.online.cards, left: false,
       }));
     }
-    // Best lap and ghost (any mode on the forward layout, so racing laps count too).
-    if (!cfg.reversed && isFinite(r.bestLap) && r.bestLap < view.previousBest) {
+    // Best lap and ghost: time trials only (user: records "not recorded properly"). Race laps carried slipstream,
+    // bumps and catch-up items: they set times a solo lap can hardly match, and their ghosts couldn't be replayed.
+    if (cfg.mode === 'timetrial' && !cfg.reversed && isFinite(r.bestLap) && r.bestLap < view.previousBest) {
       s.bestLaps[cfg.trackId] = r.bestLap;
       if (r.bestGhost) s.ghosts[cfg.trackId] = r.bestGhost;
       view.newBest = true;

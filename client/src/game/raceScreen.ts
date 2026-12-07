@@ -134,6 +134,8 @@ export class RaceScreen {
   private readonly recorder = new GhostRecorder();
   private ghostPlayer: GhostPlayer | null = null;
   private ghostView: CarView | null = null;
+  /** A flying-lap ghost sits out lap 1 (the player's standing start) and races from lap 2. */
+  private ghostWaiting = false;
   private bestGhost: GhostData | null = null;
   private bestLap = Infinity;
   private tutorialIdx = 0;
@@ -281,7 +283,7 @@ export class RaceScreen {
     });
     const local = this.rc.local;
     if (local && s.phase === 'racing' && !local.finished && this.recorder.recording) this.recorder.push(local.input);
-    if (this.ghostPlayer && s.phase === 'racing') {
+    if (this.ghostPlayer && s.phase === 'racing' && !this.ghostWaiting) {
       if (!this.ghostPlayer.done) this.ghostPlayer.tick();
       else this.ghostView!.hidden = true;
     }
@@ -301,7 +303,11 @@ export class RaceScreen {
         a.beep(true);
         a.fadeInRaceMusic();
         if (local) this.recorder.begin(local.car, local.progress);
-        this.restartGhost();
+        // A ghost of a flying lap (lap 2+) starts at the line at full speed: started at GO it appeared ahead of the
+        // grid (user), and even started as the player crosses the line on lap 1 it pulled 30 m clear at once, since
+        // lap 1 starts from standstill. So it races laps 2 and 3, which start at speed too. A lap-1 ghost starts at GO.
+        if (this.ghostPlayer?.standingStart) this.restartGhost();
+        else this.ghostWaiting = !!this.ghostPlayer;
         break;
       case 'launch':
         if (e.racer === li && e.good) {
@@ -388,7 +394,9 @@ export class RaceScreen {
       }
     }
     if (!local.finished) this.recorder.begin(local.car, local.progress);
-    this.restartGhost();
+    // Each new lap races the ghost again from the line (a standing-start ghost only fits lap 1).
+    this.ghostWaiting = false;
+    if (!this.ghostPlayer?.standingStart) this.restartGhost();
   }
 
   private restartGhost(): void {

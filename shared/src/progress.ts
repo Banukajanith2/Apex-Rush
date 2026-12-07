@@ -1,6 +1,6 @@
 import { placeCar, stepCar, type CarState } from './car.js';
 import type { CarStats } from './cars.js';
-import { FALL_RESPAWN_TIME, RESPAWN_BLINK } from './constants.js';
+import { BOTTLE_NITRO, FALL_RESPAWN_TIME, MAX_NITRO, RESPAWN_BLINK } from './constants.js';
 import type { Input } from './input.js';
 import { loopDelta, wrapS } from './math.js';
 import type { Track } from './track/track.js';
@@ -140,6 +140,33 @@ export function driveTick(car: CarState, progress: RacerProgress, input: Input, 
   stepCar(car, input, track, stats, dt);
   progress.update(car.s);
   return result;
+}
+
+/** Within pickup reach of a track item (nitro bottle, catch-up box). */
+export function pickupInReach(p: { s: number; d: number; y: number }, car: CarState, track: Track, lateral: number): boolean {
+  return Math.abs(loopDelta(p.s, car.s, track.length)) < 2.2 && Math.abs(p.d - car.d) < lateral && Math.abs(p.y - 0.9 - car.y) < 2.2;
+}
+
+/** Nitro units for a pickup worth `seconds` of nitro in this car. */
+export function pickupNitro(seconds: number, stats: CarStats): number {
+  return Math.round((seconds * MAX_NITRO) / stats.nitroSeconds);
+}
+
+/**
+ * Nitro bottles: takes every untaken bottle in reach (marks `taken`, fills the tank) and returns the indices. Shared by
+ * the race session and ghost replays, so a ghost collects the same bottles as the lap it recorded (without them it
+ * ran out of nitro where the lap had fired it and drifted off its line, up to 200 m by the end of a lap).
+ */
+export function collectBottles(car: CarState, track: Track, taken: Uint8Array, stats: CarStats): number[] {
+  const got: number[] = [];
+  const bottles = track.bottles;
+  for (let i = 0; i < bottles.length; i++) {
+    if (taken[i] || !pickupInReach(bottles[i]!, car, track, 1.4)) continue;
+    taken[i] = 1;
+    car.nitro = Math.min(MAX_NITRO, car.nitro + pickupNitro(BOTTLE_NITRO, stats));
+    got.push(i);
+  }
+  return got;
 }
 
 export function wrapTrackS(track: Track, s: number): number {

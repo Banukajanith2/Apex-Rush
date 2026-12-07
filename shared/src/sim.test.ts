@@ -340,6 +340,44 @@ describe('ghost', () => {
     expect(player.car.d).toBeCloseTo(lapEnd!.d, 9);
     expect(player.car.v).toBeCloseTo(lapEnd!.v, 9);
   });
+
+  it('replays a flying lap that collected nitro bottles and fired nitro to the same end', () => {
+    // A skilled bot collects bottles and fires nitro; the ghost must collect them too or it falls behind (it ended up
+    // to 200 m off on Sunset before the replay shared the session's bottle pickups).
+    const cfg: RaceConfig = {
+      mode: 'timetrial', trackId: 'sunset', reversed: false, laps: 2, timeOfDay: 'day', hazardDensity: 0.3, seed: 7, rubberBand: 0, coins: false,
+      racers: [{ id: 'you', name: 'You', carId: 'apex', color: 1, kind: 'human' }],
+    };
+    const s = new LocalRaceSession(cfg);
+    const r = s.racers[0]!;
+    const driver = new BotDriver(1, 5);
+    const inp = createInput();
+    const rec = new GhostRecorder();
+    let lap2: ReturnType<GhostRecorder['finish']> = null;
+    let end = { s: 0, d: 0, v: 0 };
+    let t = 0;
+    while (!s.over && t++ < 60 * 400) {
+      driver.update(r.car, s.track, r.stats, SIM_DT, inp);
+      s.setInput(0, inp);
+      if (rec.recording && s.phase === 'racing' && !r.finished) rec.push(r.input);
+      s.tick(SIM_DT);
+      for (const e of s.drainEvents()) {
+        if (e.type === 'go') rec.begin(r.car, r.progress);
+        if (e.type === 'lap') rec.begin(r.car, r.progress);
+        if (e.type === 'finish') {
+          lap2 = rec.finish('sunset', 'apex', 1, 7);
+          end = { s: r.car.s, d: r.car.d, v: r.car.v };
+        }
+      }
+    }
+    expect(lap2).not.toBeNull();
+    const player = new GhostPlayer(lap2!, s.track);
+    expect(player.standingStart).toBe(false);
+    while (!player.done) player.tick();
+    expect(player.car.s).toBeCloseTo(end.s, 6);
+    expect(player.car.d).toBeCloseTo(end.d, 6);
+    expect(player.car.v).toBeCloseTo(end.v, 6);
+  });
 });
 
 describe('campaign and economy', () => {

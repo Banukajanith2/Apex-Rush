@@ -26,7 +26,7 @@ import {
 } from './constants.js';
 import { copyInput, createInput, quantizeInput, type Input } from './input.js';
 import { clamp, loopDelta, wrapS } from './math.js';
-import { RacerProgress, driveTick, DriveResult } from './progress.js';
+import { RacerProgress, collectBottles, driveTick, DriveResult, pickupInReach, pickupNitro } from './progress.js';
 import { Rng } from './rng.js';
 import { getTrackDef } from './tracks/index.js';
 import { buildTrack, type TimeOfDay, type Track } from './track/track.js';
@@ -350,7 +350,7 @@ export class LocalRaceSession implements RaceSession {
     const k = r.index * this.racers.length + other.index;
     if (this.raceTime - this.bonusAt[k]! < PASS_COOLDOWN) return;
     this.bonusAt[k] = this.raceTime;
-    const amount = Math.round((seconds * MAX_NITRO) / r.stats.nitroSeconds);
+    const amount = pickupNitro(seconds, r.stats);
     r.car.nitro = Math.min(MAX_NITRO, r.car.nitro + amount);
     this.events.push({ type: 'nitroBonus', racer: r.index, other: other.index, kind, amount });
   }
@@ -713,16 +713,11 @@ export class LocalRaceSession implements RaceSession {
   /** Nitro bottles for every car this client simulates; mystery boxes too when catch-up items are on. */
   private collectPickups(r: Racer): void {
     const c = r.car;
-    const L = this.track.length;
-    const near = (p: { s: number; d: number; y: number }, lat: number): boolean =>
-      Math.abs(loopDelta(p.s, c.s, L)) < 2.2 && Math.abs(p.d - c.d) < lat && Math.abs(p.y - 0.9 - c.y) < 2.2;
-    const bottles = this.track.bottles;
-    for (let i = 0; i < bottles.length; i++) {
-      if (r.bottleTaken[i] || !near(bottles[i]!, 1.4)) continue;
-      r.bottleTaken[i] = 1;
-      this.givePickup(r, 'bottle', i, BOTTLE_NITRO);
+    for (const i of collectBottles(c, this.track, r.bottleTaken, r.stats)) {
+      this.events.push({ type: 'pickup', racer: r.index, kind: 'bottle', index: i, amount: pickupNitro(BOTTLE_NITRO, r.stats) });
     }
     if (!this.config.catchUp) return;
+    const near = (p: { s: number; d: number; y: number }, lat: number): boolean => pickupInReach(p, c, this.track, lat);
     const boxes = this.track.boxes;
     for (let i = 0; i < boxes.length; i++) {
       if (r.boxTaken[i] || !near(boxes[i]!, 2.3)) continue; // boxes are 4.5 m apart: a row can't be missed

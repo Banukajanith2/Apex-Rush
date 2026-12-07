@@ -2,8 +2,11 @@ import { copyCarState, createCarState, type CarState } from './car.js';
 import { carStats, cleanUpgrades, type CarId, type CarStats, type CarUpgrades } from './cars.js';
 import { SIM_DT } from './constants.js';
 import { createInput, decodeFrame, encodeFrame, type Input } from './input.js';
-import { RacerProgress, driveTick, type ProgressSnapshot } from './progress.js';
+import { RacerProgress, collectBottles, driveTick, type ProgressSnapshot } from './progress.js';
 import type { Track } from './track/track.js';
+
+/** Time trials always run on this seed (it places the hazards), so their ghosts replay on the same track. */
+export const TIME_TRIAL_SEED = 7;
 
 /** A recorded lap: the state at the lap start plus the input stream. Replayed through stepCar. */
 export interface GhostData {
@@ -74,12 +77,14 @@ export class GhostPlayer {
   private readonly progress: RacerProgress;
   private readonly stats: CarStats;
   private readonly input = createInput();
+  private readonly bottles: Uint8Array;
   private i = 0;
 
   constructor(readonly data: GhostData, private readonly track: Track) {
     this.frames = fromBase64(data.frames);
     this.progress = new RacerProgress(track);
     this.stats = carStats(data.carId, false, data.upgrades ? cleanUpgrades(data.carId, data.upgrades) : undefined);
+    this.bottles = new Uint8Array(track.bottles.length);
     this.restart();
   }
 
@@ -92,6 +97,11 @@ export class GhostPlayer {
     return this.progress.unwrapped - this.data.progress.lap * this.track.length;
   }
 
+  /** Recorded from a standing start on the grid (lap 1), not a flying lap from the line. */
+  get standingStart(): boolean {
+    return this.data.progress.unwrapped < 0;
+  }
+
   get done(): boolean {
     return this.i >= this.frameCount;
   }
@@ -100,6 +110,8 @@ export class GhostPlayer {
     copyCarState(this.car, this.data.start);
     copyCarState(this.prev, this.car);
     this.progress.restore(this.data.progress);
+    // Every lap starts with all bottles in place (the race resets them at the line).
+    this.bottles.fill(0);
     this.i = 0;
   }
 
@@ -108,6 +120,8 @@ export class GhostPlayer {
     if (this.done) return;
     decodeFrame(this.frames, this.i * 2, this.input);
     driveTick(this.car, this.progress, this.input, this.track, this.stats, SIM_DT);
+    // Same pickups as the live car (the session collects them after the move, not while falling).
+    if (!this.car.falling) collectBottles(this.car, this.track, this.bottles, this.stats);
     this.i++;
   }
 }

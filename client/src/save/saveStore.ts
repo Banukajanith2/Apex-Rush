@@ -1,4 +1,4 @@
-import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, cleanProfile, countStars, earnedTitles, levelOf, newProfile, type Profile, cleanStats, cleanUpgrades, cleanNitro, cleanVinyl, cleanWheels, isFactoryWheels, type WheelSetup, vinylRank, vinylsFor, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
+import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, TIME_TRIAL_SEED, cleanProfile, countStars, earnedTitles, levelOf, newProfile, type Profile, cleanStats, cleanUpgrades, cleanNitro, cleanVinyl, cleanWheels, isFactoryWheels, type WheelSetup, vinylRank, vinylsFor, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
 import type { Quality } from '../render/renderer';
 import { cleanLog, emptyLog, type MpLog } from '../net/matchLog';
 import type { CameraMode } from '../render/chaseCamera';
@@ -146,6 +146,18 @@ export function migrate(raw: Record<string, unknown>): SaveData {
     uid: typeof mp.uid === 'string' ? mp.uid : null,
     log: cleanLog(mp.log),
   };
+  // Time-trial records only: race laps used to count too (other seeds = other hazards, slipstream, bumps), and their
+  // times blocked time-trial records. A best lap stays only with a time-trial ghost of the same time.
+  const ghosts = (out.ghosts ?? {}) as Record<string, GhostData>;
+  const bests = (out.bestLaps ?? {}) as Record<string, number>;
+  out.ghosts = {};
+  out.bestLaps = {};
+  for (const [track, g] of Object.entries(ghosts)) {
+    const best = bests[track];
+    if (!g || g.seed !== TIME_TRIAL_SEED || typeof best !== 'number' || Math.abs(g.lapTime - best) > 0.05) continue;
+    out.ghosts[track] = g;
+    out.bestLaps[track] = best;
+  }
   out.campaign = {
     stars: Array.from({ length: CAMPAIGN_LENGTH }, (_, i) => out.campaign?.stars?.[i] ?? 0),
     passed: Array.from({ length: CAMPAIGN_LENGTH }, (_, i) => out.campaign?.passed?.[i] ?? false),
