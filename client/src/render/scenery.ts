@@ -347,7 +347,8 @@ export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle,
     const board = new THREE.Mesh(boardGeo, boardMat);
     board.position.set(start ? 0 : hw * 0.35, H - 0.2, 0.3);
     grp.add(board);
-    if (start) lights = startLights(grp, H + 1.15, disp);
+    // Hung under the sign board, from the lower beam (user: below the board, not on top).
+    if (start) lights = startLights(grp, H - 1.52, disp);
     place(s, grp);
   };
   gantry(0, ['START / FINISH', trackName.toUpperCase()], true);
@@ -359,26 +360,35 @@ export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle,
 }
 
 /**
- * Start lights (user: like real circuits, changing with 3, 2, 1, GO): a black panel on top of the start gantry with six
+ * Start lights (user: like real circuits, changing with 3, 2, 1, GO): a black panel under the start gantry's board with six
  * columns of lamps under hoods, two red rows and a green row. On 3, 2 and 1 another pair of columns turns red; at GO
  * the reds go out and every green comes on. Lamps are one instanced mesh with per-lamp colour (unlit: dark glass).
  */
-function startLights(grp: THREE.Group, y: number, disp: Disp): StartLights {
+function startLights(grp: THREE.Group, top: number, disp: Disp): StartLights {
   const COLS = 6;
   const ROWS = 3;
-  const PITCH = 0.86;
+  const PITCH = 0.58;
   const W = COLS * PITCH + 0.4;
   const Hp = ROWS * PITCH + 0.3;
   const panelGeo = new THREE.BoxGeometry(W, Hp, 0.4);
   const panelMat = new THREE.MeshStandardMaterial({ color: 0x0d0e10, roughness: 0.6, metalness: 0.3 });
   const panel = new THREE.Mesh(panelGeo, panelMat);
+  const y = top - Hp;
   panel.position.set(0, y + Hp / 2, 0.1);
   panel.castShadow = true;
   grp.add(panel);
+  // Two hanger rods up to the lower beam.
+  const rodGeo = new THREE.BoxGeometry(0.1, 0.3, 0.1);
+  for (const sx of [-1, 1]) {
+    const rod = new THREE.Mesh(rodGeo, panelMat);
+    rod.position.set(sx * (W / 2 - 0.4), top + 0.1, 0);
+    grp.add(rod);
+  }
+  disp.push(rodGeo);
   // Column dividers and a hood over every lamp.
-  const hoodGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.26, 16, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0, 0, 0.1);
+  const hoodGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.18, 16, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0, 0, 0.1);
   const hoodMat = new THREE.MeshStandardMaterial({ color: 0x08090a, roughness: 0.7, side: THREE.DoubleSide });
-  const lampGeo = new THREE.CircleGeometry(0.3, 20);
+  const lampGeo = new THREE.CircleGeometry(0.2, 20);
   const lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false });
   const n = COLS * ROWS;
   const hoods = new THREE.InstancedMesh(hoodGeo, hoodMat, n);
