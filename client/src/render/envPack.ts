@@ -1,3 +1,4 @@
+import { preloadDetail } from './photoDetail';
 import * as THREE from 'three';
 
 /**
@@ -58,6 +59,7 @@ export function envPackIfReady(): EnvPack | null {
 export function preloadEnv(): void {
   void loadEnvPack().catch(() => undefined);
   for (const f of TERRAIN_TEXTURES) envTexture(f);
+  preloadDetail();
 }
 
 export const TERRAIN_TEXTURES = [

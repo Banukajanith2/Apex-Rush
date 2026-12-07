@@ -20,6 +20,9 @@ Files in `client/public/env/`, made by `client/tools/envbake.ts` (run with `node
   Coast Sand 01 by Rob Tuytel; Cliff Side by James Ray Cock, Jenelle van Heerden and Dario Barresi. Re-encoded at 1024 px.
 - Rock models from Poly Haven, CC0: Rock Moss Set 01 by Kless Gyzen and Rock Face 01 by Dario Barresi, simplified to a
   few hundred triangles each, with their 1k textures.
+- Road and concrete detail (`detail-*.jpg`) from Poly Haven, CC0: Asphalt Pit Lane and Rough Concrete by Dimitrios
+  Savva; Concrete Wall 008 by Dario Barresi and Charlotte Baglioni. Turned into grey detail maps plus their normal
+  maps (1024 px for the asphalt, 512 px for the concrete).
 - Trees generated with [EZ-Tree](https://github.com/dgreenheck/ez-tree) by Daniel Greenheck (MIT licence, notice below),
   including its bark and leaf textures. The trees are baked to plain geometry; the library is not part of the game build.
 
