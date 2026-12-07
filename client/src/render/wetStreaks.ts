@@ -30,7 +30,10 @@ varying vec2 vUv;
 varying float vEdge;
 varying vec3 vCol;
 varying vec3 vWorld;
+uniform vec4 shape;
+uniform float fadeK;
 varying float vFade;
+varying vec2 vLocal;
 
 void main() {
   vUv = uv;
@@ -44,9 +47,11 @@ void main() {
   // The mirror point: where the line from the camera to the lamp's image under the road meets the road.
   vec2 m = footPos.xz + toCam * (h / (h + max(hc, 0.2)));
   // Longer the flatter the view; it starts a little behind the mirror point and runs mostly towards the viewer.
-  float len = clamp(3.0 + dist * 0.28, 3.0, 26.0);
+  // shape: length per metre of distance, max length, base width, width per metre of length.
+  float len = clamp(3.0 + dist * shape.x, 3.0, shape.y);
   float along = mix(-0.25, 0.75, uv.y) * len;
-  float across = (uv.x - 0.5) * (0.6 + len * 0.012);
+  float across = (uv.x - 0.5) * (shape.z + len * shape.w);
+  vLocal = vec2(across, along);
   vec2 xz = m + dir * along + side * across;
   // On the road plane through the foot (sloped and banked roads too).
   float y = footPos.y - (roadN.x * (xz.x - footPos.x) + roadN.z * (xz.y - footPos.z)) / max(roadN.y, 0.3) + 0.04;
@@ -55,12 +60,15 @@ void main() {
   // Signed distance inside the road edge (bends curve away over a streak's length; a margin covers it).
   vEdge = roadC.w - abs(dot(world.xz - roadC.xz, roadR));
   // Gone when the camera is below the light's plane or right under it, faded with distance.
-  vFade = step(0.2, hc) * smoothstep(2.0, 8.0, dist) * exp(-dist * 0.006);
+  vFade = step(0.2, hc) * smoothstep(2.0, 8.0, dist) * exp(-dist * fadeK);
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }`;
 
 const frag = /* glsl */ `
 uniform float strength;
+uniform float water;
+uniform float time;
+varying vec2 vLocal;
 varying vec2 vUv;
 varying vec3 vCol;
 varying vec3 vWorld;
@@ -82,11 +90,34 @@ void main() {
   float profile = exp(-x * x * 6.0) * (0.3 * tail + 0.8 * core);
   // Wet asphalt breaks it up: smooth patches mirror more than the grain around them.
   float n = noise(vWorld.xz * 1.6) * 0.6 + noise(vWorld.xz * 5.0) * 0.4;
-  float a = profile * smoothstep(0.25, 0.85, n) * 1.4 * vFade * strength * smoothstep(0.3, 1.2, vEdge);
+  float a = profile * smoothstep(0.25, 0.85, n) * 1.4;
+  if (water > 0.5) {
+    // Water: the column breaks into ripple bars across it that drift and flicker; it frays wider towards the viewer.
+    // Mostly a function of the distance along the column, barely across it, so the breaks read as horizontal bars.
+    float bars = noise(vec2(vLocal.x * 0.12, vLocal.y * 0.8 - time * 1.4)) * 0.7 + noise(vec2(vLocal.x * 0.3 + 7.0, vLocal.y * 2.1 + time * 0.9)) * 0.3;
+    bars = smoothstep(0.3, 0.7, bars) * (0.65 + 0.35 * noise(vec2(vLocal.y * 0.13 + time * 0.3, 3.0)));
+    float wx = exp(-x * x * (4.0 - 2.5 * vUv.y));
+    a = wx * (0.25 * tail + 0.9 * core + 0.35 * smoothstep(0.1, 0.7, vUv.y)) * bars * 1.6;
+  }
+  a *= vFade * strength * smoothstep(0.3, 1.2, vEdge);
   gl_FragColor = vec4(vCol * a, 1.0);
 }`;
 
-export function addWetStreaks(scene: THREE.Scene, lights: WetLight[], strength = 0.7): { dispose(): void } {
+/** Streak shapes: on the wet road, and long shimmering columns on open water. */
+export interface StreakStyle {
+  strength: number;
+  /** Length per metre of viewing distance, max length, base width, width per metre of length, fade per metre. */
+  lenK: number;
+  lenMax: number;
+  width: number;
+  widthK: number;
+  fadeK: number;
+  water: boolean;
+}
+export const ROAD_STREAKS: StreakStyle = { strength: 0.7, lenK: 0.28, lenMax: 26, width: 0.6, widthK: 0.012, fadeK: 0.006, water: false };
+export const WATER_STREAKS: StreakStyle = { strength: 0.9, lenK: 0.45, lenMax: 170, width: 1.6, widthK: 0.03, fadeK: 0.0028, water: true };
+
+export function addWetStreaks(scene: THREE.Scene, lights: WetLight[], style: StreakStyle = ROAD_STREAKS): { dispose(): void; update(time: number): void } {
   const quad = new THREE.PlaneGeometry(1, 1, 1, 6);
   const geo = new THREE.InstancedBufferGeometry();
   geo.index = quad.index;
@@ -120,7 +151,13 @@ export function addWetStreaks(scene: THREE.Scene, lights: WetLight[], strength =
   geo.setAttribute('roadR', new THREE.InstancedBufferAttribute(rr, 2));
   geo.instanceCount = n;
   const mat = new THREE.ShaderMaterial({
-    uniforms: { strength: { value: strength } },
+    uniforms: {
+      strength: { value: style.strength },
+      shape: { value: new THREE.Vector4(style.lenK, style.lenMax, style.width, style.widthK) },
+      fadeK: { value: style.fadeK },
+      water: { value: style.water ? 1 : 0 },
+      time: { value: 0 },
+    },
     vertexShader: vert,
     fragmentShader: frag,
     transparent: true,
@@ -138,6 +175,9 @@ export function addWetStreaks(scene: THREE.Scene, lights: WetLight[], strength =
   mesh.renderOrder = 2;
   scene.add(mesh);
   return {
+    update: (time: number) => {
+      mat.uniforms['time']!.value = time;
+    },
     dispose: () => {
       scene.remove(mesh);
       quad.dispose();

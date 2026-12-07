@@ -30,7 +30,7 @@ const smin = (a: number, b: number, k: number): number => {
 };
 
 /** Distance to the track's centre line and the road height there, on a grid around the track. */
-class TrackField {
+export class TrackField {
   private readonly dist: Float32Array;
   private readonly y: Float32Array;
   private readonly nx: number;

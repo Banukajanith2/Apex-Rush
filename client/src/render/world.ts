@@ -10,9 +10,10 @@ import { addBeacons, addGantries, addLamps, addMesas, addPiers, addPylons, addTo
 import type { QualityProfile } from './renderer';
 import { buildDowntown, type Downtown } from './downtown';
 import { addRoadDetail } from './roadDetail';
-import { addWetStreaks } from './wetStreaks';
+import { addWetStreaks, type WetLight } from './wetStreaks';
 import { addRoadside } from './roadside';
 import { buildTerrain, type Terrain } from './terrain';
+import { buildHarbour, type Harbour } from './harbour';
 import { addGrandstands, planGrandstands, standKeepOut, standPad, type Fan, type Grandstands, type StandPlan } from './grandstands';
 
 const _S = createSample();
@@ -85,8 +86,9 @@ export function buildWorld(
   const disposables: { dispose(): void }[] = [];
 
   const valley = theme.scenery === 'valley';
-  // Valley tracks reflect green-brown ground, not a cloud sea.
-  const envGround = valley ? (sky.sky ? 0x3d4632 : 0x0c0f0c) : undefined;
+  const harbourSet = theme.scenery === 'harbour';
+  // Valley tracks reflect green-brown ground, the harbour dark sea water, the rest a cloud sea.
+  const envGround = valley ? (sky.sky ? 0x3d4632 : 0x0c0f0c) : harbourSet ? (sky.sky ? 0x1a2830 : 0x05080b) : undefined;
   let env = skyEnvironment(renderer, sky, envGround, photo);
   // Photo not loaded yet: reflections and fog are redone once it is (see update).
   let photoPending = !!photo && !photoSkyReady(photo);
@@ -112,24 +114,16 @@ export function buildWorld(
   }
   const center = box.getCenter(new THREE.Vector3());
   const radius = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2;
-  const distToTrack = (x: number, z: number): number => {
-    let best = Infinity;
-    for (const p of pts) {
-      const d = (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z);
-      if (d < best) best = d;
-    }
-    return Math.sqrt(best);
-  };
-  const city = theme.scenery === 'city';
   const street = theme.scenery === 'street';
   // Street level: haze sets in sooner, so the far cells can be dropped without a visible edge.
   if (street) (scene.fog as THREE.FogExp2).density = sky.fogDensity * 2.4;
   // Valley: the mountains need to read through the haze (at dusk the full density turned them to orange smoke).
   if (theme.scenery === 'valley') (scene.fog as THREE.FogExp2).density = sky.fogDensity * 0.75;
   const cloudY = box.min.y - 48;
-  const groundY = city ? box.min.y - 170 : cloudY - 140;
+  // The harbour's sea sits 12 m under the lowest road (harbour.ts); piers go down into it.
+  const groundY = harbourSet ? box.min.y - 16 : cloudY - 140;
 
-  const skyRig = createSky(sky, center, radius, cloudY, () => rng.next(), city || street || valley ? 0 : Math.round(34 * quality.scenery), !city && !street && !valley, photo);
+  const skyRig = createSky(sky, center, radius, cloudY, () => rng.next(), harbourSet || street || valley ? 0 : Math.round(34 * quality.scenery), !harbourSet && !street && !valley, photo);
   if (photo && !photoPending) photoFog();
   scene.add(skyRig.group, skyRig.world);
   disposables.push(skyRig);
@@ -140,11 +134,12 @@ export function buildWorld(
   addRoadDetail(scene, track, theme, sky, disposables);
 
   const passBys: PassBy[] = [];
+  let roadLamps: WetLight[] = [];
   if (!street) {
     addPiers(scene, track, theme, groundY, disposables);
-    const lamps = addLamps(scene, track, theme, sky, disposables, passBys);
+    roadLamps = addLamps(scene, track, theme, sky, disposables, passBys);
     // Wet road under lit lamps: their reflections streak down the asphalt towards the camera.
-    if (lamps.length && roadIsWet(theme, sky)) disposables.push(addWetStreaks(scene, lamps));
+    if (roadLamps.length && roadIsWet(theme, sky)) disposables.push(addWetStreaks(scene, roadLamps));
   }
   const { lights: startLights, board: startBoard } = addGantries(scene, track, theme, sky, track.name, disposables, passBys);
   const beacons: THREE.Vector3[] = street ? [] : addPylons(scene, track, theme, sky, disposables, passBys);
@@ -185,22 +180,10 @@ export function buildWorld(
     beacons.push(...addTowers(scene, rng, spots, base - 20, sky.lampsOn ? 0.35 : 0.02, sky.lampsOn ? 1.4 : 0, disposables));
   }
   if (theme.scenery === 'mesas') addMesas(scene, rng, center, radius, cloudY, Math.round(30 * sc) + 6, disposables);
-  if (city) {
-    const spots = [];
-    for (let i = 0; i < Math.round(170 * sc); i++) {
-      let x = 0;
-      let z = 0;
-      for (let k = 0; k < 30; k++) {
-        x = rng.range(box.min.x - 1000, box.max.x + 1000);
-        z = rng.range(box.min.z - 1000, box.max.z + 1000);
-        if (distToTrack(x, z) > 48) break;
-      }
-      const far = distToTrack(x, z) > 380;
-      const w = rng.range(22, 44);
-      spots.push({ x, z, h: rng.range(110, 300) * (far ? 1.35 : 1), w, d: w * rng.range(0.7, 1.3) });
-    }
-    beacons.push(...addTowers(scene, rng, spots, groundY, sky.lampsOn ? 0.3 : 0.04, sky.lampsOn ? 1.1 : 0.1, disposables));
-    addCityGround(scene, center, groundY, sky, disposables);
+  let harbour: Harbour | null = null;
+  if (harbourSet) {
+    harbour = buildHarbour(scene, track, sky, quality, roadLamps);
+    disposables.push(harbour);
   }
   if (sky.lampsOn) addBeacons(scene, beacons, disposables);
 
@@ -343,7 +326,7 @@ export function buildWorld(
     trackVisual,
     coins,
     passBys: passBys.sort((a, b) => a.s - b.s),
-    groundAt: terrain ? (x, z) => Math.max(terrain!.heightAt(x, z), terrain!.waterY - 0.9) : null,
+    groundAt: terrain ? (x, z) => Math.max(terrain!.heightAt(x, z), terrain!.waterY - 0.9) : harbour ? harbour.groundAt : null,
     setStartLights(step: number) {
       startLights?.set(step);
     },
@@ -364,6 +347,7 @@ export function buildWorld(
       }
       downtown?.update(cameraPos);
       terrain?.update(time, cameraPos);
+      harbour?.update(time);
       stands?.update(time);
       if (coins.count > 0) {
         spin.makeRotationY(time * 3);
@@ -414,41 +398,6 @@ export function buildWorld(
       });
     },
   };
-}
-
-/** City floor far below: street grid with warm lights at night, dull concrete by day. */
-function addCityGround(scene: THREE.Scene, center: THREE.Vector3, y: number, sky: SkyStyle, disp: { dispose(): void }[]): void {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      base: { value: new THREE.Color(sky.lampsOn ? 0x0d0f14 : 0x5b5d61) },
-      lamp: { value: new THREE.Color(0xffb46a).multiplyScalar(sky.lampsOn ? 1.6 : 0) },
-      fogCol: { value: new THREE.Color(sky.fog) },
-    },
-    vertexShader: /* glsl */ `
-      varying vec3 vW; varying float vDepth;
-      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mv = viewMatrix * w; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: /* glsl */ `
-      uniform vec3 base; uniform vec3 lamp; uniform vec3 fogCol; varying vec3 vW; varying float vDepth;
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      void main() {
-        vec2 cell = vW.xz / 60.0;
-        vec2 g = abs(fract(cell) - 0.5);
-        float street = smoothstep(0.47, 0.49, max(g.x, g.y));
-        vec2 lp = fract(vW.xz / 15.0) - 0.5;
-        float dots = smoothstep(0.18, 0.0, length(lp)) * street;
-        float block = hash(floor(cell));
-        vec3 c = base * (0.7 + block * 0.6) + lamp * (street * 0.25 + dots * 1.2);
-        float fog = 1.0 - exp(-vDepth * 0.0009);
-        gl_FragColor = vec4(mix(c, fogCol, fog), 1.0);
-        #include <colorspace_fragment>
-      }`,
-    fog: false,
-  });
-  const geo = new THREE.PlaneGeometry(12000, 12000).rotateX(-Math.PI / 2);
-  const ground = new THREE.Mesh(geo, mat);
-  ground.position.set(center.x, y, center.z);
-  scene.add(ground);
-  disp.push(geo, mat);
 }
 
 /** Mystery box face: amber panel, dark frame, bold question mark. */

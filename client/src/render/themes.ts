@@ -22,7 +22,7 @@ export interface ThemeStyle {
    * 'street': ground-level city streets (kerbs, pavements, buildings on both sides; see downtown.ts).
    * 'valley': real ground under the deck, forest, rocks, a lake and mountains (see terrain.ts).
    */
-  scenery: 'city' | 'mesas' | 'street' | 'valley';
+  scenery: 'harbour' | 'mesas' | 'street' | 'valley';
   /** Road roughness (lower = wetter, more reflective). */
   roadRough: number;
 }
@@ -84,7 +84,7 @@ export const THEMES: Record<ThemeId, ThemeStyle> = {
     rumbleA: 0x1e2024,
     rumbleB: 0xd9d6cc,
     hazard: 'block',
-    scenery: 'city',
+    scenery: 'harbour',
     roadRough: 0.42,
   },
   sunset: {
