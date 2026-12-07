@@ -13,7 +13,7 @@ import { addRoadDetail } from './roadDetail';
 import { addWetStreaks } from './wetStreaks';
 import { addRoadside } from './roadside';
 import { buildTerrain, type Terrain } from './terrain';
-import { addGrandstands, planGrandstands, standKeepOut, type Fan, type Grandstands, type StandPlan } from './grandstands';
+import { addGrandstands, planGrandstands, standKeepOut, standPad, type Fan, type Grandstands, type StandPlan } from './grandstands';
 
 const _S = createSample();
 const _m = new THREE.Matrix4();
@@ -161,7 +161,7 @@ export function buildWorld(
     let standPlans: StandPlan[] = [];
     terrain = buildTerrain(scene, track, sky, quality, center, radius, () => rng.next(), (ground) => {
       standPlans = planGrandstands(track, ground);
-      return standKeepOut(standPlans);
+      return { keepOut: standKeepOut(standPlans), pad: standPad(standPlans) };
     });
     addRoadside(scene, track, theme, sky, quality.scenery, disposables, passBys, standPlans);
     disposables.push(terrain);

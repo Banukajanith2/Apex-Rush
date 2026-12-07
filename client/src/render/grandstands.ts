@@ -31,6 +31,8 @@ export interface StandPlan {
   /** Track range the stand faces (for the catch fence in front of it). */
   s0: number;
   s1: number;
+  /** The terrain fills a level pad under it (the main stand: always at the start line, even over water). */
+  pad?: boolean;
 }
 
 const ROW_D = 0.85;
@@ -97,19 +99,21 @@ export function planGrandstands(track: Track, ground?: GroundProbe): StandPlan[]
   const L = track.length;
   const ok = (p: StandPlan | null): p is StandPlan => !!p && (!ground || siteOk(p, ground));
   const plans: StandPlan[] = [];
-  // As close to the start line as the ground allows (from 200 m before it to 400 m after).
-  const offs: number[] = [];
-  for (let o = -200; o <= 400; o += 10) offs.push(o);
-  offs.sort((a, b) => Math.abs(a - 14) - Math.abs(b - 14));
-  mainLoop: for (const off of offs) {
-    for (const side of [-1, 1]) {
-      const p = plan(track, (off + L) % L, side, 72, 11);
-      if (ok(p)) {
-        plans.push(p);
-        break mainLoop;
+  // The main stand is always at the start line (user). The terrain fills a pad under it, so it never stands in water;
+  // the side that needs the least fill (more land there already) wins.
+  const fill = (p: StandPlan): number => {
+    if (!ground) return 0;
+    let f = 0;
+    for (let a = 0; a <= p.len; a += p.len / 8) {
+      for (let b = 0; b <= depthOf(p.rows) + 40; b += 8) {
+        f += Math.max(0, p.origin.y - 1 - ground.heightAt(p.origin.x + p.along.x * a + p.out.x * b, p.origin.z + p.along.z * a + p.out.z * b));
       }
     }
-  }
+    return f;
+  };
+  const sides = [plan(track, 14, -1, 72, 11), plan(track, 14, 1, 72, 11)].filter((p): p is StandPlan => !!p);
+  sides.sort((a, b) => fill(a) - fill(b));
+  if (sides[0]) plans.push({ ...sides[0], pad: true });
   const bends = tightBends(track)
     .map((b) => {
       let k = 0;
@@ -133,6 +137,29 @@ export function planGrandstands(track: Track, ground?: GroundProbe): StandPlan[]
     }
   }
   return plans;
+}
+
+/**
+ * Pad weight under the padded stands: 1 under the stand, the gap to the road and 40 m of ground behind it (room for
+ * trees), easing out over 50 m so the fill slopes down to the water or the land around it.
+ */
+export function standPad(plans: StandPlan[]): (x: number, z: number) => number {
+  const pads = plans.filter((p) => p.pad);
+  return (x, z) => {
+    let w = 0;
+    for (const p of pads) {
+      const dx = x - p.origin.x;
+      const dz = z - p.origin.z;
+      const a = dx * p.along.x + dz * p.along.z;
+      const b = dx * p.out.x + dz * p.out.z;
+      const da = Math.max(-30 - a, a - (p.len + 30), 0);
+      const db = Math.max(-SETBACK - 14 - b, b - (depthOf(p.rows) + 45), 0);
+      const d = Math.hypot(da, db);
+      const t = Math.max(0, 1 - d / 50);
+      w = Math.max(w, t * t * (3 - 2 * t));
+    }
+    return w;
+  };
 }
 
 /** Whether a ground point lies under a stand (with a margin): no trees, rocks or grass there. */

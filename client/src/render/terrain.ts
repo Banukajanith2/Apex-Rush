@@ -103,6 +103,13 @@ export interface GroundProbe {
   waterY: number;
 }
 
+/** What the stands ask of the terrain: ground kept clear, and pads where the land is raised to road level. */
+export interface GroundUse {
+  keepOut: (x: number, z: number) => boolean;
+  /** 0..1: how far the ground is pulled up to just under the road here (1 = a level pad at the road's foot). */
+  pad?: (x: number, z: number) => number;
+}
+
 export function buildTerrain(
   scene: THREE.Scene,
   track: Track,
@@ -112,7 +119,7 @@ export function buildTerrain(
   radius: number,
   rand: () => number,
   /** Given the ground, returns what to keep clear of trees, rocks and grass (the grandstands it places there). */
-  keepOutFrom: (ground: GroundProbe) => (x: number, z: number) => boolean = () => () => false,
+  keepOutFrom: (ground: GroundProbe) => GroundUse = () => ({ keepOut: () => false }),
 ): Terrain {
   const disp: Disp = [];
   let minY = Infinity;
@@ -180,6 +187,8 @@ export function buildTerrain(
   // The cutting starts one grid cell (diagonal) past the verge: a triangle with one corner at the barrier foot and one
   // up the cutting slope otherwise rose through the road edge (0.8 m over the deck at Skyline 2780-2910).
   const cutFrom = EMBANK_EDGE + ((R * 0.44) / res) * 1.5;
+  // Set once the stands are planned (they probe the natural ground first).
+  let pad: ((x: number, z: number) => number) | null = null;
   const heightAt = (x: number, z: number): number => {
     field.at(x, z, fd);
     const n = fd.d > 5e5 ? natural(x, z, 2000, minY) : natural(x, z, fd.d, fd.y);
@@ -193,7 +202,10 @@ export function buildTerrain(
     // small: a smooth max overshoots by up to k / 4, and with k = 4 the verge rose above the road.
     const emb = -smin(-smin(n, verge + c * 0.65, 1), -(verge - e * 0.5), 1);
     const w = 1 - smooth(fd.y - n, 9, 18);
-    return bridge + (emb - bridge) * w;
+    const h = bridge + (emb - bridge) * w;
+    const p = pad ? pad(x, z) : 0;
+    // A pad: filled ground at the road's foot (the main grandstand stands on it even where the road crosses water).
+    return p > 0 ? h + (Math.max(h, fd.y - 0.9) - h) * p : h;
   };
   /**
    * Woods (0..1): only in a band along the road, like the Downtown buildings. From the deck you see the trees on
@@ -207,7 +219,9 @@ export function buildTerrain(
     if (band <= 0) return 0;
     return band * (0.3 + 0.7 * smooth(fbm2(x / 200 + 40, z / 200, 610, 3), 0.36, 0.52));
   };
-  const keepOut = keepOutFrom({ heightAt, forestAt, waterY });
+  const use = keepOutFrom({ heightAt, forestAt, waterY });
+  const keepOut = use.keepOut;
+  pad = use.pad ?? null;
 
   // ---- Ground mesh: a grid warped so vertices crowd towards the middle (5-6 m spacing on the track, ~60 m at the rim).
   const warp = (u: number): number => R * (0.22 * u + 0.78 * u * u * u);
