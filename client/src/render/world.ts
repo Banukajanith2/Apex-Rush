@@ -53,6 +53,8 @@ export interface World {
   update(time: number, cameraPos: THREE.Vector3, taken: PickupsTaken | null): void;
   /** Start lights: 0 dark, 1-3 red pairs (3, 2, 1), 4 green (GO). */
   setStartLights(step: number): void;
+  /** Text on the start/finish gantry's LED panel. */
+  setStartBoard(text: string): void;
   dispose(): void;
 }
 
@@ -144,7 +146,7 @@ export function buildWorld(
     // Wet road under lit lamps: their reflections streak down the asphalt towards the camera.
     if (lamps.length && roadIsWet(theme, sky)) disposables.push(addWetStreaks(scene, lamps));
   }
-  const startLights = addGantries(scene, track, theme, sky, track.name, disposables, passBys);
+  const { lights: startLights, board: startBoard } = addGantries(scene, track, theme, sky, track.name, disposables, passBys);
   const beacons: THREE.Vector3[] = street ? [] : addPylons(scene, track, theme, sky, disposables, passBys);
   let downtown: Downtown | null = null;
   if (street) {
@@ -345,8 +347,12 @@ export function buildWorld(
     setStartLights(step: number) {
       startLights?.set(step);
     },
+    setStartBoard(text: string) {
+      startBoard?.set(text);
+    },
     update(time: number, cameraPos: THREE.Vector3, taken: PickupsTaken | null) {
       trackVisual.update(time);
+      startBoard?.update();
       skyRig.update(time, cameraPos);
       if (photoPending && photo && photoSkyReady(photo)) {
         photoPending = false;

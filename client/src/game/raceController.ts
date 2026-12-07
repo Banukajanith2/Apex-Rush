@@ -130,6 +130,7 @@ export class RaceController {
     const ss = this.session;
     const n = Math.ceil(ss.countdown);
     this.world.setStartLights(ss.phase === 'countdown' ? (n <= 3 ? 4 - n : 0) : ss.raceTime < 3 ? 4 : 0);
+    this.world.setStartBoard(boardText(ss.phase === 'countdown', fr.finished, fr.progress.lap, fr.progress.unwrapped - fr.progress.lap * ss.track.length, ss.config.laps));
     this.world.update(this.time, this.camera.position, this.local ? { coins: this.local.coinTaken, bottles: this.local.bottleTaken, boxes: this.local.boxTaken } : null);
     // Motion blur: grows with speed, more on nitro and in a slipstream; plus a sideways smear while the camera turns.
     const tow = Math.max(fr.car.draft, fr.car.slingshot / SLINGSHOT_TIME) * fr.car.towPower;
@@ -207,4 +208,19 @@ function addHeadlights(root: THREE.Object3D): void {
   light.position.set(0, 0.75, -2.1);
   light.target.position.set(0, 0, -26);
   root.add(light, light.target);
+}
+
+/**
+ * The start/finish LED panel tells the focused driver what the line means the next time they cross it (user: START, then
+ * LAP n/N, FINISH at the end). It keeps the lap just started until the car is 200 m past the line, so it still reads
+ * right while driving under it.
+ */
+function boardText(countdown: boolean, finished: boolean, lap: number, intoLap: number, laps: number): string {
+  if (finished) return 'FINISH';
+  if (countdown) return 'START';
+  const current = lap + 1;
+  const next = intoLap < 200 ? current : current + 1;
+  if (next <= 1) return 'START';
+  if (next > laps) return 'FINISH';
+  return `LAP ${next}/${laps}`;
 }

@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { createSample, inRange, sampleTrack, TrackFlag, type Rng, type Track } from '@apex/shared';
 import type { SkyStyle, ThemeStyle } from './themes';
 import type { WetLight } from './wetStreaks';
+import { ledBoard, type LedBoard } from './ledBoard';
 import { concreteTexture, coneTexture, facadeTextures, signTexture, softDotTexture } from './textures';
 
 const S = createSample();
@@ -307,14 +308,22 @@ export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sk
   return on ? wet : [];
 }
 
-/** Overhead sign gantries at checkpoints, and the start/finish gantry with a light bar. */
 /** The start lights on the start gantry: step 0 = dark, 1-3 = that many red pairs lit (3, 2, 1), 4 = all green (GO). */
 export interface StartLights {
   set(step: number): void;
 }
 
-export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, trackName: string, disp: Disp, pass: PassBy[] = []): StartLights | null {
+export function addGantries(
+  scene: THREE.Scene,
+  track: Track,
+  theme: ThemeStyle,
+  sky: SkyStyle,
+  trackName: string,
+  disp: Disp,
+  pass: PassBy[] = [],
+): { lights: StartLights | null; board: LedBoard | null } {
   let lights: StartLights | null = null;
+  let led: LedBoard | null = null;
   const steel = new THREE.MeshStandardMaterial({ color: theme.steel, metalness: 0.8, roughness: 0.42 });
   disp.push(steel);
   const basis = new THREE.Matrix4();
@@ -346,6 +355,17 @@ export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle,
     const low = new THREE.Mesh(beam2Geo, steel);
     low.position.y = H - 1.4;
     grp.add(top, low);
+    // The start gantry carries an LED panel (START / LAP n/N / FINISH), set from the race each frame.
+    if (start) {
+      led = ledBoard(9, 2.25, sky.lampsOn);
+      led.object.position.set(0, H - 0.2, 0.2);
+      led.set('START');
+      grp.add(led.object);
+      disp.push(led);
+      lights = startLights(grp, H - 1.52, disp);
+      place(s, grp);
+      return;
+    }
     // Sign board facing oncoming drivers (+z side of the frame faces backwards along the track).
     const tex = signTexture(lines, theme.led);
     const boardMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, emissive: new THREE.Color(0xffffff), emissiveMap: tex, emissiveIntensity: sky.lampsOn ? 0.35 : 0.05 });
@@ -354,16 +374,14 @@ export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle,
     const board = new THREE.Mesh(boardGeo, boardMat);
     board.position.set(start ? 0 : hw * 0.35, H - 0.2, 0.3);
     grp.add(board);
-    // Hung under the sign board, from the lower beam (user: below the board, not on top).
-    if (start) lights = startLights(grp, H - 1.52, disp);
     place(s, grp);
   };
-  gantry(0, ['START / FINISH', trackName.toUpperCase()], true);
+  gantry(0, [], true);
   track.checkpoints.forEach((s, i) => {
     if (s < 30 || inRange(track, track.tunnels, s, 12)) return;
     gantry(s, [trackName.toUpperCase(), `SECTOR ${i + 1}`], false);
   });
-  return lights;
+  return { lights, board: led };
 }
 
 /**
