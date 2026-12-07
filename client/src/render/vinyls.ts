@@ -32,6 +32,8 @@ export interface VinylPen {
   top(fn: (g: CanvasRenderingContext2D) => void): void;
   /** A number roundel on both sides (upright text). */
   roundel(x: number, y: number, r: number, fill: string, ink: string): void;
+  /** The car's number roundel in the middle of the door (as on the factory liveries). */
+  doorRoundel(r: number, fill: string, ink: string): void;
   /** Upright text on both sides (centred at x, y; size in metres). */
   text(x: number, y: number, size: number, str: string, color: string): void;
   base: { h: number; s: number; l: number; lum: number };
@@ -142,7 +144,7 @@ const DESIGNS: Record<string, (p: VinylPen) => void> = {
       }
       g.stroke();
     });
-    p.roundel(p.glass0 + (p.glass1 - p.glass0) * 0.3, mid(p, p.glass0 + 0.5, 0.55), 0.15, p.contrast, p.baseCss);
+    p.doorRoundel(0.15, p.contrast, p.baseCss);
   },
 
   tribal(p) {
@@ -625,7 +627,7 @@ const DESIGNS: Record<string, (p: VinylPen) => void> = {
       g.fillStyle = p.neon;
       g.fillRect(-1, 0, p.L + 2, 0.04);
     });
-    p.roundel(p.glass0 + (p.glass1 - p.glass0) * 0.35, mid(p, p.glass0 + 0.5, 0.55), 0.17, '#f2f3f6', '#15161a');
+    p.doorRoundel(0.17, '#f2f3f6', '#15161a');
   },
 
   // ---- Rank skins: fixed finishes (they ignore the paint), with the rank's shield emblem. ----

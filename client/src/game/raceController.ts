@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { addSpotLine, sunOnCar } from '../render/spotPatch';
-import { BotDriver, LocalRaceSession, SIM_DT, SLINGSHOT_TIME, createInput, type RaceConfig, type RaceEvent, type Racer } from '@apex/shared';
+import { BotDriver, CARS, LocalRaceSession, SIM_DT, SLINGSHOT_TIME, createInput, type RaceConfig, type RaceEvent, type Racer } from '@apex/shared';
 import { buildWorld, type World } from '../render/world';
 import { CarView } from '../render/carView';
 import { ChaseCamera } from '../render/chaseCamera';
-import type { CarFactory } from '../render/carFactory';
+import { carNumber, type CarFactory } from '../render/carFactory';
 import type { GameRenderer } from '../render/renderer';
 import type { HumanController, Keyboard } from '../input/keyboard';
 
@@ -55,7 +55,8 @@ export class RaceController {
     // Car materials may carry the garage's sun patch: full light here.
     sunOnCar.value = 1;
     this.session = session ?? new LocalRaceSession(config);
-    this.world = buildWorld(this.session.track, config.timeOfDay, renderer.profile, renderer.renderer, config.coins, !!config.catchUp);
+    const fans = this.session.racers.map((r) => ({ name: CARS.find((c) => c.id === r.config.carId)?.name ?? r.config.carId, number: carNumber(r.config.carId), color: r.config.color }));
+    this.world = buildWorld(this.session.track, config.timeOfDay, renderer.profile, renderer.renderer, config.coins, !!config.catchUp, fans);
     this.camera = new THREE.PerspectiveCamera(64, 16 / 9, 0.3, 6000);
     this.chase = new ChaseCamera(this.camera);
     for (const r of this.session.racers) {

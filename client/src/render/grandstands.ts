@@ -123,9 +123,22 @@ function bannerTexture(names: string[], grounds: string[], inks: string[]): THRE
   return t;
 }
 
-/** Made-up fan messages (no real names). */
-const SIGN_TEXTS = ['GO!', 'APEX', '#1', 'FULL SEND', 'FASTER!', 'WE ❤ SPEED'];
-const SIGN_GROUNDS = [0xf4f1ea, 0xf0c419, 0xe8452c, 0x2f8de4, 0x46c46a, 0xf4f1ea];
+/**
+ * A car in this race the crowd supports (user: signs show the car's name in its paint, flags its door number in its
+ * paint, so they change with every race, online too).
+ */
+export interface Fan {
+  name: string;
+  number: string;
+  color: number;
+}
+const DEFAULT_FANS: Fan[] = [{ name: 'GO!', number: '1', color: 0xf0c419 }];
+const css = (hex: number): string => '#' + hex.toString(16).padStart(6, '0');
+/** Dark or light ink for text on a paint colour. */
+const inkOn = (hex: number): string => {
+  const c = new THREE.Color(hex);
+  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 0.35 ? '#141518' : '#f4f4f2';
+};
 /** Where the hands hold the stick, above the seat (the sign sways about this point). */
 const SIGN_PIVOT = 1.05;
 
@@ -166,31 +179,33 @@ function flagGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-/** Chequered (black and white) or a plain flag with a white stripe (tinted per instance); dark strip at the bottom. */
-function flagTexture(chequer: boolean): THREE.CanvasTexture {
+/** Chequered (no fan) or a fan's flag: its paint with its door number in a roundel; dark strip at the bottom. */
+function flagTexture(fan: Fan | null): THREE.CanvasTexture {
   const W = 192;
   const H = 140;
   const [c, g] = canvas(W, H);
   g.fillStyle = '#202020';
   g.fillRect(0, 0, W, H);
   const fh = H * 0.9;
-  g.fillStyle = '#ffffff';
+  g.fillStyle = fan ? css(fan.color) : '#ffffff';
   g.fillRect(0, 0, W, fh);
-  if (chequer) {
+  if (!fan) {
     g.fillStyle = '#111111';
     const n = 6;
     const q = W / n;
     for (let y = 0; y * q < fh; y++) for (let x = 0; x < n; x++) if ((x + y) % 2) g.fillRect(x * q, y * q, q, Math.min(q, fh - y * q));
   } else {
-    // A diagonal band and a soft fold shade.
-    g.fillStyle = '#9a9a9a';
+    // The number in a roundel like the one on the car's doors, and a soft fold shade by the pole.
+    const ink = inkOn(fan.color);
+    g.fillStyle = ink;
     g.beginPath();
-    g.moveTo(0, fh * 0.62);
-    g.lineTo(W * 0.62, 0);
-    g.lineTo(W * 0.82, 0);
-    g.lineTo(0, fh * 0.88);
-    g.closePath();
+    g.arc(W / 2, fh / 2, fh * 0.38, 0, Math.PI * 2);
     g.fill();
+    g.fillStyle = css(fan.color);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `italic 900 ${Math.round(fh * 0.44)}px "Exo 2", Arial, sans-serif`;
+    g.fillText(fan.number, W / 2, fh / 2 + fh * 0.03);
     const gr = g.createLinearGradient(0, 0, W, 0);
     gr.addColorStop(0, 'rgba(0,0,0,0.15)');
     gr.addColorStop(0.15, 'rgba(0,0,0,0)');
@@ -200,8 +215,10 @@ function flagTexture(chequer: boolean): THREE.CanvasTexture {
   return finish(c, true, false);
 }
 
-/** White board (tinted per sign) with a dark border and hand-painted looking black letters; dark strip at the bottom. */
-function signTexture(text: string): THREE.CanvasTexture {
+/** A board in the fan car's paint with its name in big letters and a dark border; dark strip at the bottom. */
+function signTexture(fan: Fan): THREE.CanvasTexture {
+  const text = fan.name.toUpperCase();
+  const ink = inkOn(fan.color);
   const W = 256;
   const H = 180;
   const [c, g] = canvas(W, H);
@@ -209,12 +226,12 @@ function signTexture(text: string): THREE.CanvasTexture {
   g.fillRect(0, 0, W, H);
   const top = 0;
   const bh = H * 0.88;
-  g.fillStyle = '#ffffff';
+  g.fillStyle = css(fan.color);
   g.fillRect(0, top, W, bh);
-  g.strokeStyle = '#151515';
+  g.strokeStyle = ink;
   g.lineWidth = 8;
   g.strokeRect(6, top + 6, W - 12, bh - 12);
-  g.fillStyle = '#151515';
+  g.fillStyle = ink;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   let size = 92;
@@ -244,7 +261,9 @@ export function addGrandstands(
   sky: SkyStyle,
   quality: number,
   seed: number,
+  racers: Fan[] = [],
 ): Grandstands {
+  const fans = racers.length ? racers : DEFAULT_FANS;
   const disp: Disp = [];
   const rng = new Rng(seed);
   const timeU = { value: 0 };
@@ -296,10 +315,10 @@ export function addGrandstands(
   const signs: THREE.Matrix4[] = [];
   const signCols: THREE.Color[] = [];
   const signKind: number[] = [];
-  const flagsChq: THREE.Matrix4[] = [];
-  const flagChqCols: THREE.Color[] = [];
-  const flagsCol: THREE.Matrix4[] = [];
-  const flagColCols: THREE.Color[] = [];
+  const flags: THREE.Matrix4[] = [];
+  const flagCols: THREE.Color[] = [];
+  /** Index into fans; fans.length = a chequered flag. */
+  const flagKind: number[] = [];
   const SEAT_A = new THREE.Color(0xa86a0e);
   const SEAT_B = new THREE.Color(0x2b3138);
   const fill = quality >= 1 ? 0.7 : quality >= 0.8 ? 0.55 : 0.35;
@@ -365,15 +384,14 @@ export function addGrandstands(
           bodies.push(bmx);
           const held = rng.next();
           if (held >= 0.08 && held < 0.14) {
-            // A flag: chequered or plain in a team colour.
-            const fm = bmx.clone().multiply(new THREE.Matrix4().makeRotationY(rng.range(-0.4, 0.4)));
-            const chequer = rng.chance(0.4);
-            (chequer ? flagsChq : flagsCol).push(fm);
-            (chequer ? flagChqCols : flagColCols).push(chequer ? new THREE.Color(0xffffff) : new THREE.Color(SIGN_GROUNDS[1 + rng.int(SIGN_GROUNDS.length - 2)]!));
+            // A flag: one of the racing cars' (number in its paint), now and then a chequered one.
+            flags.push(bmx.clone().multiply(new THREE.Matrix4().makeRotationY(rng.range(-0.4, 0.4))));
+            flagCols.push(new THREE.Color(1, 1, 1).multiplyScalar(rng.range(0.85, 1)));
+            flagKind.push(rng.chance(0.2) ? fans.length : rng.int(fans.length));
           } else if (held < 0.08) {
             signs.push(bmx.clone().multiply(new THREE.Matrix4().makeRotationY(-rng.range(-0.25, 0.25))));
-            signCols.push(new THREE.Color(SIGN_GROUNDS[rng.int(SIGN_GROUNDS.length)]!));
-            signKind.push(rng.int(SIGN_TEXTS.length));
+            signCols.push(new THREE.Color(1, 1, 1).multiplyScalar(rng.range(0.85, 1)));
+            signKind.push(rng.int(fans.length));
           }
           bodyCols.push(new THREE.Color(SHIRTS[rng.int(SHIRTS.length)]!).multiplyScalar(rng.range(0.6, 0.9)));
           heads.push(new THREE.Color(SKIN[rng.int(SKIN.length)]!).multiplyScalar(0.85));
@@ -451,15 +469,15 @@ export function addGrandstands(
   inst(bodyGeo, bodyMat, bodies, bodyCols, quality >= 1);
   inst(headGeo, headMat, bodies, heads, false);
 
-  // Signs: one instanced mesh per message. Each sways about the hands (local origin of the sign) on its own beat.
+  // Signs: one instanced mesh per racing car. Each sways about the hands (local origin of the sign) on its own beat.
   if (signs.length) {
     const geo = signGeometry();
     disp.push(geo);
-    SIGN_TEXTS.forEach((text, k) => {
+    fans.forEach((fan, k) => {
       const ms = signs.filter((_, i) => signKind[i] === k);
       if (!ms.length) return;
       const cs = signCols.filter((_, i) => signKind[i] === k);
-      const tex = signTexture(text);
+      const tex = signTexture(fan);
       const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7, side: THREE.DoubleSide, emissive: 0xffffff, emissiveIntensity: night ? 0.2 : 0 });
       mat.onBeforeCompile = (sh) => {
         tintEmissive(sh);
@@ -481,15 +499,14 @@ export function addGrandstands(
   }
 
   // Flags: the cloth ripples (a travelling wave that grows away from the pole) and the pole swings in slow arcs.
-  if (flagsChq.length + flagsCol.length) {
+  if (flags.length) {
     const geo = flagGeometry();
     disp.push(geo);
-    for (const [ms, cs, chequer] of [
-      [flagsChq, flagChqCols, true],
-      [flagsCol, flagColCols, false],
-    ] as const) {
+    for (let k = 0; k <= fans.length; k++) {
+      const ms = flags.filter((_, i) => flagKind[i] === k);
       if (!ms.length) continue;
-      const tex = flagTexture(chequer);
+      const cs = flagCols.filter((_, i) => flagKind[i] === k);
+      const tex = flagTexture(k < fans.length ? fans[k]! : null);
       const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, side: THREE.DoubleSide, emissive: 0xffffff, emissiveIntensity: night ? 0.2 : 0 });
       mat.onBeforeCompile = (sh) => {
         tintEmissive(sh);

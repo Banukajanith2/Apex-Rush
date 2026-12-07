@@ -88,6 +88,11 @@ interface Design {
   plate: string;
 }
 
+/** The number on a car's doors (each car has its own). */
+export function carNumber(id: CarId): string {
+  return DESIGNS[id].number;
+}
+
 const DESIGNS: Record<CarId, Design> = {
   // Compact sports sedan: short nose, three-box profile, boot wing on stands.
   rookie: {
@@ -1334,6 +1339,24 @@ class LiveryPainter {
     });
   }
 
+  /**
+   * The car number in the middle of the door: between the shut lines (same door as `details`) and between the sponsor
+   * decals along the bottom and the beltline; shrunk if the door is too small for radius r.
+   */
+  private doorRoundel(r: number, fill: string, ink: string): void {
+    const d = this.d;
+    const g0 = d.glass[0]![0];
+    const g1 = d.glass[d.glass.length - 1]![0];
+    const tA = g0 + 0.012;
+    const tB = g0 + (g1 - g0) * 0.55;
+    const t = (tA + tB) / 2;
+    const sec = section(d, t);
+    const lo = sec.yb + 0.085 + 0.1;
+    const hi = sec.ys - 0.03;
+    const rr = Math.min(r, ((hi - lo) / 2) * 0.92, ((tB - tA) * d.length) / 2 * 0.8);
+    this.roundel(t, (lo + hi) / 2, rr, d.number, fill, ink);
+  }
+
   private text(t: number, y: number, size: number, str: string, color: string): void {
     this.onSides(t, y, (g) => {
       g.fillStyle = color;
@@ -1374,25 +1397,26 @@ class LiveryPainter {
           const gapM = (tArch - tDoor) * d.length;
           this.text((tDoor + tArch) / 2, 0.3, Math.min(0.1, gapM / 6.6), 'APEX RUSH', contrast);
         }
+        this.doorRoundel(0.15, contrast, base);
         break;
       case 'twin':
         this.topRect(0, 1, 0.08, 0.18, contrast);
         this.sideRect(0.08, 0.92, 0.22, 0.28, contrast);
-        this.roundel(0.5, 0.5, 0.15, d.number, contrast, base);
+        this.doorRoundel(0.15, contrast, base);
         break;
       case 'blade':
         this.sideRect(0, 1, 0, 0.26, dark);
         this.side([[0.0, 0.28], [0.3, 0.28], [0.8, 0.58], [1, 0.62], [1, 0.7], [0.76, 0.67], [0.26, 0.37], [0.0, 0.37]], neon);
         this.top([[0.02, 0.1], [0.08, 0.1], [0.3, 0.62], [0.24, 0.62]], neon);
         this.topRect(0, 1, 0, 0.035, contrast);
-        this.roundel(0.48, 0.48, 0.16, d.number, '#f2f3f6', '#17181d');
+        this.doorRoundel(0.16, '#f2f3f6', '#17181d');
         this.text(0.75, 0.32, 0.075, 'DRIFT LINE', contrast);
         break;
       case 'muscle':
         this.topRect(0, 1, 0, 0.18, contrast);
         this.topRect(0, 1, 0.23, 0.27, contrast);
         this.sideRect(0, 1, 0, 0.26, dark);
-        this.roundel(0.47, 0.56, 0.2, d.number, contrast, base);
+        this.doorRoundel(0.2, contrast, base);
         break;
       case 'pin': {
         this.sideRect(0, 1, 0, 0.24, dark);
@@ -1406,7 +1430,7 @@ class LiveryPainter {
         }
         this.side([...up, ...down], neon);
         this.topRect(d.roof[0] - 0.02, d.roof[1] + 0.02, 0, 3, dark);
-        this.roundel(0.57, 0.4, 0.15, d.number, '#f2f3f6', '#17181d');
+        this.doorRoundel(0.15, '#f2f3f6', '#17181d');
         this.text(0.82, 0.32, 0.07, 'PHANTOM', contrast);
         break;
       }
@@ -1418,7 +1442,7 @@ class LiveryPainter {
         this.side([[0.7, 0], [1, 0], [1, 1.5], [0.6, 1.5], [0.66, 0.5]], dark);
         this.topRect(0.74, 1, 0, 3, dark);
         this.sideRect(0.02, 0.62, 0.17, 0.2, neon);
-        this.roundel(0.57, 0.4, 0.15, d.number, '#f2f3f6', '#17181d');
+        this.doorRoundel(0.15, '#f2f3f6', '#17181d');
         break;
     }
     this.sponsors();
@@ -1472,6 +1496,7 @@ class LiveryPainter {
         }
       },
       roundel: (x, y, r, fill, ink) => this.roundel(toT(x), y, r, d.number, fill, ink),
+      doorRoundel: (r, fill, ink) => this.doorRoundel(r, fill, ink),
       text: (x, y, size, str, color) => this.text(toT(x), y, size, str, color),
       base: c,
       baseCss: base,

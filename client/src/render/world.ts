@@ -11,7 +11,7 @@ import { buildDowntown, type Downtown } from './downtown';
 import { addRoadDetail } from './roadDetail';
 import { addRoadside } from './roadside';
 import { buildTerrain, type Terrain } from './terrain';
-import { addGrandstands, planGrandstands, standKeepOut, type Grandstands } from './grandstands';
+import { addGrandstands, planGrandstands, standKeepOut, type Fan, type Grandstands } from './grandstands';
 
 const _S = createSample();
 const _m = new THREE.Matrix4();
@@ -66,6 +66,8 @@ export function buildWorld(
   renderer: THREE.WebGLRenderer,
   showCoins: boolean,
   showBoxes = false,
+  /** The cars in this race: the crowd's signs and flags carry their names and numbers. */
+  fans: Fan[] = [],
 ): World {
   const theme = THEMES[track.theme];
   const sky = SKIES[timeOfDay];
@@ -143,7 +145,7 @@ export function buildWorld(
     addRoadside(scene, track, theme, sky, quality.scenery, disposables, passBys, standPlans);
     terrain = buildTerrain(scene, track, sky, quality, center, radius, () => rng.next(), standKeepOut(standPlans));
     disposables.push(terrain);
-    stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13);
+    stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans);
     disposables.push(stands);
     // The city: a cluster of towers on the valley floor where the mountains open up.
     const t = terrain;
