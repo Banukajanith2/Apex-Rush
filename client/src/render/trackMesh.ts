@@ -3,6 +3,7 @@ import { createSample, hasSurface, sampleTrack, surfaceHeight, TrackFlag, type T
 import { roadIsWet, type SkyStyle, type ThemeStyle } from './themes';
 import { inTyreRun, tyreWallRuns } from './tyreWalls';
 import { uvDetail, worldDetail } from './photoDetail';
+import { addSpotLine } from './spotPatch';
 import { checkerTexture, chevronTexture, concreteTexture, roadTextures, rumbleTexture } from './textures';
 
 const RUMBLE_W = 0.7;
@@ -294,8 +295,11 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   }
   if (track.jumps.length) {
     const glow = new THREE.Color(theme.led).multiplyScalar(0.6 + ledOn * 0.8);
-    const topMat = new THREE.MeshStandardMaterial({ color: 0x6d7178, metalness: 0.7, roughness: 0.42, emissive: glow, emissiveMap: chev, emissiveIntensity: 1 });
+    // Dark, matte painted steel: shiny steel mirrored the bright sky and the headlights into a white slab.
+    const topMat = new THREE.MeshStandardMaterial({ color: 0x34383e, metalness: 0.3, roughness: 0.62, envMapIntensity: 0.45, emissive: glow, emissiveMap: chev, emissiveIntensity: 1 });
     const sideMat = new THREE.MeshStandardMaterial({ color: 0x3c3f44, metalness: 0.6, roughness: 0.5, side: THREE.DoubleSide });
+    // The ramp tilts up into the headlight beams a few metres ahead: take only part of them (spot lights = headlights).
+    addSpotLine(topMat, 'headlights', 'directLight.color *= 0.3;');
     disposables.push(topMat, sideMat);
     const g1 = kickTop.build();
     const g2 = kickSide.build();

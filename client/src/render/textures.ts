@@ -256,7 +256,7 @@ export function concreteTexture(base: number, seed = 3): THREE.CanvasTexture {
  */
 export function chevronTexture(opaque = false): THREE.CanvasTexture {
   const [c, g] = canvas(128, 128);
-  g.fillStyle = opaque ? '#101010' : 'rgba(255,255,255,0.06)';
+  g.fillStyle = opaque ? '#000000' : 'rgba(255,255,255,0.06)';
   g.fillRect(0, 0, 128, 128);
   g.fillStyle = '#ffffff';
   for (let i = 0; i < 2; i++) {
