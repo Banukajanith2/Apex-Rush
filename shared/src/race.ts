@@ -161,6 +161,11 @@ export const MP_FINISH_GRACE = 30;
 /** Singleplayer: seconds after the player finishes before the results (cars still racing get estimated times). */
 export const FINISH_GRACE = 2.5;
 const GRID_LANES = [-4, 4, 0];
+/**
+ * A car alone on the grid (time trial) starts this far before the line: at 6 m the chase camera sat under the start
+ * gantry and cut off its LED board (user).
+ */
+export const SOLO_GRID_BACK = 20;
 
 export function createRaceTrack(cfg: RaceConfig): Track {
   return buildTrack(getTrackDef(cfg.trackId), { reversed: cfg.reversed, hazardDensity: cfg.hazardDensity, seed: cfg.seed });
@@ -195,8 +200,9 @@ export class LocalRaceSession implements RaceSession {
     const L = this.track.length;
     config.racers.forEach((rc, i) => {
       const car = createCarState();
-      const s = L - 6 - i * GRID_SPACING;
-      placeCar(car, s, config.racers.length === 1 ? 0 : GRID_LANES[i % 3]!, 0);
+      const solo = config.racers.length === 1;
+      const s = solo ? L - SOLO_GRID_BACK : L - 6 - i * GRID_SPACING;
+      placeCar(car, s, solo ? 0 : GRID_LANES[i % 3]!, 0);
       // An empty tank at the start (user): the first gears are heard, not skipped with nitro.
       car.nitro = 0;
       const baseStats = carStats(rc.carId, !!config.balancedCars, rc.upgrades);
