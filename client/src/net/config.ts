@@ -42,6 +42,8 @@ export interface StatsConfig {
   apiKey: string;
   projectId: string;
   databaseURL: string;
+  /** Hosts the Google sign-in popup's handler page (its address must be allowed on the API key). */
+  authDomain: string;
 }
 
 /** Where player records live, or null when no API key is configured (records then stay on this device). */
@@ -52,7 +54,7 @@ export function statsConfig(): StatsConfig | null {
   // https://<project>-default-rtdb.<region>.firebasedatabase.app or https://<project>.firebaseio.com
   const host = new URL(databaseURL).hostname.split('.')[0]!;
   const projectId = String(import.meta.env.VITE_FIREBASE_PROJECT_ID || host.replace(/-default-rtdb$/, ''));
-  return { apiKey, projectId, databaseURL };
+  return { apiKey, projectId, databaseURL, authDomain: `${projectId}.firebaseapp.com` };
 }
 
 export function netConfig(): NetConfig {

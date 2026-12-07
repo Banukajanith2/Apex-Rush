@@ -23,9 +23,12 @@ export interface StatsChange {
 
 const RETRY_MS = 30_000;
 
-type Fb = {
+export type Fb = {
   db: import('firebase/database').Database;
   api: typeof import('firebase/database');
+  /** The auth module and the signed-in Auth (net/account.ts links Google to it). */
+  authApi: typeof import('firebase/auth');
+  auth: import('firebase/auth').Auth;
   uid: string;
 };
 
@@ -38,8 +41,26 @@ class PlayerStats {
   private retryTimer = 0;
   /** performance.now() of the last accepted write (the rules want STATS_MIN_GAP_MS between results). */
   private lastWrite = -Infinity;
+  private readonly ready: Promise<Fb>;
+  private resolveReady!: (fb: Fb) => void;
 
-  constructor(private readonly owner: StatsOwner) {}
+  constructor(private readonly owner: StatsOwner) {
+    this.ready = new Promise((r) => (this.resolveReady = r));
+  }
+
+  /** The Firebase handles once signed in (starts the sign-in if needed). Waits through retries while offline. */
+  firebase(): Promise<Fb> {
+    this.start();
+    return this.ready;
+  }
+
+  /** Another Firebase user is signed in now (Google account picked on this device, or signed out): load their record. */
+  async switchUser(uid: string): Promise<void> {
+    if (!this.fb) return;
+    this.fb.uid = uid;
+    this.lastWrite = -Infinity;
+    await this.load();
+  }
 
   private get save(): SaveData {
     return this.owner.save;
@@ -103,11 +124,18 @@ class PlayerStats {
       const [{ initializeApp, getApps }, auth, api] = await Promise.all([import('firebase/app'), import('firebase/auth'), import('firebase/database')]);
       // A named app: Trystero's signaling uses the default one with only the database URL.
       const app = getApps().find((a) => a.name === 'apex-stats') ?? initializeApp(cfg, 'apex-stats');
-      const a = auth.initializeAuth(app, { persistence: [auth.indexedDBLocalPersistence, auth.browserLocalPersistence] });
+      // The popup resolver lets net/account.ts link a Google account (a retry after a failure reuses the Auth).
+      let a: import('firebase/auth').Auth;
+      try {
+        a = auth.initializeAuth(app, { persistence: [auth.indexedDBLocalPersistence, auth.browserLocalPersistence], popupRedirectResolver: auth.browserPopupRedirectResolver });
+      } catch {
+        a = auth.getAuth(app);
+      }
       await a.authStateReady();
       const user = a.currentUser ?? (await auth.signInAnonymously(a)).user;
       const db = api.getDatabase(app);
-      this.fb = { db, api, uid: user.uid };
+      this.fb = { db, api, authApi: auth, auth: a, uid: user.uid };
+      this.resolveReady(this.fb);
       await this.load();
     } catch (e) {
       console.warn('Multiplayer: player records offline', e);

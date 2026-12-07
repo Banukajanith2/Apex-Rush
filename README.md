@@ -120,7 +120,20 @@ per-track and rival totals stay in the browser. Without an API key, records are 
 3. **Realtime Database › Rules**: publish [`firebase/database.rules.json`](firebase/database.rules.json). Besides the
    signaling rooms, it lets a signed-in player write only their own record, and only one valid race step at a time
    (one counter +1, points +1 for a win or −1 otherwise, streaks consistent) at most once every 45 seconds, so nobody can
-   type in a rank.
+   type in a rank. It also lets a signed-in player read and write only their own cloud save (`saves/<uid>`).
+
+### Google sign-in and cloud saves (optional)
+
+On the Profile screen (and in Settings) a player can **Sign in with Google**. Google is linked to the anonymous account
+they already have, so the id and the ranked record stay; the game progress (coins, cars, upgrades, designs, campaign,
+profile, match history) is then kept in `saves/<uid>` and follows them to any device. Settings, ghosts and best laps stay
+per device. A player can use the Google account's picture as their profile picture. Without signing in nothing changes.
+
+1. **Authentication › Sign-in method**: turn on **Google**.
+2. **Authentication › Settings › Authorized domains**: add the site's domain (for GitHub Pages, `<user>.github.io`).
+3. If the API key has website restrictions (Google Cloud › Credentials), add `https://<project>.firebaseapp.com/*`:
+   the sign-in popup runs there.
+4. **Google Cloud › OAuth consent screen**: app name and support email, publishing status **In production**.
 
 ### TURN (optional)
 

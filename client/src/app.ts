@@ -38,6 +38,7 @@ import { wornVinyl } from './ui/paint';
 import { DevPanel, type DevHost, type DevRaceOptions } from './ui/devPanel';
 import { CAMPAIGN_LENGTH, CARS, TIME_TRIAL_SEED, cleanUpgrades, cleanWheels, countsForStats, maxUpgrades, stockUpgrades, humansIn, outcomeOf, parseRoomCode } from '@apex/shared';
 import { playerStats } from './net/playerStats';
+import { account } from './net/account';
 import { addMatch, makeEntry } from './net/matchLog';
 
 type Mode = 'menu' | 'garage' | 'race';
@@ -176,13 +177,30 @@ export class App implements M.MenuCtx, DevHost {
     } else {
       this.mainMenu();
     }
+    // A save linked to a Google account signs in and syncs with its cloud copy.
+    account(this).start();
     requestAnimationFrame((t) => this.loop(t));
   }
 
   // ---- MenuCtx ---------------------------------------------------------------
 
   persist(): void {
+    account(this).touched();
     this.store.save(this.save);
+  }
+
+  /** The cloud copy of a Google-linked save arrived, or signing out started a new game (net/account.ts). */
+  adoptSave(data: SaveData, redraw: boolean): void {
+    this.save = data;
+    this.persist();
+    this.applySettings();
+    if (!redraw || this.mode === 'race') return;
+    // The title screen refreshes in place (rebuilding it would skip "press any key", which unlocks audio).
+    if (!M.refreshMainMenu(this)) this.mainMenu();
+  }
+
+  racing(): boolean {
+    return this.mode === 'race' || !!this.race;
   }
 
   show(el: HTMLElement, back?: () => void): void {
@@ -268,10 +286,11 @@ export class App implements M.MenuCtx, DevHost {
   }
 
   resetProgress(): void {
-    // Singleplayer progress only: the multiplayer record (it lives online too), the settings and the name stay.
-    const { mp, settings, playerName } = this.save;
+    // Singleplayer progress only: the multiplayer record (it lives online too), the settings, the name and the Google
+    // account link stay (the reset is then saved to the account too).
+    const { mp, settings, playerName, account: acc } = this.save;
     this.save = this.store.reset();
-    Object.assign(this.save, { mp, settings, playerName });
+    Object.assign(this.save, { mp, settings, playerName, account: acc });
     this.persist();
     this.applySettings();
     this.mainMenu();

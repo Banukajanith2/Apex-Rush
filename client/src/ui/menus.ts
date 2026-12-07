@@ -21,6 +21,7 @@ import {
 } from '@apex/shared';
 import type { AudioEngine } from '../audio/audio';
 import type { SaveData } from '../save/saveStore';
+import { accountBox } from './accountBox';
 import type { NetInfo, RaceResult } from '../game/raceScreen';
 import type { GarageScene } from '../render/garage';
 import { fmtTime, h, hexColor, ordinal, svgEl } from './dom';
@@ -75,6 +76,9 @@ export interface MenuCtx {
   /** The GPU the browser is rendering on. */
   gpuInfo(): { name: string; integrated: boolean };
   resetProgress(): void;
+  /** Replace the whole save (net/account.ts: cloud copy, or a new game after signing out). */
+  adoptSave(data: SaveData, redraw: boolean): void;
+  racing(): boolean;
 }
 
 export const TRACK_COLORS: Record<string, string> = { skyline: '#36a7ff', neon: '#ff2bd6', sunset: '#ff8a3d', downtown: '#e8c15a' };
@@ -196,6 +200,34 @@ export function skipIntro(): void {
 }
 
 export function mainMenu(ctx: MenuCtx): void {
+  const el = mainMenuEl(ctx);
+  const intro = !introPlayed;
+  introPlayed = true;
+  if (intro) el.classList.add('intro');
+  keepSelection(el);
+  ctx.show(el);
+  if (intro) playIntro(ctx, el);
+}
+
+/**
+ * The save changed under the main menu (a cloud copy arrived): swap in the new player card, pills and item notes
+ * without rebuilding the screen (the title screen may be waiting for its first key). False if no main menu is open.
+ */
+export function refreshMainMenu(ctx: MenuCtx): boolean {
+  const old = document.querySelector<HTMLElement>('.screen.main-menu:not([aria-hidden="true"])');
+  if (!old) return false;
+  const fresh = mainMenuEl(ctx);
+  const top = old.querySelector('.mm-top-right');
+  const newTop = fresh.querySelector('.mm-top-right');
+  if (top && newTop) top.replaceWith(newTop);
+  const subs = old.querySelectorAll('.mm-sub');
+  fresh.querySelectorAll('.mm-sub').forEach((n, i) => {
+    if (subs[i]) subs[i].textContent = n.textContent;
+  });
+  return true;
+}
+
+function mainMenuEl(ctx: MenuCtx): HTMLElement {
   const s = ctx.save;
   const nextLevel = Math.min(LEVELS.length, s.campaign.passed.filter(Boolean).length + 1);
   const nextDef = LEVELS[nextLevel - 1]!;
@@ -249,12 +281,7 @@ export function mainMenu(ctx: MenuCtx): void {
     ),
     h('div', { class: 'mm-press' }, 'Loading…'),
   );
-  const intro = !introPlayed;
-  introPlayed = true;
-  if (intro) el.classList.add('intro');
-  keepSelection(el);
-  ctx.show(el);
-  if (intro) playIntro(ctx, el);
+  return el;
 }
 
 /**
@@ -563,7 +590,7 @@ export function timeTrial(ctx: MenuCtx): void {
 // Settings
 // ---------------------------------------------------------------------------
 
-export function settingsPanel(ctx: MenuCtx, onClose: () => void, inRace = false): HTMLElement {
+export function settingsPanel(ctx: MenuCtx, onClose: () => void, inRace = false, rerender?: () => void): HTMLElement {
   const st = ctx.save.settings;
   const apply = (): void => {
     ctx.persist();
@@ -629,12 +656,16 @@ export function settingsPanel(ctx: MenuCtx, onClose: () => void, inRace = false)
         ] as [string[], string][]).map(([k, l]) => h('div', { class: 'ctl' }, h('span', null, k.map((x) => h('kbd', null, x))), h('span', null, l))),
       ),
     ),
-    h('div', { class: 'settings-foot' }, inRace ? h('div') : resetBtn, btn(ctx, 'Done', onClose, { cls: 'primary', auto: true })),
+    // The Google account sits next to Reset (user: sign out from Settings too); not in the in-race pause menu.
+    h('div', { class: 'settings-foot' },
+      inRace ? h('div') : h('div', { class: 'settings-foot-left' }, resetBtn, rerender ? accountBox(ctx, rerender, true) : null),
+      btn(ctx, 'Done', onClose, { cls: 'primary', auto: true }),
+    ),
   );
 }
 
 export function settings(ctx: MenuCtx, back: () => void): void {
-  ctx.show(h('div', { class: 'screen settings-screen' }, settingsPanel(ctx, back)), back);
+  ctx.show(h('div', { class: 'screen settings-screen' }, settingsPanel(ctx, back, false, () => settings(ctx, back))), back);
 }
 
 // ---------------------------------------------------------------------------

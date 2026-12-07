@@ -537,7 +537,12 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 @media (max-width: 760px) { .ctl-grid { grid-template-columns: 1fr 1fr; } }
 .ctl { display: flex; justify-content: space-between; align-items: center; }
 .ctl kbd { font-size: 12px; }
-.settings-foot { display: flex; justify-content: space-between; margin-top: 14px; }
+.settings-foot { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-top: 14px; }
+.settings-foot-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+/* Settings: the Google account in one line next to Reset (ui/accountBox.ts, compact). */
+.pf-account.compact { margin: 0; padding: 0 0 0 14px; border-top: none; border-left: 1px solid rgba(255, 255, 255, 0.12); min-width: 0; gap: 4px; }
+.pf-account.compact .g-btn { height: 34px; padding: 0 12px; font-size: 14px; }
+.pf-account.compact .pf-acc-who { max-width: 220px; }
 
 /* Pause. */
 .pause-box { width: 360px; padding: 28px; display: flex; flex-direction: column; gap: 6px; }
@@ -1121,6 +1126,40 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .profile-screen::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: rgba(7, 11, 15, 0.5); backdrop-filter: blur(14px) saturate(0.8); }
 @media (max-height: 800px) { .pf-helmet { width: 150px; height: 150px; } .pf-av { width: 40px; height: 40px; } .pf-hero { gap: 8px; } }
 .pf-name { font: 800 italic 28px var(--font-display); text-align: center; }
+/* Google account (ui/accountBox.ts): the picture is a 6th choice while signed in (6 x 48 px would overflow the hero). */
+.pf-avatars:has(.google) .pf-av { width: 42px; height: 42px; }
+@media (max-height: 800px) { .pf-avatars:has(.google) .pf-av { width: 38px; height: 38px; } }
+.avatar.photo { background: #1d242c; }
+.pf-account { display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+.pf-account p { margin: 0; font-size: 13px; line-height: 1.4; }
+.pf-acc-msg { font-size: 13px; color: #ffb3a8; line-height: 1.35; }
+.pf-acc-msg:empty { display: none; }
+.g-btn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 40px; padding: 0 16px; cursor: pointer; outline: none;
+  font: 600 15px var(--font-text); color: #1f1f1f; background: #fff; border: 1px solid #dadce0; border-radius: 4px;
+  transition: box-shadow 0.15s, background 0.15s, transform 0.15s var(--ease-out); }
+.g-btn:hover, .g-btn:focus { background: #f6f8fc; box-shadow: 0 0 0 2px var(--accent); transform: translateY(-1px); }
+.g-btn:disabled { cursor: progress; opacity: 0.75; transform: none; }
+.g-logo { display: inline-flex; flex: none; width: 18px; height: 18px; }
+.g-logo svg { width: 100%; height: 100%; }
+.pf-acc-row { display: flex; align-items: center; gap: 10px; }
+.pf-acc-row > .g-logo { width: 20px; height: 20px; padding: 6px; box-sizing: content-box; background: #fff; border-radius: 50%; }
+.pf-acc-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pf-acc-who b { font: 600 14px var(--font-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-acc-state { font-size: 12px; color: var(--ink-dim); }
+.pf-acc-state.saved { color: var(--good); }
+.pf-acc-state.waiting { color: var(--accent); }
+.acc-choose { max-width: 620px; }
+.acc-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 4px 0; }
+.acc-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 18px; text-align: left; cursor: pointer; outline: none; color: var(--ink);
+  background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.18); transition: border-color 0.15s, background 0.15s, transform 0.15s var(--ease-out); }
+.acc-pick:hover, .acc-pick:focus { border-color: var(--accent); background: rgba(255, 178, 26, 0.08); transform: translateY(-2px); }
+.acc-pick h3 { margin: 0; font: 800 italic 20px var(--font-display); text-transform: uppercase; letter-spacing: 0.02em; }
+.acc-lv { display: flex; align-items: baseline; gap: 8px; }
+.acc-lv small { font: 700 italic 13px var(--font-display); color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.06em; }
+.acc-lv b { font: 800 italic 34px var(--font-display); line-height: 1; }
+.acc-pick ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; font-size: 14px; color: var(--ink-dim); }
+.acc-pick ul b { color: var(--ink); }
+.acc-use { margin-top: 4px; font: 700 13px var(--font-display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
 .pf-title { align-self: center; padding: 3px 14px; font: 600 16px var(--font-text); border: 1px solid rgba(175, 225, 240, 0.45); background: rgba(8, 14, 18, 0.6); }
 .pf-level { display: flex; align-items: baseline; justify-content: center; gap: 10px; margin-top: 6px; }
 .pf-level small, .pf-total small { font: 700 14px var(--font-display); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-dim); }

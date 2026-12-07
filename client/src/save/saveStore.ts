@@ -58,6 +58,31 @@ export interface SaveData {
     /** Recent matches and per-car / track / rival totals (this browser only). */
     log: MpLog;
   };
+  /** The Google account this save is linked to (net/account.ts), or null: then the save lives on this device only. */
+  account: AccountInfo | null;
+}
+
+export interface AccountInfo {
+  email: string;
+  /** The Google account's picture (shown when the profile picture is AVATAR_ACCOUNT). */
+  photo: string | null;
+  /** Server time of the cloud copy this save last matched (0 = never synced). */
+  syncedAt: number;
+  /** Changed since that sync (sent a few seconds after each change). */
+  dirty: boolean;
+}
+
+/** A clean AccountInfo, or null. */
+function cleanAccount(a: unknown): AccountInfo | null {
+  if (!a || typeof a !== 'object') return null;
+  const r = a as Record<string, unknown>;
+  if (typeof r.email !== 'string') return null;
+  return {
+    email: r.email.slice(0, 120),
+    photo: typeof r.photo === 'string' && /^https:\/\//.test(r.photo) ? r.photo : null,
+    syncedAt: typeof r.syncedAt === 'number' && Number.isFinite(r.syncedAt) ? r.syncedAt : 0,
+    dirty: r.dirty === true,
+  };
 }
 
 export function defaultSave(): SaveData {
@@ -80,6 +105,7 @@ export function defaultSave(): SaveData {
     stats: { races: 0, wins: 0, coinsEarned: 0 },
     profile: newProfile(),
     mp: { stats: { ...EMPTY_STATS }, pending: [], uid: null, log: emptyLog() },
+    account: null,
   };
 }
 
@@ -146,6 +172,7 @@ export function migrate(raw: Record<string, unknown>): SaveData {
     uid: typeof mp.uid === 'string' ? mp.uid : null,
     log: cleanLog(mp.log),
   };
+  out.account = cleanAccount(out.account);
   // Time-trial records only: race laps used to count too (other seeds = other hazards, slipstream, bumps), and their
   // times blocked time-trial records. A best lap stays only with a time-trial ghost of the same time.
   const ghosts = (out.ghosts ?? {}) as Record<string, GhostData>;

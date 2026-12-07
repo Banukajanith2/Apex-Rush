@@ -49,12 +49,14 @@ export interface Profile {
   career: Career;
   /** Titles already announced (so a title is "new" once). */
   seen: string[];
-  /** Profile picture (index into the driver portraits). */
+  /** Profile picture: a driver portrait (0..AVATAR_COUNT-1) or AVATAR_ACCOUNT (the signed-in Google account's picture). */
   avatar: number;
 }
 
 /** How many driver portraits there are to pick from. */
 export const AVATAR_COUNT = 5;
+/** The profile picture of the Google account the player signed in with (falls back to driver 1 when signed out). */
+export const AVATAR_ACCOUNT = AVATAR_COUNT;
 
 export const EMPTY_CAREER: Career = {
   races: 0, wins: 0, podiums: 0, driftTime: 0, drifts: 0, overtakes: 0, closePasses: 0, tricks: 0, slingshots: 0, nitroTime: 0, coins: 0, bests: 0, rivals: [],
@@ -206,6 +208,6 @@ export function cleanProfile(raw: unknown): Profile | null {
   career.rivals = Array.isArray(c.rivals) ? c.rivals.filter((x): x is string => typeof x === 'string').slice(0, 20) : [];
   const title = typeof r.title === 'string' && TITLES.some((t) => t.id === r.title) ? r.title : DEFAULT_TITLE;
   const seen = Array.isArray(r.seen) ? r.seen.filter((x): x is string => typeof x === 'string' && TITLES.some((t) => t.id === x)) : [DEFAULT_TITLE];
-  const avatar = Number.isInteger(r.avatar) && (r.avatar as number) >= 0 && (r.avatar as number) < AVATAR_COUNT ? (r.avatar as number) : 0;
+  const avatar = Number.isInteger(r.avatar) && (r.avatar as number) >= 0 && (r.avatar as number) <= AVATAR_ACCOUNT ? (r.avatar as number) : 0;
   return { xp: num(r.xp), title, career, seen, avatar };
 }

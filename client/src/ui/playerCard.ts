@@ -1,8 +1,10 @@
-import { AVATAR_COUNT, levelOf, MAX_LEVEL, TITLES, titleDef, titleEarned, type TitleDef } from '@apex/shared';
+import { AVATAR_ACCOUNT, AVATAR_COUNT, levelOf, MAX_LEVEL, TITLES, titleDef, titleEarned, type TitleDef } from '@apex/shared';
 import { playerStats } from '../net/playerStats';
 import { titleCtx, type XpGain } from '../save/profile';
 import { h, svgEl } from './dom';
-import { avatarHtml } from './helmet';
+import { avatarHtml, hasAccountPhoto } from './helmet';
+import { accountBox } from './accountBox';
+import { account } from '../net/account';
 import { ICONS } from './icons';
 import { header, type MenuCtx } from './menus';
 
@@ -77,11 +79,18 @@ export function profileScreen(ctx: MenuCtx, back: () => void): void {
   const c = p.career;
   const titleChip = h('div', { class: 'pf-title' }, titleDef(p.title).name);
 
+  // Signing in (or the Google picture) needs Firebase ready by the time the button is clicked: the popup must open
+  // straight from the click.
+  if (account(ctx).available) playerStats(ctx).start();
   const big = h('div', { class: 'pf-helmet', html: avatarHtml(p.avatar) });
   const picks = h('div', { class: 'pf-avatars', role: 'radiogroup', 'aria-label': 'Profile picture' });
   const renderPicks = (): void => {
-    picks.replaceChildren(...Array.from({ length: AVATAR_COUNT }, (_, i) => {
-      const b = h('button', { class: `pf-av${p.avatar === i ? ' on' : ''}`, 'data-nav': true, role: 'radio', 'aria-checked': String(p.avatar === i), 'aria-label': `Driver ${i + 1}`, html: avatarHtml(i) });
+    // The Google account's picture is a 6th choice while signed in; signed out, a picked one shows driver 1.
+    const n = AVATAR_COUNT + (hasAccountPhoto() ? 1 : 0);
+    const shown = p.avatar === AVATAR_ACCOUNT && !hasAccountPhoto() ? 0 : p.avatar;
+    picks.replaceChildren(...Array.from({ length: n }, (_, i) => {
+      const on = shown === i;
+      const b = h('button', { class: `pf-av${on ? ' on' : ''}${i === AVATAR_ACCOUNT ? ' google' : ''}`, 'data-nav': true, role: 'radio', 'aria-checked': String(on), 'aria-label': i === AVATAR_ACCOUNT ? 'Google picture' : `Driver ${i + 1}`, title: i === AVATAR_ACCOUNT ? 'Your Google picture' : '', html: avatarHtml(i) });
       b.addEventListener('click', () => {
         if (p.avatar === i) return;
         ctx.audio.click();
@@ -104,7 +113,7 @@ export function profileScreen(ctx: MenuCtx, back: () => void): void {
     xpBar(lv.into, lv.need),
     h('div', { class: 'pf-xp dim' }, lv.need ? `${lv.into.toLocaleString()} / ${lv.need.toLocaleString()} XP to level ${lv.level + 1}` : `Level ${MAX_LEVEL}: the top`),
     h('div', { class: 'pf-total' }, h('small', null, 'Total XP'), h('b', null, Math.floor(p.xp).toLocaleString())),
-    h('p', { class: 'pf-note dim' }, 'Every race pays XP: finishing, placing, drifts, overtakes, tricks, slingshots and coins. Your name is the same in every mode.'),
+    accountBox(ctx, () => profileScreen(ctx, back)) ?? h('p', { class: 'pf-note dim' }, 'Every race pays XP: finishing, placing, drifts, overtakes, tricks, slingshots and coins. Your name is the same in every mode.'),
   );
 
   const stat = (label: string, value: string): HTMLElement => h('div', { class: 'pf-stat' }, h('small', null, label), h('b', null, value));
