@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { sunDirection, type SkyStyle } from './themes';
 import { cloudSpriteTexture } from './textures';
+import { photoDome, photoSkyReady, type PhotoSky } from './photoSky';
 
 export interface SkyRig {
   group: THREE.Group;
@@ -137,12 +138,24 @@ function cloudSea(style: SkyStyle, y: number): THREE.Mesh {
  * Sky dome (physical by day/dusk, gradient + moon at night), a cloud sea under the track and a
  * scattering of cumulus billboards rising out of it.
  */
-export function createSky(style: SkyStyle, center: THREE.Vector3, radius: number, cloudY: number, rand: () => number, cloudCount: number, withSea = true): SkyRig {
+export function createSky(
+  style: SkyStyle,
+  center: THREE.Vector3,
+  radius: number,
+  cloudY: number,
+  rand: () => number,
+  cloudCount: number,
+  withSea = true,
+  /** A photographed sky (valley track); until its jpg has loaded the physical sky stands in. */
+  photo?: PhotoSky,
+): SkyRig {
   const group = new THREE.Group();
   group.name = 'sky';
   const world = new THREE.Group();
   const disposables: { dispose(): void }[] = [];
-  const dome = style.sky ? physicalSky(style) : nightDome(style);
+  const usePhoto = !!photo && photoSkyReady(photo);
+  let dome: THREE.Mesh = usePhoto ? photoDome(style, photo) : style.sky ? physicalSky(style) : nightDome(style);
+  let waiting = !!photo && !usePhoto;
   group.add(dome);
   disposables.push(dome.geometry, dome.material as THREE.Material);
 
@@ -194,7 +207,17 @@ export function createSky(style: SkyStyle, center: THREE.Vector3, radius: number
     update(time: number, cameraPos: THREE.Vector3) {
       group.position.copy(cameraPos);
       (sea.material as THREE.ShaderMaterial).uniforms['time']!.value = time;
-      if (style.sky) (dome as Sky).material.uniforms['time']!.value = time;
+      if (waiting && photoSkyReady(photo!)) {
+        // The photo arrived: swap it in for the stand-in sky.
+        waiting = false;
+        group.remove(dome);
+        dome.geometry.dispose();
+        (dome.material as THREE.Material).dispose();
+        dome = photoDome(style, photo!);
+        group.add(dome);
+        disposables.push(dome.geometry, dome.material as THREE.Material);
+      }
+      if (style.sky && dome instanceof Sky) dome.material.uniforms['time']!.value = time;
     },
     dispose() {
       for (const d of disposables) d.dispose();
@@ -203,9 +226,9 @@ export function createSky(style: SkyStyle, center: THREE.Vector3, radius: number
 }
 
 /** Environment map from the sky (so paint and glass reflect the actual sky, with clouds below). */
-export function skyEnvironment(renderer: THREE.WebGLRenderer, style: SkyStyle, groundColor?: number): THREE.Texture {
+export function skyEnvironment(renderer: THREE.WebGLRenderer, style: SkyStyle, groundColor?: number, photo?: PhotoSky): THREE.Texture {
   const scene = new THREE.Scene();
-  const dome = style.sky ? physicalSky(style) : nightDome(style);
+  const dome = photo && photoSkyReady(photo) ? photoDome(style, photo, 50, photo.envGain) : style.sky ? physicalSky(style) : nightDome(style);
   dome.scale.setScalar(50);
   // No sun disc in the reflections: the sun light already gives the highlight, and a mirrored disc on glossy paint
   // blooms into a blinding ball when the sun is low ahead (dusk).

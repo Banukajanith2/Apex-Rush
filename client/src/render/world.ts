@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { createSample, ROADBLOCK, Rng, sampleTrack, type TimeOfDay, type Track, type TrackSample } from '@apex/shared';
 import { SKIES, THEMES, type SkyStyle, type ThemeStyle } from './themes';
 import { createLighting, createSky, skyEnvironment, type Lighting } from './sky';
+import { PHOTO_SKIES, photoHorizon, photoSkyReady, withPhotoSun } from './photoSky';
 import { buildTrackVisual, type TrackVisual } from './trackMesh';
 import { coinTextures, nitroBottleTexture, roadblockTexture } from './textures';
 import { addBeacons, addGantries, addLamps, addMesas, addPiers, addPylons, addTowers, hazardModel, type PassBy } from './scenery';
@@ -72,7 +73,9 @@ export function buildWorld(
   fans: Fan[] = [],
 ): World {
   const theme = THEMES[track.theme];
-  const sky = SKIES[timeOfDay];
+  // The valley track uses a photographed sky (day, dusk) and takes its sun elevation from the photo.
+  const photo = theme.scenery === 'valley' ? PHOTO_SKIES[timeOfDay] : undefined;
+  const sky = photo ? withPhotoSun(SKIES[timeOfDay], photo) : SKIES[timeOfDay];
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(sky.fog, sky.fogDensity);
   scene.background = new THREE.Color(sky.fog);
@@ -80,10 +83,17 @@ export function buildWorld(
 
   const valley = theme.scenery === 'valley';
   // Valley tracks reflect green-brown ground, not a cloud sea.
-  const env = skyEnvironment(renderer, sky, valley ? (sky.sky ? 0x3d4632 : 0x0c0f0c) : undefined);
+  const envGround = valley ? (sky.sky ? 0x3d4632 : 0x0c0f0c) : undefined;
+  let env = skyEnvironment(renderer, sky, envGround, photo);
+  // Photo not loaded yet: reflections and fog are redone once it is (see update).
+  let photoPending = !!photo && !photoSkyReady(photo);
+  const photoFog = (): void => {
+    const h = photo ? photoHorizon(photo) : null;
+    if (h) (scene.fog as THREE.FogExp2).color.copy(h);
+  };
   scene.environment = env;
   scene.environmentIntensity = sky.envIntensity;
-  disposables.push(env);
+  disposables.push({ dispose: () => env.dispose() });
 
   const lighting = createLighting(sky, scene, quality.shadowSize);
   const rng = new Rng(track.length * 1000 + track.theme.length);
@@ -116,7 +126,8 @@ export function buildWorld(
   const cloudY = box.min.y - 48;
   const groundY = city ? box.min.y - 170 : cloudY - 140;
 
-  const skyRig = createSky(sky, center, radius, cloudY, () => rng.next(), city || street || valley ? 0 : Math.round(34 * quality.scenery), !city && !street && !valley);
+  const skyRig = createSky(sky, center, radius, cloudY, () => rng.next(), city || street || valley ? 0 : Math.round(34 * quality.scenery), !city && !street && !valley, photo);
+  if (photo && !photoPending) photoFog();
   scene.add(skyRig.group, skyRig.world);
   disposables.push(skyRig);
 
@@ -330,6 +341,14 @@ export function buildWorld(
     update(time: number, cameraPos: THREE.Vector3, taken: PickupsTaken | null) {
       trackVisual.update(time);
       skyRig.update(time, cameraPos);
+      if (photoPending && photo && photoSkyReady(photo)) {
+        photoPending = false;
+        const old = env;
+        env = skyEnvironment(renderer, sky, envGround, photo);
+        scene.environment = env;
+        old.dispose();
+        photoFog();
+      }
       downtown?.update(cameraPos);
       terrain?.update(time, cameraPos);
       stands?.update(time);
