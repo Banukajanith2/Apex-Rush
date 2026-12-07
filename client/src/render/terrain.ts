@@ -95,7 +95,17 @@ export interface Terrain {
   dispose(): void;
 }
 
-export function buildTerrain(scene: THREE.Scene, track: Track, sky: SkyStyle, quality: QualityProfile, center: THREE.Vector3, radius: number, rand: () => number): Terrain {
+export function buildTerrain(
+  scene: THREE.Scene,
+  track: Track,
+  sky: SkyStyle,
+  quality: QualityProfile,
+  center: THREE.Vector3,
+  radius: number,
+  rand: () => number,
+  /** Ground kept clear of trees, rocks and grass (grandstands). */
+  keepOut: (x: number, z: number) => boolean = () => false,
+): Terrain {
   const disp: Disp = [];
   let minY = Infinity;
   let maxY = -Infinity;
@@ -251,7 +261,7 @@ export function buildTerrain(scene: THREE.Scene, track: Track, sky: SkyStyle, qu
       const forest = forestAt(px, pz);
       if (forest <= 0 || rand() > forest) continue;
       field.at(px, pz, fd);
-      if (fd.d < VERGE) continue;
+      if (fd.d < VERGE || keepOut(px, pz)) continue;
       const h = heightAt(px, pz);
       if (h < waterY + 2.2 || h > treeLine - rand() * 60) continue;
       const sl = slope(px, pz);
@@ -272,7 +282,7 @@ export function buildTerrain(scene: THREE.Scene, track: Track, sky: SkyStyle, qu
       const pz = z + (rand() - 0.5) * rockStep;
       field.at(px, pz, fd);
       // Only where they can be made out from the road; the ground texture does the rest.
-      if (fd.d < 14 || fd.d > 260) continue;
+      if (fd.d < 14 || fd.d > 260 || keepOut(px, pz)) continue;
       const h = heightAt(px, pz);
       if (h < waterY - 1) continue;
       const sl = slope(px, pz);
@@ -320,7 +330,7 @@ export function buildTerrain(scene: THREE.Scene, track: Track, sky: SkyStyle, qu
     const h00 = pos[a * 3 + 1]!, h10 = pos[(a + 1) * 3 + 1]!, h01 = pos[(a + nv) * 3 + 1]!, h11 = pos[(a + nv + 1) * 3 + 1]!;
     return u + v <= 1 ? h00 + u * (h10 - h00) + v * (h01 - h00) : h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
   };
-  const grass = quality.scenery >= 0.8 ? buildGrass(scene, field, meshHeight, tb, waterY, quality.scenery >= 1, rand) : null;
+  const grass = quality.scenery >= 0.8 ? buildGrass(scene, field, meshHeight, tb, waterY, quality.scenery >= 1, rand, keepOut) : null;
 
   return {
     // The rendered surface (cars that fall off land on what you see).
@@ -355,6 +365,7 @@ function buildGrass(
   waterY: number,
   high: boolean,
   rand: () => number,
+  keepOut: (x: number, z: number) => boolean,
 ): { update(time: number, cam: THREE.Vector3): void; dispose(): void } {
   const reach = high ? 150 : 95;
   const CAP = high ? 16000 : 7000;
@@ -370,7 +381,7 @@ function buildGrass(
       const px = x + (rand() - 0.5) * step;
       const pz = z + (rand() - 0.5) * step;
       field.at(px, pz, fd);
-      if (fd.d < EMBANK_EDGE - 0.4 || fd.d > 62) continue;
+      if (fd.d < EMBANK_EDGE - 0.4 || fd.d > 62 || keepOut(px, pz)) continue;
       // Thick on the verge, patchy under the trees.
       const p = fd.d < VERGE + 3 ? 0.85 : 0.32 * (1 - (fd.d - VERGE) / 50);
       if (rand() > p) continue;

@@ -1,0 +1,529 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createSample, Rng, sampleTrack, type Track } from '@apex/shared';
+import type { SkyStyle } from './themes';
+import { canvas, concreteTexture, finish } from './textures';
+import { tightBends } from './tyreWalls';
+
+/**
+ * Grandstands (valley tracks): a long covered stand by the start straight and a smaller one on the outside of the
+ * tightest bend. Stepped concrete tiers on the ground behind the barrier, plastic seats in blocks of colour, a crowd
+ * holding up swaying signs and waving flags here and there (the rest sit still), a cantilevered roof with a sponsor fascia, banners along the front wall and
+ * lights under the roof after dusk. Placement is pure track geometry (`planGrandstands`), so the terrain can clear the
+ * woods and rocks under them before it places trees.
+ */
+const S = createSample();
+type Disp = { dispose(): void }[];
+
+export interface StandPlan {
+  /** Lap position of the stand's middle and its side of the road (+1 right). */
+  s: number;
+  side: number;
+  len: number;
+  rows: number;
+  /** Front-bottom corner where the stand starts, at road height. */
+  origin: THREE.Vector3;
+  /** Unit vectors: along the stand (in the build direction), outward from the road. */
+  along: THREE.Vector3;
+  out: THREE.Vector3;
+  /** Track range the stand faces (for the catch fence in front of it). */
+  s0: number;
+  s1: number;
+}
+
+const ROW_D = 0.85;
+const RISE = 0.45;
+/** First tread above the road: over the barrier rail, so the front row sees the cars. */
+const Y0 = 2.3;
+/** Gap between the road edge and the front wall. */
+const SETBACK = 6;
+const depthOf = (rows: number): number => rows * ROW_D + 0.3;
+
+function plan(track: Track, s: number, side: number, len: number, rows: number): StandPlan | null {
+  const L = track.length;
+  sampleTrack(track, ((s % L) + L) % L, S);
+  const r = new THREE.Vector3(S.rx, 0, S.rz).normalize();
+  const out = r.clone().multiplyScalar(side);
+  // A proper rotation with columns (out, up, along): along = out x up.
+  const along = new THREE.Vector3().crossVectors(out, new THREE.Vector3(0, 1, 0));
+  const front = new THREE.Vector3(S.px, S.py, S.pz).addScaledVector(out, S.width / 2 + SETBACK);
+  const origin = front.clone().addScaledVector(along, -len / 2);
+  // Nothing else of the track may come near: every footprint point keeps 24 m from road parts more than 120 m away.
+  const depth = depthOf(rows) + 4;
+  const pts: THREE.Vector3[] = [];
+  for (let a = 0; a <= len; a += len / 8) for (let b = 0; b <= depth; b += depth / 3) pts.push(origin.clone().addScaledVector(along, a).addScaledVector(out, b));
+  for (let q = 0; q < L; q += 6) {
+    const ds = Math.abs(q - s) % L;
+    if (Math.min(ds, L - ds) < 120) continue;
+    sampleTrack(track, q, S);
+    for (const p of pts) if (Math.hypot(p.x - S.px, p.z - S.pz) < S.width / 2 + 24) return null;
+  }
+  return { s, side, len, rows, origin, along, out, s0: s - len / 2 - 6, s1: s + len / 2 + 6 };
+}
+
+/** The main stand by the start line (the side with more room) and one on the outside of the tightest bend. */
+export function planGrandstands(track: Track): StandPlan[] {
+  const plans: StandPlan[] = [];
+  const main = plan(track, 14, -1, 72, 11) ?? plan(track, 14, 1, 72, 11);
+  if (main) plans.push(main);
+  const bends = tightBends(track);
+  let tight: { s: number; side: number; k: number } | null = null;
+  for (const b of bends) {
+    for (let s = b.s0; s <= b.s1; s += 4) {
+      const k = Math.abs(sampleTrack(track, s, S).curvR);
+      // The stand faces the middle of the tightest bend.
+      if (!tight || k > tight.k + 1e-4) tight = { s: (b.s0 + b.s1) / 2, side: -b.dir, k };
+    }
+  }
+  if (tight) {
+    const p = plan(track, tight.s, tight.side, 44, 8);
+    if (p) plans.push(p);
+  }
+  return plans;
+}
+
+/** Whether a ground point lies under a stand (with a margin): no trees, rocks or grass there. */
+export function standKeepOut(plans: StandPlan[]): (x: number, z: number) => boolean {
+  return (x, z) => {
+    for (const p of plans) {
+      const dx = x - p.origin.x;
+      const dz = z - p.origin.z;
+      const a = dx * p.along.x + dz * p.along.z;
+      const b = dx * p.out.x + dz * p.out.z;
+      if (a > -9 && a < p.len + 9 && b > -SETBACK + 1 && b < depthOf(p.rows) + 12) return true;
+    }
+    return false;
+  };
+}
+
+// Mostly dark and neutral clothes with some team colours, as in a real crowd (bright rainbows looked like toys).
+const SHIRTS = [0x1d1f24, 0x2a2d33, 0x3b3f46, 0x5a5e66, 0xbfbab0, 0xe6e2da, 0x23324f, 0x34465e, 0x4a3a2c, 0x6b2224, 0xa8231f, 0x2a5aa8, 0xd59a1a, 0x2f6b45, 0x1d1f24, 0x2a2d33];
+const SKIN = [0xf1c8a5, 0xd9a47c, 0xb57a52, 0x8a5636, 0x5e3a24, 0xe9b98f];
+
+/** Sponsor panels for the front wall and the roof fascia: made-up names on alternating grounds. */
+function bannerTexture(names: string[], grounds: string[], inks: string[]): THREE.CanvasTexture {
+  const PW = 512;
+  const H = 64;
+  const [c, g] = canvas(PW * names.length, H);
+  names.forEach((n, i) => {
+    g.fillStyle = grounds[i % grounds.length]!;
+    g.fillRect(i * PW, 0, PW, H);
+    g.fillStyle = 'rgba(255,255,255,0.12)';
+    g.fillRect(i * PW, 0, PW, 4);
+    g.fillStyle = inks[i % inks.length]!;
+    g.font = 'italic 900 40px "Barlow Condensed", "Arial Narrow", sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(n, i * PW + PW / 2, H / 2 + 2);
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(i * PW + PW - 3, 0, 3, H);
+  });
+  const t = finish(c, true, true);
+  t.anisotropy = 8;
+  return t;
+}
+
+/** Made-up fan messages (no real names). */
+const SIGN_TEXTS = ['GO!', 'APEX', '#1', 'FULL SEND', 'FASTER!', 'WE ❤ SPEED'];
+const SIGN_GROUNDS = [0xf4f1ea, 0xf0c419, 0xe8452c, 0x2f8de4, 0x46c46a, 0xf4f1ea];
+/** Where the hands hold the stick, above the seat (the sign sways about this point). */
+const SIGN_PIVOT = 1.05;
+
+/** A board on a stick held up over the head; the stick's uvs sit in the texture's dark bottom strip. */
+function signGeometry(): THREE.BufferGeometry {
+  const board = new THREE.PlaneGeometry(0.78, 0.48).translate(0, SIGN_PIVOT + 0.72, 0);
+  const bu = board.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < bu.count; i++) bu.setY(i, 0.12 + bu.getY(i) * 0.88);
+  const stick = new THREE.BoxGeometry(0.035, 0.62, 0.035).translate(0, SIGN_PIVOT + 0.2, -0.02);
+  const su = stick.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < su.count; i++) su.setXY(i, 0.5, 0.04);
+  // Facing the road: the people's local -z.
+  const g = mergeGeometries([board, stick])!.rotateY(Math.PI);
+  board.dispose();
+  stick.dispose();
+  return g;
+}
+
+/**
+ * A pole held at the hands with a 0.95 x 0.62 m cloth at its top, flying to one side. `cloth` is 0 at the pole and 1
+ * at the free end (the shader ripples by it); the pole's uvs sit in the texture's dark corner strip.
+ */
+function flagGeometry(): THREE.BufferGeometry {
+  const W = 0.95;
+  const cloth = new THREE.PlaneGeometry(W, 0.62, 12, 3).translate(W / 2, SIGN_PIVOT + 1.25, 0);
+  const cu = cloth.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < cu.count; i++) cu.setY(i, 0.1 + cu.getY(i) * 0.9);
+  const cp = cloth.getAttribute('position') as THREE.BufferAttribute;
+  cloth.setAttribute('cloth', new THREE.Float32BufferAttribute(Array.from({ length: cp.count }, (_, i) => cp.getX(i) / W), 1));
+  const pole = new THREE.CylinderGeometry(0.014, 0.018, 1.65, 5).translate(0, SIGN_PIVOT + 0.75, 0).toNonIndexed();
+  const pu = pole.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < pu.count; i++) pu.setXY(i, 0.5, 0.04);
+  pole.setAttribute('cloth', new THREE.Float32BufferAttribute(new Array(pu.count).fill(0), 1));
+  // Facing the road (the people's local -z), like the signs.
+  const g = mergeGeometries([cloth.toNonIndexed(), pole])!.rotateY(Math.PI);
+  cloth.dispose();
+  pole.dispose();
+  return g;
+}
+
+/** Chequered (black and white) or a plain flag with a white stripe (tinted per instance); dark strip at the bottom. */
+function flagTexture(chequer: boolean): THREE.CanvasTexture {
+  const W = 192;
+  const H = 140;
+  const [c, g] = canvas(W, H);
+  g.fillStyle = '#202020';
+  g.fillRect(0, 0, W, H);
+  const fh = H * 0.9;
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, W, fh);
+  if (chequer) {
+    g.fillStyle = '#111111';
+    const n = 6;
+    const q = W / n;
+    for (let y = 0; y * q < fh; y++) for (let x = 0; x < n; x++) if ((x + y) % 2) g.fillRect(x * q, y * q, q, Math.min(q, fh - y * q));
+  } else {
+    // A diagonal band and a soft fold shade.
+    g.fillStyle = '#9a9a9a';
+    g.beginPath();
+    g.moveTo(0, fh * 0.62);
+    g.lineTo(W * 0.62, 0);
+    g.lineTo(W * 0.82, 0);
+    g.lineTo(0, fh * 0.88);
+    g.closePath();
+    g.fill();
+    const gr = g.createLinearGradient(0, 0, W, 0);
+    gr.addColorStop(0, 'rgba(0,0,0,0.15)');
+    gr.addColorStop(0.15, 'rgba(0,0,0,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, W, fh);
+  }
+  return finish(c, true, false);
+}
+
+/** White board (tinted per sign) with a dark border and hand-painted looking black letters; dark strip at the bottom. */
+function signTexture(text: string): THREE.CanvasTexture {
+  const W = 256;
+  const H = 180;
+  const [c, g] = canvas(W, H);
+  g.fillStyle = '#3a2a1c';
+  g.fillRect(0, 0, W, H);
+  const top = 0;
+  const bh = H * 0.88;
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, top, W, bh);
+  g.strokeStyle = '#151515';
+  g.lineWidth = 8;
+  g.strokeRect(6, top + 6, W - 12, bh - 12);
+  g.fillStyle = '#151515';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  let size = 92;
+  g.font = `italic 900 ${size}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+  while (g.measureText(text).width > W - 40 && size > 30) {
+    size -= 4;
+    g.font = `italic 900 ${size}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+  }
+  g.fillText(text, W / 2, top + bh / 2 + 4);
+  return finish(c, true, false);
+}
+
+/** Night glow from the roof lights: the emissive takes each instance's own colour, not white. */
+function tintEmissive(sh: THREE.WebGLProgramParametersWithUniforms): void {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= diffuseColor.rgb;');
+}
+
+export interface Grandstands {
+  update(time: number): void;
+  dispose(): void;
+}
+
+export function addGrandstands(
+  scene: THREE.Scene,
+  plans: StandPlan[],
+  groundAt: (x: number, z: number) => number,
+  sky: SkyStyle,
+  quality: number,
+  seed: number,
+): Grandstands {
+  const disp: Disp = [];
+  const rng = new Rng(seed);
+  const timeU = { value: 0 };
+  const night = sky.lampsOn;
+
+  const concTex = concreteTexture(0x9a978f, 11);
+  concTex.repeat.set(0.25, 0.25);
+  const conc = new THREE.MeshStandardMaterial({ map: concTex, roughness: 0.92, envMapIntensity: 0.35 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x4a4f56, metalness: 0.7, roughness: 0.45 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0xd9dcdf, metalness: 0.4, roughness: 0.55, side: THREE.DoubleSide });
+  const seatMat = new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0 });
+  seatMat.onBeforeCompile = tintEmissive;
+  seatMat.customProgramCacheKey = () => 'tint-emissive';
+  const front = bannerTexture(['APEX RUSH', 'VORTEX OIL', 'KESTREL TYRES', 'NOVA FUEL', 'APEX RUSH', 'HALCYON'], ['#14171c', '#c11b22', '#f0b51e', '#1d4fa8'], ['#ffb21a', '#ffffff', '#14171c', '#ffffff']);
+  const fascia = bannerTexture(['APEX RUSH', 'SKYLINE RUN', 'APEX RUSH', 'TITAN BRAKES'], ['#101317'], ['#ffb21a', '#ffffff']);
+  const frontMat = new THREE.MeshStandardMaterial({ map: front, roughness: 0.6, emissive: 0xffffff, emissiveMap: front, emissiveIntensity: night ? 0.35 : 0 });
+  const fasciaMat = new THREE.MeshStandardMaterial({ map: fascia, roughness: 0.6, emissive: 0xffffff, emissiveMap: fascia, emissiveIntensity: night ? 0.5 : 0 });
+  const stripMat = new THREE.MeshBasicMaterial({ color: night ? new THREE.Color(0xfff1d6).multiplyScalar(2.4) : new THREE.Color(0x8d9196), toneMapped: !night });
+  disp.push(concTex, conc, steel, roofMat, seatMat, front, fascia, frontMat, fasciaMat, stripMat);
+
+  // People: a torso and a head (two instanced meshes, so shirts and skin take their own colours). They sit still
+  // (user); about one in ten holds up a sign that sways from side to side.
+  const crowdMat = (): THREE.MeshStandardMaterial => {
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.85, emissive: 0xffffff, emissiveIntensity: 0 });
+    m.onBeforeCompile = tintEmissive;
+    m.customProgramCacheKey = () => 'tint-emissive';
+    return m;
+  };
+  const bodyMat = crowdMat();
+  const headMat = crowdMat();
+  if (night) {
+    // Lit by the lights under the roof.
+    for (const m of [bodyMat, headMat, seatMat]) m.emissiveIntensity = 0.16;
+  }
+  disp.push(bodyMat, headMat);
+  const bodyGeo = mergeGeometries([
+    new THREE.BoxGeometry(0.4, 0.5, 0.26).translate(0, 0.66, 0),
+    new THREE.BoxGeometry(0.36, 0.16, 0.42).translate(0, 0.46, -0.1),
+  ])!;
+  const headGeo = new THREE.IcosahedronGeometry(0.11, 1).translate(0, 1.04, 0);
+  const seatGeo = mergeGeometries([new THREE.BoxGeometry(0.44, 0.06, 0.38).translate(0, 0.4, 0), new THREE.BoxGeometry(0.44, 0.42, 0.05).translate(0, 0.6, 0.2)])!;
+  disp.push(bodyGeo, headGeo, seatGeo);
+
+  const seats: THREE.Matrix4[] = [];
+  const seatCols: THREE.Color[] = [];
+  const bodies: THREE.Matrix4[] = [];
+  const bodyCols: THREE.Color[] = [];
+  const heads: THREE.Color[] = [];
+  const signs: THREE.Matrix4[] = [];
+  const signCols: THREE.Color[] = [];
+  const signKind: number[] = [];
+  const flagsChq: THREE.Matrix4[] = [];
+  const flagChqCols: THREE.Color[] = [];
+  const flagsCol: THREE.Matrix4[] = [];
+  const flagColCols: THREE.Color[] = [];
+  const SEAT_A = new THREE.Color(0xa86a0e);
+  const SEAT_B = new THREE.Color(0x2b3138);
+  const fill = quality >= 1 ? 0.7 : quality >= 0.8 ? 0.55 : 0.35;
+  const basis = new THREE.Matrix4();
+  const up = new THREE.Vector3(0, 1, 0);
+  const at = (p: StandPlan, a: number, b: number, y: number): THREE.Vector3 => p.origin.clone().addScaledVector(p.along, a).addScaledVector(p.out, b).setY(p.origin.y + y);
+
+  for (const p of plans) {
+    const D = depthOf(p.rows);
+    const top = Y0 + (p.rows - 1) * RISE;
+    const wall = top + 1.15;
+    // Lowest ground under the footprint: the structure goes down to it.
+    let g = Infinity;
+    for (let a = 0; a <= p.len; a += p.len / 10) for (let b = 0; b <= D; b += D / 3) g = Math.min(g, groundAt(at(p, a, b, 0).x, at(p, a, b, 0).z));
+    const B = Math.min(-0.8, g - p.origin.y - 0.6);
+    // Stepped tiers: one extruded profile (shape x = outward, y = up), extruded along the stand.
+    const sh = new THREE.Shape();
+    sh.moveTo(0, B);
+    sh.lineTo(0, Y0);
+    for (let i = 0; i < p.rows; i++) {
+      const y = Y0 + i * RISE;
+      sh.lineTo((i + 1) * ROW_D, y);
+      if (i < p.rows - 1) sh.lineTo((i + 1) * ROW_D, y + RISE);
+    }
+    sh.lineTo(p.rows * ROW_D, wall);
+    sh.lineTo(D, wall);
+    sh.lineTo(D, B);
+    sh.closePath();
+    const tiers = new THREE.ExtrudeGeometry(sh, { depth: p.len, bevelEnabled: false });
+    basis.makeBasis(p.out, up, p.along).setPosition(p.origin);
+    tiers.applyMatrix4(basis);
+    const tm = new THREE.Mesh(tiers, conc);
+    tm.castShadow = tm.receiveShadow = true;
+    scene.add(tm);
+    disp.push(tiers);
+
+    // Banner band on the front wall, just under the first row.
+    const bh = 1.15;
+    const banner = new THREE.PlaneGeometry(p.len, bh);
+    const bu = banner.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < bu.count; i++) bu.setX(i, bu.getX(i) * (p.len / 32));
+    // Plane faces +z; turn it to face the road (-out) and place it along the wall.
+    banner.applyMatrix4(new THREE.Matrix4().makeBasis(p.along, up, p.out.clone().negate()));
+    banner.translate(...at(p, p.len / 2, -0.02, Y0 - 0.25 - bh / 2).toArray());
+    const bm = new THREE.Mesh(banner, frontMat);
+    scene.add(bm);
+    disp.push(banner);
+
+    // Seats and people, with an aisle every 12 m.
+    const n = Math.floor(p.len / 0.52);
+    for (let i = 0; i < p.rows; i++) {
+      for (let k = 0; k < n; k++) {
+        const a = (k + 0.5) * (p.len / n);
+        if (a % 12 < 1.2 || a < 0.6 || a > p.len - 0.6) continue;
+        const section = Math.floor(a / 12);
+        const pos = at(p, a, i * ROW_D + 0.42, Y0 + i * RISE);
+        // Seats face the road (-out): local +z (the seat back) points outward.
+        const m = new THREE.Matrix4().makeBasis(p.along.clone().negate(), up, p.out).setPosition(pos);
+        seats.push(m);
+        seatCols.push((section % 2 ? SEAT_B : SEAT_A).clone().multiplyScalar(rng.range(0.9, 1)));
+        if (rng.next() < fill) {
+          const bmx = m.clone().multiply(new THREE.Matrix4().makeRotationY(rng.range(-0.25, 0.25)));
+          bodies.push(bmx);
+          const held = rng.next();
+          if (held >= 0.08 && held < 0.14) {
+            // A flag: chequered or plain in a team colour.
+            const fm = bmx.clone().multiply(new THREE.Matrix4().makeRotationY(rng.range(-0.4, 0.4)));
+            const chequer = rng.chance(0.4);
+            (chequer ? flagsChq : flagsCol).push(fm);
+            (chequer ? flagChqCols : flagColCols).push(chequer ? new THREE.Color(0xffffff) : new THREE.Color(SIGN_GROUNDS[1 + rng.int(SIGN_GROUNDS.length - 2)]!));
+          } else if (held < 0.08) {
+            signs.push(bmx.clone().multiply(new THREE.Matrix4().makeRotationY(-rng.range(-0.25, 0.25))));
+            signCols.push(new THREE.Color(SIGN_GROUNDS[rng.int(SIGN_GROUNDS.length)]!));
+            signKind.push(rng.int(SIGN_TEXTS.length));
+          }
+          bodyCols.push(new THREE.Color(SHIRTS[rng.int(SHIRTS.length)]!).multiplyScalar(rng.range(0.6, 0.9)));
+          heads.push(new THREE.Color(SKIN[rng.int(SKIN.length)]!).multiplyScalar(0.85));
+        }
+      }
+    }
+
+    // Roof: columns along the back, a slab cantilevered over the rows (rising a little to the front), a fascia board
+    // with sponsors, and a light strip under the front edge.
+    const roofY = wall + 3.4;
+    const over = D + 1.4;
+    const roof = new THREE.BoxGeometry(p.len + 2, 0.22, over);
+    const tilt = new THREE.Matrix4().makeRotationX(-0.05);
+    roof.applyMatrix4(tilt);
+    // Local +z points at the road, so the tilt above lifts the front edge.
+    roof.applyMatrix4(new THREE.Matrix4().makeBasis(p.along, up, p.out.clone().negate()));
+    roof.translate(...at(p, p.len / 2, D - over / 2 + 0.2, roofY).toArray());
+    const rm = new THREE.Mesh(roof, roofMat);
+    rm.castShadow = true;
+    rm.receiveShadow = true;
+    scene.add(rm);
+    disp.push(roof);
+    const fGeo = new THREE.PlaneGeometry(p.len + 2, 0.9);
+    const fu = fGeo.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < fu.count; i++) fu.setX(i, fu.getX(i) * ((p.len + 2) / 24));
+    fGeo.applyMatrix4(new THREE.Matrix4().makeBasis(p.along, up, p.out.clone().negate()));
+    const frontEdge = D - over + 0.2;
+    // The tilted slab's front edge sits a little higher than its middle.
+    fGeo.translate(...at(p, p.len / 2, frontEdge - 0.13, roofY + (over / 2) * 0.05 - 0.25).toArray());
+    scene.add(new THREE.Mesh(fGeo, fasciaMat));
+    disp.push(fGeo);
+    const strip = new THREE.BoxGeometry(p.len - 1, 0.06, 0.25);
+    strip.applyMatrix4(new THREE.Matrix4().makeBasis(p.along, up, p.out.clone().negate()));
+    strip.translate(...at(p, p.len / 2, frontEdge + 0.8, roofY + (over / 2 - 0.8) * 0.05 - 0.15).toArray());
+    scene.add(new THREE.Mesh(strip, stripMat));
+    disp.push(strip);
+    const cols: THREE.BufferGeometry[] = [];
+    const nCol = Math.max(2, Math.round(p.len / 9) + 1);
+    for (let i = 0; i < nCol; i++) {
+      const a = (i / (nCol - 1)) * p.len;
+      const base = at(p, a, D + 0.25, B);
+      const h = roofY - B;
+      const c = new THREE.BoxGeometry(0.35, h, 0.35).translate(base.x, base.y + h / 2, base.z);
+      cols.push(c);
+      // A raking strut from the back of the roof down to the wall top.
+      const s0 = at(p, a, D + 0.25, roofY - 0.1);
+      const s1 = at(p, a, D * 0.35, roofY + (D * 0.65 * 0.05) - 0.1);
+      const len = s0.distanceTo(s1);
+      const strut = new THREE.BoxGeometry(0.18, 0.3, len);
+      strut.applyMatrix4(new THREE.Matrix4().lookAt(s0, s1, up));
+      strut.translate((s0.x + s1.x) / 2, (s0.y + s1.y) / 2, (s0.z + s1.z) / 2);
+      cols.push(strut);
+    }
+    const cg = mergeGeometries(cols)!;
+    cols.forEach((c) => c.dispose());
+    const cm = new THREE.Mesh(cg, steel);
+    cm.castShadow = true;
+    scene.add(cm);
+    disp.push(cg);
+  }
+
+  const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, ms: THREE.Matrix4[], cs: THREE.Color[], shadow: boolean): void => {
+    if (!ms.length) return;
+    const im = new THREE.InstancedMesh(geo, mat, ms.length);
+    ms.forEach((m, i) => {
+      im.setMatrixAt(i, m);
+      im.setColorAt(i, cs[i]!);
+    });
+    im.castShadow = shadow;
+    im.receiveShadow = true;
+    im.computeBoundingSphere();
+    scene.add(im);
+  };
+  inst(seatGeo, seatMat, seats, seatCols, false);
+  inst(bodyGeo, bodyMat, bodies, bodyCols, quality >= 1);
+  inst(headGeo, headMat, bodies, heads, false);
+
+  // Signs: one instanced mesh per message. Each sways about the hands (local origin of the sign) on its own beat.
+  if (signs.length) {
+    const geo = signGeometry();
+    disp.push(geo);
+    SIGN_TEXTS.forEach((text, k) => {
+      const ms = signs.filter((_, i) => signKind[i] === k);
+      if (!ms.length) return;
+      const cs = signCols.filter((_, i) => signKind[i] === k);
+      const tex = signTexture(text);
+      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7, side: THREE.DoubleSide, emissive: 0xffffff, emissiveIntensity: night ? 0.2 : 0 });
+      mat.onBeforeCompile = (sh) => {
+        tintEmissive(sh);
+        sh.uniforms['sTime'] = timeU;
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float sTime;').replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vec3 sO = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float sPh = fract(sin(dot(sO.xz, vec2(12.9898, 78.233))) * 43758.5453);
+          float sA = 0.38 * sin(sTime * (2.6 + 1.8 * sPh) + sPh * 6.2832);
+          vec3 sP = transformed - vec3(0.0, ${SIGN_PIVOT.toFixed(2)}, 0.0);
+          transformed = vec3(cos(sA) * sP.x - sin(sA) * sP.y, sin(sA) * sP.x + cos(sA) * sP.y, sP.z) + vec3(0.0, ${SIGN_PIVOT.toFixed(2)} + 0.06 * sin(sTime * 5.0 + sPh * 9.0), 0.0);`,
+        );
+      };
+      mat.customProgramCacheKey = () => 'crowd-sign';
+      disp.push(tex, mat);
+      inst(geo, mat, ms, cs, false);
+    });
+  }
+
+  // Flags: the cloth ripples (a travelling wave that grows away from the pole) and the pole swings in slow arcs.
+  if (flagsChq.length + flagsCol.length) {
+    const geo = flagGeometry();
+    disp.push(geo);
+    for (const [ms, cs, chequer] of [
+      [flagsChq, flagChqCols, true],
+      [flagsCol, flagColCols, false],
+    ] as const) {
+      if (!ms.length) continue;
+      const tex = flagTexture(chequer);
+      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, side: THREE.DoubleSide, emissive: 0xffffff, emissiveIntensity: night ? 0.2 : 0 });
+      mat.onBeforeCompile = (sh) => {
+        tintEmissive(sh);
+        sh.uniforms['fTime'] = timeU;
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nuniform float fTime;\nattribute float cloth;')
+          .replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+            vec3 fO = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+            float fPh = fract(sin(dot(fO.xz, vec2(12.9898, 78.233))) * 43758.5453);
+            float fT = fTime * (1.0 + 0.4 * fPh) + fPh * 20.0;
+            // Cloth: a wave running out from the pole, bigger towards the free end, and a little droop.
+            float fW = cloth * cloth;
+            transformed.z += fW * 0.16 * sin(cloth * 7.0 - fT * 9.0) + cloth * 0.05 * sin(fT * 3.1);
+            transformed.y += fW * (0.03 * sin(cloth * 5.0 - fT * 7.0) - 0.06);
+            // Pole: waved in arcs about the hands.
+            float fA = 0.55 * sin(fT * 2.2);
+            vec3 fP = transformed - vec3(0.0, ${SIGN_PIVOT.toFixed(2)}, 0.0);
+            transformed = vec3(cos(fA) * fP.x - sin(fA) * fP.y, sin(fA) * fP.x + cos(fA) * fP.y, fP.z) + vec3(0.0, ${SIGN_PIVOT.toFixed(2)}, 0.0);`,
+          );
+      };
+      mat.customProgramCacheKey = () => 'crowd-flag';
+      disp.push(tex, mat);
+      inst(geo, mat, ms, cs, false);
+    }
+  }
+
+  return {
+    update(time) {
+      timeU.value = time;
+    },
+    dispose() {
+      for (const d of disp) d.dispose();
+    },
+  };
+}

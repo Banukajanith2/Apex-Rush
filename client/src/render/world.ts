@@ -11,6 +11,7 @@ import { buildDowntown, type Downtown } from './downtown';
 import { addRoadDetail } from './roadDetail';
 import { addRoadside } from './roadside';
 import { buildTerrain, type Terrain } from './terrain';
+import { addGrandstands, planGrandstands, standKeepOut, type Grandstands } from './grandstands';
 
 const _S = createSample();
 const _m = new THREE.Matrix4();
@@ -136,10 +137,14 @@ export function buildWorld(
 
   const sc = quality.scenery;
   let terrain: Terrain | null = null;
+  let stands: Grandstands | null = null;
   if (valley) {
-    addRoadside(scene, track, theme, sky, disposables, passBys);
-    terrain = buildTerrain(scene, track, sky, quality, center, radius, () => rng.next());
+    const standPlans = planGrandstands(track);
+    addRoadside(scene, track, theme, sky, quality.scenery, disposables, passBys, standPlans);
+    terrain = buildTerrain(scene, track, sky, quality, center, radius, () => rng.next(), standKeepOut(standPlans));
     disposables.push(terrain);
+    stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13);
+    disposables.push(stands);
     // The city: a cluster of towers on the valley floor where the mountains open up.
     const t = terrain;
     const cx = center.x + Math.cos(t.cityAngle) * (radius + 1700);
@@ -320,6 +325,7 @@ export function buildWorld(
       skyRig.update(time, cameraPos);
       downtown?.update(cameraPos);
       terrain?.update(time, cameraPos);
+      stands?.update(time);
       if (coins.count > 0) {
         spin.makeRotationY(time * 3);
         for (let i = 0; i < coinBase.length; i++) {

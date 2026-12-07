@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createSample, hasSurface, sampleTrack, surfaceHeight, TrackFlag, type Track, type TrackSample } from '@apex/shared';
 import type { SkyStyle, ThemeStyle } from './themes';
+import { inTyreRun, tyreWallRuns } from './tyreWalls';
 import { checkerTexture, chevronTexture, concreteTexture, roadTextures, rumbleTexture } from './textures';
 
 const RUMBLE_W = 0.7;
@@ -78,8 +79,8 @@ function strip(
 }
 
 /** Mirrors a right-side section (d >= 0, listed outward) to the left side with reversed winding. */
-function both(gb: GeoBuilder, rows: Row[], right: (r: Row) => Sec, vScale: number, include?: (a: Row, b: Row) => boolean): void {
-  strip(gb, rows, right, vScale, [0, 1], include);
+function both(gb: GeoBuilder, rows: Row[], right: (r: Row) => Sec, vScale: number, include?: (a: Row, b: Row, side: number) => boolean): void {
+  strip(gb, rows, right, vScale, [0, 1], include && ((a, b) => include(a, b, 1)));
   strip(
     gb,
     rows,
@@ -89,7 +90,7 @@ function both(gb: GeoBuilder, rows: Row[], right: (r: Row) => Sec, vScale: numbe
     },
     vScale,
     [1, 0],
-    include,
+    include && ((a, b) => include(a, b, -1)),
   );
 }
 
@@ -134,7 +135,13 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   strip(road, rows, (r) => [-hw(r) + edge, 0, hw(r) - edge, 0], 24);
   if (!street) both(rumble, rows, (r) => [hw(r) - RUMBLE_W, 0.025, hw(r), 0.025], 8);
 
-  const walled = (a: Row, b: Row): boolean => !street && a.solidNext && !a.open && !b.open;
+  // Valley tracks: tyre walls stand in place of the barrier on the outside of the tight bends (tyreWalls.ts).
+  const tyreRuns = theme.scenery === 'valley' ? tyreWallRuns(track) : [];
+  const tyres = (a: Row, b: Row, side: number): boolean => tyreRuns.length > 0 && (inTyreRun(tyreRuns, track.length, a.s, side) || inTyreRun(tyreRuns, track.length, b.s, side));
+  const walledAny = (a: Row, b: Row): boolean => !street && a.solidNext && !a.open && !b.open;
+  const walled = (a: Row, b: Row, side: number): boolean => walledAny(a, b) && !tyres(a, b, side);
+  // Under the tyres: the slab's top and outer edge.
+  const tyreBase = (a: Row, b: Row, side: number): boolean => walledAny(a, b) && tyres(a, b, side);
   const openOnly = (a: Row, b: Row): boolean => !street && a.solidNext && (a.open || b.open);
   // Jersey barrier: sloped foot, near-vertical face, crest, outer face down to the slab edge.
   both(barrier, rows, (r) => [hw(r), 0, hw(r) + 0.14, 0.28], 8, walled);
@@ -150,6 +157,8 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   // Open edges: low kerb and the slab edge.
   both(barrier, rows, (r) => [hw(r), 0.025, hw(r) + 0.3, 0.12], 8, openOnly);
   both(barrier, rows, (r) => [hw(r) + 0.3, 0.12, hw(r) + 0.3, -SLAB], 8, openOnly);
+  both(barrier, rows, (r) => [hw(r), 0, hw(r) + BAR_T, 0], 8, tyreBase);
+  both(barrier, rows, (r) => [hw(r) + BAR_T, 0, hw(r) + BAR_T, -SLAB], 8, tyreBase);
   // Slab underside and box girder.
   const outer = (r: Row): number => hw(r) + BAR_T;
   const web = (r: Row): number => Math.max(2, hw(r) - 2.2);
@@ -227,8 +236,8 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
       const r = rows[i]!;
       if (Math.round(r.s / 2) % 1 !== 0 || i % 2 !== 0) continue;
       const nx = rows[(i + 1) % rows.length]!;
-      if (!walled(r, nx)) continue;
-      spots.push([i, -1], [i, 1]);
+      if (walled(r, nx, -1)) spots.push([i, -1]);
+      if (walled(r, nx, 1)) spots.push([i, 1]);
     }
     const geo = new THREE.BoxGeometry(0.09, RAIL_Y0 - BAR_H + 0.05, 0.09).translate(0, (RAIL_Y0 + BAR_H) / 2, 0);
     const inst = new THREE.InstancedMesh(geo, railMat, spots.length);

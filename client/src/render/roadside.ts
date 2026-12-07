@@ -5,11 +5,14 @@ import type { SkyStyle, ThemeStyle } from './themes';
 import { pylonTowers, PYLON_REACH, type PassBy } from './scenery';
 import { frameMatrix } from './world';
 import { canvas, finish } from './textures';
+import type { StandPlan } from './grandstands';
+import { addTyreWalls, inTyreRun, tightBends, tyreWallRuns } from './tyreWalls';
 
 /**
  * Track furniture on the barrier crest (bridge-style tracks with a barrier: Skyline so far):
  * - Chevron boards along the outside of the tighter bends, arrows pointing into the turn, a board every 9 m from
  *   just before the bend to its exit. Retroreflective after dusk (they light up a little, as if in the headlights).
+ * - Tyre walls (tyreWalls.ts) on the outside of the same bends, the chevrons above them.
  * - Catch fences: steel posts every 3 m with chain-link between them, in runs of 140-260 m on alternating sides,
  *   never under the cable-stayed spans.
  *   The mesh is see-through, so the woods and mountains still show behind it.
@@ -27,31 +30,21 @@ const nearLamp = (s: number): boolean => {
   return Math.abs(k - Math.round(k)) * 34 < 2.5;
 };
 
-export function addRoadside(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, disp: Disp, pass: PassBy[]): void {
+export function addRoadside(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, quality: number, disp: Disp, pass: PassBy[], stands: StandPlan[] = []): void {
   const L = track.length;
   const blocked = (s: number): boolean => {
     sampleTrack(track, s, S);
     return (S.flags & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.OPEN_EDGE | TrackFlag.RAMP)) !== 0 || S.uy < 0.95 || inRange(track, track.loops, s, 25);
   };
 
+  // ---- Tyre walls on the outside of the tight bends (in place of the barrier).
+  const tyres = tyreWallRuns(track);
+  addTyreWalls(scene, track, tyres, quality, disp);
+
   // ---- Chevrons.
   const right: THREE.Matrix4[] = [];
   const left: THREE.Matrix4[] = [];
-  const THRESH = 0.0062; // radius under ~160 m
-  const bends: { s0: number; s1: number; dir: number }[] = [];
-  let run: { s0: number; s1: number; dir: number } | null = null;
-  for (let s = 0; s < L; s += 2) {
-    const k = sampleTrack(track, s, S).curvR;
-    const dir = Math.sign(k);
-    if (Math.abs(k) > THRESH && (!run || run.dir === dir)) {
-      if (!run) run = { s0: s, s1: s, dir };
-      run.s1 = s;
-    } else if (run) {
-      if (run.s1 - run.s0 > 16) bends.push(run);
-      run = null;
-    }
-  }
-  if (run && run.s1 - run.s0 > 16) bends.push(run);
+  const bends = tightBends(track);
   const m = new THREE.Matrix4();
   const turn = new THREE.Matrix4();
   for (const b of bends) {
@@ -110,6 +103,14 @@ export function addRoadside(scene: THREE.Scene, track: Track, theme: ThemeStyle,
     side = -side;
     s += len + rng.range(180, 420);
   }
+  // A catch fence in front of every grandstand; the random runs make way for it.
+  for (const st of stands) {
+    for (let i = runs.length - 1; i >= 0; i--) {
+      const r = runs[i]!;
+      if (r.s1 > st.s0 - 30 && r.s0 < st.s1 + 30) runs.splice(i, 1);
+    }
+    runs.push({ s0: st.s0, s1: st.s1, side: st.side });
+  }
   // No fence on the cable-stayed spans: the stays come down to both edges of the road there.
   const towers = pylonTowers(track);
   const underStays = (s: number): boolean => towers.some((t) => Math.abs(s - t) < PYLON_REACH + 12);
@@ -124,7 +125,7 @@ export function addRoadside(scene: THREE.Scene, track: Track, theme: ThemeStyle,
     let prev = -1;
     let prevR = -1;
     for (let s = r.s0; s <= r.s1; s += 3) {
-      if (blocked(s) || underStays(s)) {
+      if (blocked(s) || underStays(s) || inTyreRun(tyres, L, s, r.side)) {
         prev = prevR = -1;
         continue;
       }

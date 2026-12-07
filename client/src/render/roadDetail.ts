@@ -3,6 +3,7 @@ import { createSample, hasSurface, inRange, Rng, sampleTrack, TrackFlag, type Tr
 import type { SkyStyle, ThemeStyle } from './themes';
 import { frameMatrix } from './world';
 import { canvas, finish, prng } from './textures';
+import { inTyreRun, TYRE_TOP, tyreWallRuns } from './tyreWalls';
 
 /**
  * Close-to-the-road detail that sells speed: things flicking past at the edge of the eye, and a road surface with history.
@@ -26,12 +27,16 @@ export function addRoadDetail(scene: THREE.Scene, track: Track, theme: ThemeStyl
   if (theme.scenery !== 'street') {
     const right: THREE.Matrix4[] = [];
     const left: THREE.Matrix4[] = [];
+    // On tyre walls (valley tracks) the posts stand on the stacks.
+    const tyres = theme.scenery === 'valley' ? tyreWallRuns(track) : [];
     for (let s = 6; s < L - 4; s += 16) {
       sampleTrack(track, s, S);
       if (S.flags & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.OPEN_EDGE)) continue;
       const hw = S.width / 2;
-      right.push(frameMatrix(track, s, hw + 0.24, 0.9, new THREE.Matrix4()));
-      left.push(frameMatrix(track, s, -(hw + 0.24), 0.9, new THREE.Matrix4()));
+      const yR = inTyreRun(tyres, L, s, 1) ? TYRE_TOP : 0.9;
+      const yL = inTyreRun(tyres, L, s, -1) ? TYRE_TOP : 0.9;
+      right.push(frameMatrix(track, s, hw + 0.24, yR, new THREE.Matrix4()));
+      left.push(frameMatrix(track, s, -(hw + 0.24), yL, new THREE.Matrix4()));
     }
     const geo = new THREE.BoxGeometry(0.14, 0.5, 0.08).translate(0, 0.25, 0);
     // The face towards oncoming cars (+z of the frame faces back along the track) carries the reflector.
