@@ -2,14 +2,65 @@ import * as THREE from 'three';
 import { canvas, finish } from './textures';
 
 /**
- * The start/finish gantry's LED panel (user: START before the race, LAP n/N between laps, FINISH at the end). A dot
- * matrix: the text is rasterised at one pixel per LED, then every LED is drawn as a round dot, lit amber or dark. A new
- * text wipes in column by column.
+ * The start/finish gantry's LED panel (user: START before the race, LAP n/N between laps, FINISH at the end; then "a
+ * pixel font so it looks real"). A dot matrix showing a 5x7 bitmap font like real LED signs, each font pixel lit as a
+ * 2x2 block of round LEDs, the unlit ones dark. A new text wipes in column by column.
  */
 const COLS = 128;
 const ROWS = 32;
 const PX = 8;
+const SCALE = 2;
 const WIPE = 0.35;
+
+/** 5x7 glyphs, one string of 5 bits per row ('#' lit). */
+const FONT: Record<string, string[]> = {
+  A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+  F: ['#####', '#....', '#....', '####.', '#....', '#....', '#....'],
+  H: ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+  I: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '#####'],
+  L: ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
+  N: ['#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#', '#...#'],
+  P: ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
+  R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'],
+  S: ['.####', '#....', '#....', '.###.', '....#', '....#', '####.'],
+  T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
+  '0': ['.###.', '#...#', '#..##', '#.#.#', '##..#', '#...#', '.###.'],
+  '1': ['..#..', '.##..', '..#..', '..#..', '..#..', '..#..', '.###.'],
+  '2': ['.###.', '#...#', '....#', '...#.', '..#..', '.#...', '#####'],
+  '3': ['####.', '....#', '....#', '.###.', '....#', '....#', '####.'],
+  '4': ['...#.', '..##.', '.#.#.', '#..#.', '#####', '...#.', '...#.'],
+  '5': ['#####', '#....', '####.', '....#', '....#', '#...#', '.###.'],
+  '6': ['..##.', '.#...', '#....', '####.', '#...#', '#...#', '.###.'],
+  '7': ['#####', '....#', '...#.', '..#..', '.#...', '.#...', '.#...'],
+  '8': ['.###.', '#...#', '#...#', '.###.', '#...#', '#...#', '.###.'],
+  '9': ['.###.', '#...#', '#...#', '.####', '....#', '...#.', '.##..'],
+  '/': ['....#', '...#.', '...#.', '..#..', '.#...', '.#...', '#....'],
+  ' ': ['.....', '.....', '.....', '.....', '.....', '.....', '.....'],
+};
+
+/** Lit LEDs for a text: glyphs 5 wide with 1 column between, scaled, centred on the panel. */
+function raster(t: string): Uint8Array {
+  const glyphs = [...t.toUpperCase()].map((ch) => FONT[ch] ?? FONT[' ']!);
+  const w = (glyphs.length * 6 - 1) * SCALE;
+  const x0 = Math.floor((COLS - w) / 2);
+  const y0 = Math.floor((ROWS - 7 * SCALE) / 2);
+  const m = new Uint8Array(COLS * ROWS);
+  glyphs.forEach((g, k) => {
+    for (let r = 0; r < 7; r++) {
+      for (let c = 0; c < 5; c++) {
+        if (g[r]![c] !== '#') continue;
+        for (let dy = 0; dy < SCALE; dy++) {
+          for (let dx = 0; dx < SCALE; dx++) {
+            const x = x0 + (k * 6 + c) * SCALE + dx;
+            const y = y0 + r * SCALE + dy;
+            if (x >= 0 && x < COLS) m[y * COLS + x] = 1;
+          }
+        }
+      }
+    }
+  });
+  return m;
+}
 
 export interface LedBoard {
   object: THREE.Object3D;
@@ -22,29 +73,10 @@ export function ledBoard(width: number, height: number, night: boolean): LedBoar
   const [c, g] = canvas(COLS * PX, ROWS * PX);
   const tex = finish(c, true, false);
   tex.anisotropy = 8;
-  const [, mg] = canvas(COLS, ROWS);
   let mask: Uint8Array = new Uint8Array(COLS * ROWS);
   let text = '';
   let since = -1;
   let shown = -1;
-
-  const raster = (t: string): Uint8Array => {
-    mg.clearRect(0, 0, COLS, ROWS);
-    mg.fillStyle = '#fff';
-    mg.textAlign = 'center';
-    mg.textBaseline = 'middle';
-    let size = 27;
-    mg.font = `700 ${size}px "Barlow Condensed", Arial Narrow, sans-serif`;
-    while (size > 12 && mg.measureText(t).width > COLS - 8) {
-      size--;
-      mg.font = `700 ${size}px "Barlow Condensed", Arial Narrow, sans-serif`;
-    }
-    mg.fillText(t, COLS / 2, ROWS / 2 + 1);
-    const d = mg.getImageData(0, 0, COLS, ROWS).data;
-    const m = new Uint8Array(COLS * ROWS);
-    for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3]! > 110 ? 1 : 0;
-    return m;
-  };
 
   const draw = (upTo: number): void => {
     g.fillStyle = '#060504';
