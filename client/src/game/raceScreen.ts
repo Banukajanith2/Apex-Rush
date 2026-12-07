@@ -191,7 +191,7 @@ export class RaceScreen {
       model.setGhost(true);
       rc.world.scene.add(model.root);
       this.ghostView = new CarView(model, s.track);
-      this.ghostView.hidden = true;
+      this.hideGhost();
     }
 
     const me = s.localIndex >= 0 ? s.racers[s.localIndex] : undefined;
@@ -283,9 +283,14 @@ export class RaceScreen {
     });
     const local = this.rc.local;
     if (local && s.phase === 'racing' && !local.finished && this.recorder.recording) this.recorder.push(local.input);
+    // A flying-lap ghost joins as the player crosses the line on lap 1.
+    if (this.ghostWaiting && local && local.progress.unwrapped >= 0) {
+      this.ghostWaiting = false;
+      this.restartGhost();
+    }
     if (this.ghostPlayer && s.phase === 'racing' && !this.ghostWaiting) {
       if (!this.ghostPlayer.done) this.ghostPlayer.tick();
-      else this.ghostView!.hidden = true;
+      else this.hideGhost();
     }
   }
 
@@ -304,8 +309,8 @@ export class RaceScreen {
         a.fadeInRaceMusic();
         if (local) this.recorder.begin(local.car, local.progress);
         // A ghost of a flying lap (lap 2+) starts at the line at full speed: started at GO it appeared ahead of the
-        // grid (user), and even started as the player crosses the line on lap 1 it pulled 30 m clear at once, since
-        // lap 1 starts from standstill. So it races laps 2 and 3, which start at speed too. A lap-1 ghost starts at GO.
+        // grid (user). It waits and starts as the player crosses the line (sitting out all of lap 1 looked broken,
+        // user). A lap-1 ghost starts at GO from the grid like the player.
         if (this.ghostPlayer?.standingStart) this.restartGhost();
         else this.ghostWaiting = !!this.ghostPlayer;
         break;
@@ -403,6 +408,14 @@ export class RaceScreen {
     if (!this.ghostPlayer || !this.ghostView) return;
     this.ghostPlayer.restart();
     this.ghostView.hidden = false;
+  }
+
+  /** `hidden` only takes effect in `CarView.update`, which isn't called while hidden: hide the model directly too,
+   * or it shows at the track origin (the start line) until the first update (user). */
+  private hideGhost(): void {
+    if (!this.ghostView) return;
+    this.ghostView.hidden = true;
+    this.ghostView.model.root.visible = false;
   }
 
   private localFinished(position: number): void {
