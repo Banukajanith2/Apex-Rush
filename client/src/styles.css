@@ -257,18 +257,14 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 
 /* Centre messages. */
 .hud-center { position: absolute; left: 0; right: 0; top: 30%; display: flex; justify-content: center; }
-/* Countdown: silver numbers, amber GO (canvas-drawn words in hud.ts); the streaks follow --c1. */
-.hud-count { --c1: rgba(255, 255, 255, 0.8); --glow: rgba(255, 255, 255, 0.35); position: relative; display: grid; place-items: center; width: 520px; height: 220px; pointer-events: none; }
-.hud-count.go { --c1: var(--accent); --glow: rgba(255, 178, 26, 0.6); width: 760px; }
+/* Countdown: silver numbers, amber GO (canvas-drawn words in hud.ts), nothing else. */
+.hud-count { position: relative; display: grid; place-items: center; width: 520px; height: 220px; pointer-events: none; }
+.hud-count.go { width: 760px; }
 .hud-count > * { grid-area: 1 / 1; }
 .cd-txt { position: relative; display: block; animation: cdSlam 0.95s cubic-bezier(.2, .9, .3, 1) forwards; }
 .cd-txt canvas { display: block; }
 .hud-count.go .cd-txt { animation: cdGo 1.25s cubic-bezier(.2, .9, .3, 1) forwards; }
-.cd-streaks { width: 100%; height: 100%; position: relative; }
-.cd-streaks i { position: absolute; left: 12%; top: calc(22% + var(--i) * 7.5%); height: 3px; width: 34%; border-radius: 2px; opacity: 0;
   background: linear-gradient(90deg, transparent, var(--c1)); box-shadow: 0 0 8px var(--glow);
-  animation: cdStreakL 0.5s calc(0.04s + var(--i) * 0.025s) ease-out forwards; }
-.cd-streaks i:nth-child(even) { left: 54%; background: linear-gradient(270deg, transparent, var(--c1)); animation-name: cdStreakR; }
 @keyframes cdSlam {
   0% { transform: scale(2.6) skewX(-12deg); opacity: 0; filter: blur(8px); }
   14% { transform: scale(0.92) skewX(4deg); opacity: 1; filter: blur(0); }
@@ -283,9 +279,7 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
   32% { transform: translateX(-3px); }
   38%, 70% { transform: scale(1) translateX(0); opacity: 1; filter: blur(0); }
   100% { transform: scale(2.2); opacity: 0; filter: blur(6px); } }
-@keyframes cdStreakL { 0% { transform: translateX(40%) scaleX(0.2); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateX(-70%) scaleX(1); opacity: 0; } }
-@keyframes cdStreakR { 0% { transform: translateX(-40%) scaleX(0.2); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateX(70%) scaleX(1); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .cd-txt, .hud-count.go .cd-txt { animation: countPop 0.9s ease-out forwards; } .cd-streaks { display: none; } }
+@media (prefers-reduced-motion: reduce) { .cd-txt, .hud-count.go .cd-txt { animation: countPop 0.9s ease-out forwards; } }
 .hud-banner { text-align: center; animation: bannerIn 0.45s cubic-bezier(.2, 1.2, .4, 1); padding: 12px 70px 14px; background: linear-gradient(90deg, transparent, rgba(14, 22, 28, 0.85) 20%, rgba(14, 22, 28, 0.85) 80%, transparent); }
 .hud-banner .big { font: 800 italic 70px/1 var(--font-display); letter-spacing: 0.02em; text-transform: uppercase; }
 .hud-banner .small { font: 700 15px var(--font-display); letter-spacing: 0.3em; text-transform: uppercase; color: var(--accent); margin-top: 4px; }

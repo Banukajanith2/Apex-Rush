@@ -544,16 +544,11 @@ export class Hud {
     this.fps.style.display = this.showFps ? '' : 'none';
   }
 
-  /**
-   * 3, 2, 1, GO in the start lights' colours (red, orange, amber, green): chrome-gradient letters with a carbon weave
-   * (GO: a chequered flag) and a shine sweep, with speed streaks.
-   */
+  /** 3, 2, 1, GO: just the word (`countdownCanvas`), slamming in, settling and zooming out (CSS `cdSlam` / `cdGo`). */
   countdown(text: string, go = false): void {
-    const streaks = Array.from({ length: 8 }, (_, i) => h('i', { style: `--i:${i}` }));
     const el = h(
       'div',
       { class: `hud-count ${go ? 'go' : `c${text}`}` },
-      h('span', { class: 'cd-streaks' }, ...streaks),
       h('span', { class: 'cd-txt' }, countdownCanvas(text, go)),
     );
     this.center.replaceChildren(el);
