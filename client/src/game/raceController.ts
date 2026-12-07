@@ -126,6 +126,10 @@ export class RaceController {
     const fr = s.racers[this.focus]!;
     this.chase.update(fv, this.paused ? 0 : dt, fv.state.v, fr.car.nitroActive);
     this.world.lighting.follow(fv.position);
+    // Start lights follow the countdown (3, 2, 1: one more red pair each; GO: green for 3 s, then dark).
+    const ss = this.session;
+    const n = Math.ceil(ss.countdown);
+    this.world.setStartLights(ss.phase === 'countdown' ? (n <= 3 ? 4 - n : 0) : ss.raceTime < 3 ? 4 : 0);
     this.world.update(this.time, this.camera.position, this.local ? { coins: this.local.coinTaken, bottles: this.local.bottleTaken, boxes: this.local.boxTaken } : null);
     // Motion blur: grows with speed, more on nitro and in a slipstream; plus a sideways smear while the camera turns.
     const tow = Math.max(fr.car.draft, fr.car.slingshot / SLINGSHOT_TIME) * fr.car.towPower;

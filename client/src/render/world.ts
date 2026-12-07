@@ -49,6 +49,8 @@ export interface World {
   /** Ground height under a world point (tracks with real ground), for cars that fall off the road. */
   groundAt: ((x: number, z: number) => number) | null;
   update(time: number, cameraPos: THREE.Vector3, taken: PickupsTaken | null): void;
+  /** Start lights: 0 dark, 1-3 red pairs (3, 2, 1), 4 green (GO). */
+  setStartLights(step: number): void;
   dispose(): void;
 }
 
@@ -128,7 +130,7 @@ export function buildWorld(
     addPiers(scene, track, theme, groundY, disposables);
     addLamps(scene, track, theme, sky, disposables, passBys);
   }
-  addGantries(scene, track, theme, sky, track.name, disposables, passBys);
+  const startLights = addGantries(scene, track, theme, sky, track.name, disposables, passBys);
   const beacons: THREE.Vector3[] = street ? [] : addPylons(scene, track, theme, sky, disposables, passBys);
   let downtown: Downtown | null = null;
   if (street) {
@@ -322,6 +324,9 @@ export function buildWorld(
     coins,
     passBys: passBys.sort((a, b) => a.s - b.s),
     groundAt: terrain ? (x, z) => Math.max(terrain!.heightAt(x, z), terrain!.waterY - 0.9) : null,
+    setStartLights(step: number) {
+      startLights?.set(step);
+    },
     update(time: number, cameraPos: THREE.Vector3, taken: PickupsTaken | null) {
       trackVisual.update(time);
       skyRig.update(time, cameraPos);

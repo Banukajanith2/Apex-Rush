@@ -301,7 +301,13 @@ export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sk
 }
 
 /** Overhead sign gantries at checkpoints, and the start/finish gantry with a light bar. */
-export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, trackName: string, disp: Disp, pass: PassBy[] = []): void {
+/** The start lights on the start gantry: step 0 = dark, 1-3 = that many red pairs lit (3, 2, 1), 4 = all green (GO). */
+export interface StartLights {
+  set(step: number): void;
+}
+
+export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, trackName: string, disp: Disp, pass: PassBy[] = []): StartLights | null {
+  let lights: StartLights | null = null;
   const steel = new THREE.MeshStandardMaterial({ color: theme.steel, metalness: 0.8, roughness: 0.42 });
   disp.push(steel);
   const basis = new THREE.Matrix4();
@@ -341,15 +347,7 @@ export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle,
     const board = new THREE.Mesh(boardGeo, boardMat);
     board.position.set(start ? 0 : hw * 0.35, H - 0.2, 0.3);
     grp.add(board);
-    if (start) {
-      // Start light bar.
-      const barGeo = new THREE.BoxGeometry(hw * 1.6, 0.22, 0.12);
-      const barMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(theme.led).multiplyScalar(2.5), toneMapped: false });
-      disp.push(barGeo, barMat);
-      const bar = new THREE.Mesh(barGeo, barMat);
-      bar.position.set(0, H + 0.4, 0.32);
-      grp.add(bar);
-    }
+    if (start) lights = startLights(grp, H + 1.15, disp);
     place(s, grp);
   };
   gantry(0, ['START / FINISH', trackName.toUpperCase()], true);
@@ -357,6 +355,66 @@ export function addGantries(scene: THREE.Scene, track: Track, theme: ThemeStyle,
     if (s < 30 || inRange(track, track.tunnels, s, 12)) return;
     gantry(s, [trackName.toUpperCase(), `SECTOR ${i + 1}`], false);
   });
+  return lights;
+}
+
+/**
+ * Start lights (user: like real circuits, changing with 3, 2, 1, GO): a black panel on top of the start gantry with six
+ * columns of lamps under hoods, two red rows and a green row. On 3, 2 and 1 another pair of columns turns red; at GO
+ * the reds go out and every green comes on. Lamps are one instanced mesh with per-lamp colour (unlit: dark glass).
+ */
+function startLights(grp: THREE.Group, y: number, disp: Disp): StartLights {
+  const COLS = 6;
+  const ROWS = 3;
+  const PITCH = 0.86;
+  const W = COLS * PITCH + 0.4;
+  const Hp = ROWS * PITCH + 0.3;
+  const panelGeo = new THREE.BoxGeometry(W, Hp, 0.4);
+  const panelMat = new THREE.MeshStandardMaterial({ color: 0x0d0e10, roughness: 0.6, metalness: 0.3 });
+  const panel = new THREE.Mesh(panelGeo, panelMat);
+  panel.position.set(0, y + Hp / 2, 0.1);
+  panel.castShadow = true;
+  grp.add(panel);
+  // Column dividers and a hood over every lamp.
+  const hoodGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.26, 16, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0, 0, 0.1);
+  const hoodMat = new THREE.MeshStandardMaterial({ color: 0x08090a, roughness: 0.7, side: THREE.DoubleSide });
+  const lampGeo = new THREE.CircleGeometry(0.3, 20);
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false });
+  const n = COLS * ROWS;
+  const hoods = new THREE.InstancedMesh(hoodGeo, hoodMat, n);
+  const lamps = new THREE.InstancedMesh(lampGeo, lampMat, n);
+  const m = new THREE.Matrix4();
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const i = r * COLS + c;
+      const x = (c - (COLS - 1) / 2) * PITCH;
+      const yy = y + Hp - 0.15 - PITCH / 2 - r * PITCH;
+      m.makeTranslation(x, yy, 0.31);
+      lamps.setMatrixAt(i, m);
+      hoods.setMatrixAt(i, m);
+    }
+  }
+  grp.add(hoods, lamps);
+  disp.push(panelGeo, panelMat, hoodGeo, hoodMat, lampGeo, lampMat);
+  const RED = new THREE.Color(0xff2216).multiplyScalar(5);
+  const GREEN = new THREE.Color(0x22ff5a).multiplyScalar(4);
+  const RED_OFF = new THREE.Color(0x2a0806);
+  const GREEN_OFF = new THREE.Color(0x06200c);
+  let shown = -1;
+  const set = (step: number): void => {
+    if (step === shown) return;
+    shown = step;
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const green = r === ROWS - 1;
+        const on = green ? step === 4 : step >= 1 && step <= 3 && c < step * 2;
+        lamps.setColorAt(r * COLS + c, green ? (on ? GREEN : GREEN_OFF) : on ? RED : RED_OFF);
+      }
+    }
+    lamps.instanceColor!.needsUpdate = true;
+  };
+  set(0);
+  return { set };
 }
 
 /** Cable-stayed pylons on the longest straight: two A-frame towers with fanned stays. */
