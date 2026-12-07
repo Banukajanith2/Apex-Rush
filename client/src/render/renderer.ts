@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
-import type { Grade } from './themes';
+import { sunDirection, type Grade, type SkyStyle } from './themes';
 
 export type Quality = 'low' | 'medium' | 'high';
 
@@ -31,6 +31,9 @@ uniform float grain;
 uniform float seed;
 uniform float blur;
 uniform vec2 pan;
+uniform vec2 sunUv;
+uniform float sunAmt;
+uniform float aspect;
 
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -57,6 +60,28 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
       acc += vec3(texture2D(inputBuffer, q - ca).r, texture2D(inputBuffer, q).g, texture2D(inputBuffer, q + ca).b);
     }
     c = acc / 12.0;
+  }
+  // Daytime sun glare: a soft warm bloom towards the sun (also when it is above the frame) and a faint haze veil over
+  // everything, both by how much the camera faces the sun, dimmed where the sky by the sun is blocked (buildings,
+  // mountains, cloud: the luminance of a few samples at the nearest on-screen point).
+  if (sunAmt > 0.001) {
+    vec2 near = clamp(sunUv, vec2(0.04), vec2(0.96));
+    float vis = 0.0;
+    for (int k = 0; k < 5; k++) {
+      vec2 o = vec2(float(k - 2) * 0.045, abs(float(k - 2)) * -0.03);
+      vec3 s = texture2D(inputBuffer, clamp(near + o, 0.0, 1.0)).rgb;
+      vis += smoothstep(0.35, 0.8, dot(s, vec3(0.2126, 0.7152, 0.0722)));
+    }
+    vis /= 5.0;
+    vec2 dv = (uv - sunUv) * vec2(aspect, 1.0);
+    float d = length(dv);
+    float glow = 0.34 * exp(-d * 2.6) + 0.13 * exp(-d * 0.8);
+    // A faint horizontal streak through the sun, like a cinema lens.
+    glow += 0.05 * exp(-abs(dv.y) * 30.0) * exp(-abs(dv.x) * 1.6);
+    vec3 warm = vec3(1.0, 0.9, 0.74);
+    vec3 g = warm * glow * sunAmt * (0.35 + 0.65 * vis);
+    c = 1.0 - (1.0 - c) * (1.0 - min(g, vec3(0.95)));
+    c = mix(c, warm * 0.85, 0.045 * sunAmt * (0.5 + 0.5 * vis));
   }
   // Tunnel vision: the corners darken as the speed builds.
   c *= 1.0 - smoothstep(0.35, 0.95, length(dir * vec2(1.25, 1.0))) * min(blur, 1.4) * 0.32;
@@ -87,6 +112,9 @@ export class GradeEffect extends Effect {
         ['seed', new THREE.Uniform(0)],
         ['blur', new THREE.Uniform(0)],
         ['pan', new THREE.Uniform(new THREE.Vector2())],
+        ['sunUv', new THREE.Uniform(new THREE.Vector2())],
+        ['sunAmt', new THREE.Uniform(0)],
+        ['aspect', new THREE.Uniform(1)],
       ]),
     });
   }
@@ -108,6 +136,9 @@ export class GradeEffect extends Effect {
 
 const NEUTRAL: Grade = { saturation: 0.92, contrast: 0.2, shadowTint: [-0.01, 0, 0.015], highTint: [0.02, 0.01, -0.01], grain: 0.025 };
 
+const _fwd = new THREE.Vector3();
+const _sun = new THREE.Vector3();
+
 /** Owns the WebGL renderer and the post-processing chain. */
 export class GameRenderer {
   readonly renderer: THREE.WebGLRenderer;
@@ -123,6 +154,8 @@ export class GameRenderer {
   readonly panBlur = new THREE.Vector2();
   /** 0..1 radial blur amount (speed). */
   speedBlur = 0;
+  /** Direction to the sun for the daytime glare (null: no glare, e.g. dusk, night, the garage). */
+  private sunDir: THREE.Vector3 | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -156,7 +189,9 @@ export class GameRenderer {
     this.rebuild();
   }
 
-  setView(scene: THREE.Scene, camera: THREE.PerspectiveCamera, grade?: Grade): void {
+  setView(scene: THREE.Scene, camera: THREE.PerspectiveCamera, grade?: Grade, sky?: SkyStyle): void {
+    // Glare by day only (user: "slightly more sun glare or haze at day time, cinematic").
+    this.sunDir = sky?.sky && !sky.lampsOn ? new THREE.Vector3(...sunDirection(sky)).normalize() : null;
     this.scene = scene;
     this.camera = camera;
     this.gradeStyle = grade ?? NEUTRAL;
@@ -262,6 +297,22 @@ export class GameRenderer {
     if (this.grade) {
       this.grade.uniforms.get('blur')!.value = this.speedBlur;
       (this.grade.uniforms.get('pan')!.value as THREE.Vector2).copy(this.panBlur);
+      const u = this.grade.uniforms;
+      let amt = 0;
+      if (this.sunDir) {
+        const cam = this.camera;
+        cam.getWorldDirection(_fwd);
+        const facing = _fwd.dot(this.sunDir);
+        amt = THREE.MathUtils.smoothstep(facing, 0.05, 0.75);
+        if (amt > 0) {
+          // Project the sun's direction (unclamped: it is usually above the frame).
+          _sun.copy(this.sunDir).transformDirection(cam.matrixWorldInverse);
+          const p = _sun.applyMatrix4(cam.projectionMatrix);
+          (u.get('sunUv')!.value as THREE.Vector2).set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5);
+          u.get('aspect')!.value = cam.aspect;
+        }
+      }
+      u.get('sunAmt')!.value = amt;
     }
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
