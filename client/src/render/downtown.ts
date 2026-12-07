@@ -656,7 +656,8 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     scene.add(m);
     disp.push(g);
   }
-  if (lightMats.length) {
+  // Tunnel ceiling lamps only at dusk and night (user): by day the tunnel has none.
+  if (lightMats.length && sky.lampsOn) {
     const geo = new THREE.BoxGeometry(0.5, 0.1, 2.4);
     // Warm yellow tunnel lamps (sodium-like), not white floodlights: the fittings, a small glow each, and soft
     // pools of yellow light on the road below.
@@ -671,7 +672,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
     scene.add(new THREE.Points(gg, gm));
     const pg = new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2);
-    const pm = new THREE.MeshBasicMaterial({ map: dot, color: new THREE.Color(0xffc455).multiplyScalar(sky.lampsOn ? 0.24 : 0.14), transparent: true,
+    const pm = new THREE.MeshBasicMaterial({ map: dot, color: new THREE.Color(0xffc455).multiplyScalar(0.24), transparent: true,
       depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
     const pi = new THREE.InstancedMesh(pg, pm, tunnelPools.length);
     tunnelPools.forEach((m, i) => pi.setMatrixAt(i, m));
