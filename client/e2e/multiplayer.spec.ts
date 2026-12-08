@@ -58,10 +58,13 @@ test('three players race and every screen shows the same results', async ({ brow
   await H.locator('.mm-item', { hasText: 'Multiplayer' }).click();
   await setName(H, 'Hana');
   await H.getByRole('button', { name: 'Create room' }).click();
-  await expect(H.locator('.mp-status.ok')).toBeVisible({ timeout: 30_000 });
-  const code = (await H.locator('.mp-code').innerText()).trim();
+  await expect(H.locator('.lb-status.ok')).toBeVisible({ timeout: 30_000 });
+  const code = (await H.locator('.lb-code-txt').innerText()).trim();
   expect(code).toMatch(/^[A-Z0-9]{4}$/);
-  await H.locator('.mp-settings .seg-item', { hasText: /^1$/ }).click();
+  // Laps live on the Race settings screen (host only).
+  await H.getByRole('button', { name: 'Race settings' }).click();
+  await H.locator('.rs-grid .seg-item', { hasText: /^1$/ }).click();
+  await H.getByRole('button', { name: 'Done' }).click();
 
   // Guests: one by invite link, one by typing the code.
   await g1.page.goto(`/?room=${code}&autopilot${SIGNALING}`, { waitUntil: 'domcontentloaded' });
@@ -76,10 +79,12 @@ test('three players race and every screen shows the same results', async ({ brow
   await g2.page.locator('.text-input').nth(1).fill(code);
   await g2.page.getByRole('button', { name: 'Join' }).click();
 
-  // Everyone sees three players; the guests ready up; the host starts.
-  for (const p of [H, g1.page, g2.page]) await expect(p.locator('.mp-player:not(.empty)')).toHaveCount(3, { timeout: 60_000 });
-  await g1.page.getByRole('button', { name: /^Ready/ }).click();
-  await g2.page.getByRole('button', { name: /^Ready/ }).click();
+  // Everyone sees the two other players' cards over their cars (no bots left); the guests ready up; the host starts.
+  const others = (p: Page) => p.locator('.lb-tag:not(.bot):not([hidden])');
+  for (const p of [H, g1.page, g2.page]) await expect(others(p)).toHaveCount(2, { timeout: 60_000 });
+  await expect(H.locator('.lb-tag.bot')).toHaveCount(0);
+  await g1.page.locator('.lb-action').click();
+  await g2.page.locator('.lb-action').click();
   const start = H.getByRole('button', { name: 'Start race' });
   await expect(start).toBeEnabled({ timeout: 15_000 });
   await start.click();
@@ -110,9 +115,9 @@ test('three players race and every screen shows the same results', async ({ brow
   for (const p of [H, g1.page, g2.page]) {
     await p.waitForFunction(() => (window as unknown as { __apex: { save: { mp: { pending: unknown[]; uid: string | null } } } }).__apex.save.mp.pending.length === 0, null, { timeout: 90_000 });
   }
-  // Lobby seats now show every player's rank.
-  await expect(H.locator('.seat-rank:not(.unknown)')).toHaveCount(3, { timeout: 10_000 });
-  await expect(H.locator('.mp-player:not(.empty)')).toHaveCount(3);
+  // Back in the lobby, the host's cards show both guests' ranks.
+  await expect(H.locator('.lb-tag .seat-rank:not(.unknown)')).toHaveCount(2, { timeout: 10_000 });
+  await expect(others(H)).toHaveCount(2);
 
   expect([...host.errors, ...g1.errors, ...g2.errors]).toEqual([]);
 });
