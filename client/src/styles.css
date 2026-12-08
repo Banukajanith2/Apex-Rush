@@ -257,28 +257,6 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 
 /* Centre messages. */
 .hud-center { position: absolute; left: 0; right: 0; top: 30%; display: flex; justify-content: center; }
-/* Countdown: silver numbers, amber GO (canvas-drawn words in hud.ts), nothing else. */
-.hud-count { position: relative; display: grid; place-items: center; width: 520px; height: 220px; pointer-events: none; }
-.hud-count.go { width: 760px; }
-.hud-count > * { grid-area: 1 / 1; }
-.cd-txt { position: relative; display: block; animation: cdSlam 0.95s cubic-bezier(.2, .9, .3, 1) forwards; }
-.cd-txt canvas { display: block; }
-.hud-count.go .cd-txt { animation: cdGo 1.25s cubic-bezier(.2, .9, .3, 1) forwards; }
-@keyframes cdSlam {
-  0% { transform: scale(2.6) skewX(-12deg); opacity: 0; filter: blur(8px); }
-  14% { transform: scale(0.92) skewX(4deg); opacity: 1; filter: blur(0); }
-  24% { transform: scale(1.04) skewX(-2deg); }
-  34%, 72% { transform: scale(1) skewX(0); opacity: 1; filter: blur(0); }
-  100% { transform: scale(0.7) translateY(-30px); opacity: 0; } }
-@keyframes cdGo {
-  0% { transform: scale(3) skewX(-14deg); opacity: 0; filter: blur(10px); }
-  12% { transform: scale(0.9) skewX(6deg); opacity: 1; filter: blur(0); }
-  20% { transform: scale(1.08) skewX(-3deg) translateX(-6px); }
-  26% { transform: scale(1) translateX(5px); }
-  32% { transform: translateX(-3px); }
-  38%, 70% { transform: scale(1) translateX(0); opacity: 1; filter: blur(0); }
-  100% { transform: scale(2.2); opacity: 0; filter: blur(6px); } }
-@media (prefers-reduced-motion: reduce) { .cd-txt, .hud-count.go .cd-txt { animation: countPop 0.9s ease-out forwards; } }
 .hud-banner { text-align: center; animation: bannerIn 0.45s cubic-bezier(.2, 1.2, .4, 1); padding: 12px 70px 14px; background: linear-gradient(90deg, transparent, rgba(14, 22, 28, 0.85) 20%, rgba(14, 22, 28, 0.85) 80%, transparent); }
 .hud-banner .big { font: 800 italic 70px/1 var(--font-display); letter-spacing: 0.02em; text-transform: uppercase; }
 .hud-banner .small { font: 700 15px var(--font-display); letter-spacing: 0.3em; text-transform: uppercase; color: var(--accent); margin-top: 4px; }
@@ -290,7 +268,6 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .hud-prompt.show { opacity: 1; transform: none; }
 .prompt-box { display: flex; align-items: center; gap: 14px; padding: 10px 24px; font: 600 17px var(--font-text); }
 .hud-fps { position: absolute; right: 22px; top: 140px; font: 600 12px var(--font-text); color: var(--ink-dim); }
-@keyframes countPop { 0% { transform: scale(1.6); opacity: 0; } 15% { transform: scale(1); opacity: 1; } 75% { opacity: 1; } 100% { transform: scale(0.9); opacity: 0; } }
 @keyframes bannerIn { from { transform: scaleX(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes toastIn { from { transform: translateX(-20px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.15); } 100% { transform: scale(1); } }

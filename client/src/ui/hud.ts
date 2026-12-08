@@ -11,120 +11,8 @@ export interface HudOptions {
 }
 
 const S = createSample();
+
 /** The speed dial's end stop and where its red ticks start (km/h). */
-/** Countdown metals (light top, main, horizon line, base, glow): brushed silver for the numbers, amber for GO. */
-const COUNT_METAL: Record<'num' | 'go', [string, string, string, string, string]> = {
-  num: ['#ffffff', '#e8ecf1', '#7d8792', '#c9d0d8', 'rgba(255,255,255,0.28)'],
-  go: ['#fff1c2', '#ffb21a', '#8a5200', '#e09400', 'rgba(255,178,26,0.45)'],
-};
-
-/**
- * One countdown word drawn on a canvas: brushed metal (silver numbers, amber GO with a faint chequer) with a sharp
- * horizon line, a fine dark edge, a soft shadow and glow, and a slim shine that sweeps across (redrawn for 0.55 s).
- * Canvas, not CSS: background-clip text under filters rendered the fill dim in Chrome.
- */
-function countdownCanvas(text: string, go: boolean): HTMLCanvasElement {
-  const [light, main, line, base0, glow] = COUNT_METAL[go ? 'go' : 'num'];
-  const k = 2;
-  const px = (go ? 180 : 160) * k;
-  const font = `italic 900 ${px}px "Barlow Condensed", "Arial Narrow", sans-serif`;
-  const c = document.createElement('canvas');
-  const g = c.getContext('2d')!;
-  g.font = font;
-  const m = g.measureText(text);
-  const asc = m.actualBoundingBoxAscent || px * 0.72;
-  const pad = 34 * k;
-  c.width = Math.ceil(m.width + pad * 2 + px * 0.12);
-  c.height = Math.ceil(asc + pad * 2);
-  c.style.width = `${c.width / k}px`;
-  c.style.height = `${c.height / k}px`;
-  const x = pad;
-  const base = pad + asc;
-  const top = pad;
-  // The glyph's fill and texture on their own layer (clipped to the glyph with source-atop).
-  const layer = document.createElement('canvas');
-  layer.width = c.width;
-  layer.height = c.height;
-  const l = layer.getContext('2d')!;
-  let tex: CanvasPattern | null = null;
-  {
-    const t = document.createElement('canvas');
-    const n = go ? 20 * k : 64 * k;
-    t.width = n * (go ? 2 : 1);
-    t.height = go ? n * 2 : 24 * k;
-    const tg = t.getContext('2d')!;
-    if (go) {
-      tg.fillStyle = 'rgba(0,0,0,0.12)';
-      tg.fillRect(0, 0, n, n);
-      tg.fillRect(n, n, n, n);
-    } else {
-      // Brushed metal: fine horizontal hairlines of varying strength.
-      for (let y = 0; y < t.height; y++) {
-        const a = 0.03 + 0.05 * Math.abs(Math.sin(y * 12.9898 + 4.1) * 43758.5453 % 1);
-        tg.fillStyle = y % 2 ? `rgba(0,0,0,${a.toFixed(3)})` : `rgba(255,255,255,${(a * 0.8).toFixed(3)})`;
-        tg.fillRect(0, y, t.width, 1);
-      }
-    }
-    tex = g.createPattern(t, 'repeat');
-  }
-  const draw = (shine: number): void => {
-    l.clearRect(0, 0, layer.width, layer.height);
-    l.font = font;
-    const gr = l.createLinearGradient(0, top, 0, base);
-    gr.addColorStop(0, light);
-    gr.addColorStop(0.48, main);
-    gr.addColorStop(0.5, line);
-    gr.addColorStop(0.56, base0);
-    gr.addColorStop(1, main);
-    l.globalCompositeOperation = 'source-over';
-    l.fillStyle = gr;
-    l.fillText(text, x, base);
-    l.globalCompositeOperation = 'source-atop';
-    if (tex) {
-      l.fillStyle = tex;
-      l.fillRect(0, 0, layer.width, layer.height);
-    }
-    if (shine > -1 && shine < 2) {
-      // A slanted white band crossing left to right.
-      const sx = -0.3 * c.width + shine * c.width * 1.3;
-      const sg = l.createLinearGradient(sx, 0, sx + c.height * 0.22, c.height * 0.3);
-      sg.addColorStop(0, 'rgba(255,255,255,0)');
-      sg.addColorStop(0.5, 'rgba(255,255,255,0.6)');
-      sg.addColorStop(1, 'rgba(255,255,255,0)');
-      l.fillStyle = sg;
-      l.fillRect(0, 0, layer.width, layer.height);
-    }
-    g.clearRect(0, 0, c.width, c.height);
-    g.font = font;
-    g.lineJoin = 'round';
-    // Soft glow and a drop shadow, a fine dark edge, then the textured fill.
-    g.save();
-    g.shadowColor = glow;
-    g.shadowBlur = 26 * k;
-    g.fillStyle = 'rgba(0,0,0,0.35)';
-    g.fillText(text, x, base + 5 * k);
-    g.shadowColor = 'rgba(0,0,0,0.55)';
-    g.shadowBlur = 10 * k;
-    g.shadowOffsetY = 4 * k;
-    g.fillText(text, x, base);
-    g.restore();
-    g.lineWidth = 2.5 * k;
-    g.strokeStyle = 'rgba(10,12,16,0.75)';
-    g.strokeText(text, x, base);
-    g.drawImage(layer, 0, 0);
-  };
-  draw(-2);
-  const t0 = performance.now() + 110;
-  const step = (now: number): void => {
-    const p = (now - t0) / 550;
-    draw(p < 0 ? -2 : p);
-    if (p < 1.05 && c.isConnected !== false) requestAnimationFrame(step);
-    else draw(-2);
-  };
-  requestAnimationFrame(step);
-  return c;
-}
-
 const DIAL_MAX = 320;
 const DIAL_RED = 260;
 
@@ -542,17 +430,6 @@ export class Hud {
       }
     }
     this.fps.style.display = this.showFps ? '' : 'none';
-  }
-
-  /** 3, 2, 1, GO: just the word (`countdownCanvas`), slamming in, settling and zooming out (CSS `cdSlam` / `cdGo`). */
-  countdown(text: string, go = false): void {
-    const el = h(
-      'div',
-      { class: `hud-count ${go ? 'go' : `c${text}`}` },
-      h('span', { class: 'cd-txt' }, countdownCanvas(text, go)),
-    );
-    this.center.replaceChildren(el);
-    setTimeout(() => el.remove(), go ? 1250 : 950);
   }
 
   /** A short message under the position panel. Toasts with the same `key` update one message instead of stacking. */
