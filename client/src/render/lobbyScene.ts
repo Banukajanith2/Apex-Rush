@@ -38,9 +38,11 @@ export const LINEUPS: Lineup[] = [
     spots: [{ x: -4.2, z: -2.2, yaw: 0.55 }, { x: 0, z: 0.4, yaw: 0 }, { x: 4.2, z: -2.2, yaw: -0.55 }],
   },
   {
-    // All three turned the same way, side by side on one line (user: not stepped back).
+    // All three turned the same way, side by side on one line (user: not stepped back). Turned the same *as seen*:
+    // the camera (x 0, z 12.5) looks at the side cars from 0.36 rad off straight ahead, so with one world yaw the
+    // right car looked more side-on and the left one more head-on (user). Each side car is corrected by that angle.
     name: 'Echelon',
-    spots: [{ x: -4.94, z: -0.6, yaw: 0.62 }, { x: 0, z: -0.6, yaw: 0.62 }, { x: 4.94, z: -0.6, yaw: 0.62 }],
+    spots: [{ x: -4.94, z: -0.6, yaw: 0.98 }, { x: 0, z: -0.6, yaw: 0.62 }, { x: 4.94, z: -0.6, yaw: 0.26 }],
   },
 ];
 
