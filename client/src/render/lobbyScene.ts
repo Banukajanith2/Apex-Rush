@@ -30,27 +30,17 @@ export interface Lineup {
   spots: [LineupSpot, LineupSpot, LineupSpot];
 }
 
-/** Side plates touch the middle one (centres 2 x PLATE_R apart, user). The lineups to choose from (the user picks one; `?lineup=N` or `LobbyScene.setLineup`). */
+/** The lineups the host chooses from (lobby setting `lineup`). Side plates touch the middle one (centres 2 x PLATE_R apart). */
 export const LINEUPS: Lineup[] = [
   {
     // Side cars set back and turned in, noses towards the middle: an arrowhead aimed at the camera.
-    name: 'Arrowhead',
+    name: 'Showdown',
     spots: [{ x: -4.2, z: -2.2, yaw: 0.55 }, { x: 0, z: 0.4, yaw: 0 }, { x: 4.2, z: -2.2, yaw: -0.55 }],
   },
   {
-    // Side cars set back and turned out, showing their flanks: a fan.
-    name: 'Fan',
-    spots: [{ x: -4.32, z: -2.0, yaw: -0.6 }, { x: 0, z: 0.4, yaw: 0 }, { x: 4.32, z: -2.0, yaw: 0.6 }],
-  },
-  {
-    // All three turned the same way, stepped back to the right: an echelon.
+    // All three turned the same way, side by side on one line (user: not stepped back).
     name: 'Echelon',
-    spots: [{ x: -4.64, z: 0.6, yaw: 0.62 }, { x: 0, z: -1.1, yaw: 0.62 }, { x: 4.64, z: -2.8, yaw: 0.62 }],
-  },
-  {
-    // A straight row, each car turned a little more towards the camera the further out it stands.
-    name: 'Row',
-    spots: [{ x: -4.94, z: -0.6, yaw: 0.28 }, { x: 0, z: -0.6, yaw: -0.12 }, { x: 4.94, z: -0.6, yaw: -0.28 }],
+    spots: [{ x: -4.94, z: -0.6, yaw: 0.62 }, { x: 0, z: -0.6, yaw: 0.62 }, { x: 4.94, z: -0.6, yaw: 0.62 }],
   },
 ];
 
@@ -330,8 +320,7 @@ export class LobbyScene {
       this.disposables.push(rf.geometry, rm, rf.getRenderTarget());
     }
 
-    const q = Number(new URLSearchParams(location.search).get('lineup'));
-    this.setLineup(Number.isInteger(q) && q >= 0 && q < LINEUPS.length ? q : 0);
+    this.setLineup(0);
     // Close in with a wider lens: the cars fill the stage and the front car stands out.
     this.camera.fov = 38;
     this.camera.position.set(0, 2.5, 12.5);
@@ -342,8 +331,12 @@ export class LobbyScene {
     return this.lineup;
   }
 
+  /** Park the cars another way (the host's choice). The cars drop in again in their new places. */
   setLineup(i: number): void {
+    if (!LINEUPS[i] || (i === this.lineup && this.frameKey)) return;
+    const moved = i !== this.lineup;
     this.lineup = i;
+    if (moved) for (const p of this.places) if (p.model) Object.assign(p.drop, { y: 0.34, vy: 0 });
     const l = LINEUPS[i]!;
     l.spots.forEach((sp, k) => {
       const p = this.places[k]!;

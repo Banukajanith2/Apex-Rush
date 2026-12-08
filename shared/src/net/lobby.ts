@@ -19,6 +19,8 @@ export interface LobbySettings {
   balanced: boolean;
   /** Mystery boxes on track: more nitro the further behind the leader. */
   catchUp: boolean;
+  /** How the lobby parks the three cars (client/src/render/lobbyScene.ts LINEUPS): 0 Showdown, 1 Echelon. */
+  lineup: number;
 }
 
 export interface LobbySeat {
@@ -95,7 +97,7 @@ export interface PlayerPick {
 /** Bots in multiplayer: fixed "normal" pace, no rubber-banding. */
 export const MP_BOT_SKILL = 0.6;
 
-const DEFAULT_SETTINGS: LobbySettings = { trackId: 'skyline', laps: 2, timeOfDay: 'day', reversed: false, balanced: true, catchUp: false };
+const DEFAULT_SETTINGS: LobbySettings = { trackId: 'skyline', laps: 2, timeOfDay: 'day', reversed: false, balanced: true, catchUp: false, lineup: 0 };
 
 function validCar(id: unknown): CarId {
   return CARS.some((c) => c.id === id) ? (id as CarId) : 'rookie';
@@ -114,6 +116,7 @@ function validSettings(s: Partial<LobbySettings> | undefined): LobbySettings {
     reversed: !!s?.reversed,
     balanced: typeof s?.balanced === 'boolean' ? s.balanced : DEFAULT_SETTINGS.balanced,
     catchUp: typeof s?.catchUp === 'boolean' ? s.catchUp : DEFAULT_SETTINGS.catchUp,
+    lineup: s?.lineup === 1 ? 1 : 0,
   };
 }
 

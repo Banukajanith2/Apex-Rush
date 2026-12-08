@@ -1540,6 +1540,9 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 
 /* The stage (render/lobbyScene.ts) shows through: the middle row is an empty frame the cars are fitted into. */
 .lb-stage { position: relative; min-height: 0; pointer-events: none; }
+.lb-lineup { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); z-index: 2; pointer-events: auto; }
+.lb-lineup:empty { display: none; }
+.lb-lineup .seg { background: rgba(8, 12, 15, 0.7); }
 .lb-mycar { position: absolute; left: 0; bottom: 0; display: flex; align-items: center; gap: 10px; margin-left: -110px; width: 220px; justify-content: space-between;
   pointer-events: auto; will-change: transform; }
 .lb-mycar-name { flex: 1; text-align: center; font: 800 italic 20px var(--font-display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink);

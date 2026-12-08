@@ -3,6 +3,7 @@ import {
   type GridEntry, type LobbySeat, type LobbySettings, type PlayerPick, type RoomError, type TimeOfDay,
 } from '@apex/shared';
 import type { NetClient } from '../net/netClient';
+import { LINEUPS } from '../render/lobbyScene';
 import { playerStats } from '../net/playerStats';
 import { h, hexColor, svgEl } from './dom';
 import { avatarHtml } from './helmet';
@@ -365,7 +366,12 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
   let raceKey = '';
 
   // ---- The grid places
-  const stageBox = h('div', { class: 'lb-stage' }, myCar);
+  // The host picks how the cars are parked; everyone in the room sees the same lineup.
+  const lineupBox = h('div', { class: 'lb-lineup' });
+  if (client.isHost) {
+    lineupBox.append(segmented(ctx, LINEUPS.map((l, i) => ({ value: i, label: l.name })), client.lobby?.state.settings.lineup ?? 0, (v) => client.lobby?.setSettings({ lineup: v })));
+  }
+  const stageBox = h('div', { class: 'lb-stage' }, lineupBox, myCar);
   const tagLayer = h('div', { class: 'lb-tags' });
   const tags = new Map<string, TagView>();
   /** Which stage place (0 left, 2 right) each card stands over. */
@@ -486,6 +492,7 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
       ...seats.filter((x) => x.id !== lobby?.selfId).map((x) => ({ key: x.id, seat: x, bot: null })),
       ...bots.map((x, i) => ({ key: `bot${i}`, seat: null, bot: x })),
     ];
+    stage.setLineup(lobby?.state.settings.lineup ?? 0);
     const mine = lobby?.mySeat() ?? null;
     const p = myPick();
     stage.set(1, { carId: mine?.carId ?? p.carId, color: mySlotPreview ?? mine?.color ?? p.color, vinyl: mine?.vinyl ?? p.vinyl ?? 0, nitro: mine?.nitro ?? p.nitro ?? 0, wheels: mine?.wheels ?? p.wheels });
