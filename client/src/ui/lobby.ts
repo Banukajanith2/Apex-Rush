@@ -393,7 +393,19 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
       ),
     ), close);
   };
-  const colorOf = (peer: string): number | undefined => client.lobby?.state.seats.find((s) => s.id === peer)?.color;
+  // Chat name colours: each player's paint, unless an earlier seat already has it (or it is too dark to read on the
+  // panel); then the next free colour from a bright set, so every name in the chat differs (user).
+  const CHAT_COLORS = [0xffb21a, 0x4fc3ff, 0x7dffa0, 0xff7ad9, 0xc58cff, 0xff8a4c];
+  const readable = (c: number): boolean => 0.2126 * ((c >> 16) & 255) + 0.7152 * ((c >> 8) & 255) + 0.0722 * (c & 255) > 70;
+  const colorOf = (peer: string): number | undefined => {
+    const used: number[] = [];
+    for (const seat of client.lobby?.state.seats ?? []) {
+      const c = readable(seat.color) && !used.includes(seat.color) ? seat.color : CHAT_COLORS.find((x) => !used.includes(x))!;
+      if (seat.id === peer) return c;
+      used.push(c);
+    }
+    return undefined;
+  };
   const chat = chatBox(ctx, client, colorOf);
 
   const body = h('div', { class: 'lb' },
