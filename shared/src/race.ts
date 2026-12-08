@@ -166,6 +166,8 @@ const GRID_LANES = [-4, 4, 0];
  * gantry and cut off its LED board (user).
  */
 export const SOLO_GRID_BACK = 20;
+/** The front of a full grid, for the same reason (user: front-row players online could not see READY / SET / GO). */
+export const GRID_FRONT = 20;
 
 export function createRaceTrack(cfg: RaceConfig): Track {
   return buildTrack(getTrackDef(cfg.trackId), { reversed: cfg.reversed, hazardDensity: cfg.hazardDensity, seed: cfg.seed });
@@ -201,7 +203,7 @@ export class LocalRaceSession implements RaceSession {
     config.racers.forEach((rc, i) => {
       const car = createCarState();
       const solo = config.racers.length === 1;
-      const s = solo ? L - SOLO_GRID_BACK : L - 6 - i * GRID_SPACING;
+      const s = solo ? L - SOLO_GRID_BACK : L - GRID_FRONT - i * GRID_SPACING;
       placeCar(car, s, solo ? 0 : GRID_LANES[i % 3]!, 0);
       // An empty tank at the start (user): the first gears are heard, not skipped with nitro.
       car.nitro = 0;

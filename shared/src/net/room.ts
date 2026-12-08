@@ -5,9 +5,10 @@ import type { PeerId, Transport } from './transport.js';
 /**
  * Bumped whenever messages change shape: peers on different versions refuse each other.
  * 2 added the balanced-cars and catch-up-items settings, 3 the Downtown track, 4 the player card (id and record),
- * 5 the lobby: profile faces, chat and the host removing a player.
+ * 5 the lobby: profile faces, chat and the host removing a player, 6 the grid 20 m back from the line (every client
+ * places the grid itself, so mixed versions would start 14 m apart) and Sunset as a canyon.
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 export const MAX_PLAYERS = 3;
 /** A guest that has not heard from a host by then reports the room as not found. */
 export const JOIN_TIMEOUT_MS = 26_000;
