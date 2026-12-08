@@ -21,8 +21,9 @@ export interface ThemeStyle {
   /**
    * 'street': ground-level city streets (kerbs, pavements, buildings on both sides; see downtown.ts).
    * 'valley': real ground under the deck, forest, rocks, a lake and mountains (see terrain.ts).
+   * 'canyon': real ground too, desert: red rock walls, mesas, dry riverbeds, scrub and dead wood (terrain.ts, canyon.ts).
    */
-  scenery: 'harbour' | 'mesas' | 'street' | 'valley';
+  scenery: 'harbour' | 'mesas' | 'street' | 'valley' | 'canyon';
   /** Road roughness (lower = wetter, more reflective). */
   roadRough: number;
 }
@@ -97,7 +98,7 @@ export const THEMES: Record<ThemeId, ThemeStyle> = {
     rumbleA: 0xb33a26,
     rumbleB: 0xeee3d0,
     hazard: 'barrel',
-    scenery: 'mesas',
+    scenery: 'canyon',
     roadRough: 0.9,
   },
   downtown: {
@@ -174,6 +175,11 @@ export const SKIES: Record<TimeOfDay, SkyStyle> = {
     grade: { saturation: 0.9, contrast: 0.3, shadowTint: [-0.01, 0.006, 0.026], highTint: [0.04, 0.022, -0.01], grain: 0.038 },
   },
 };
+
+/** Tracks on real ground (terrain.ts): tyre walls, photo detail on the road, grandstands, roadside chevrons. */
+export function onGround(theme: ThemeStyle): boolean {
+  return theme.scenery === 'valley' || theme.scenery === 'canyon';
+}
 
 /** Whether the road is wet: the Neon theme always, the valley at night (a rain-washed mountain road under the lamps). */
 export function roadIsWet(theme: ThemeStyle, sky: SkyStyle): boolean {

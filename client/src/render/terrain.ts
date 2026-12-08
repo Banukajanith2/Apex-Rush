@@ -5,6 +5,7 @@ import type { SkyStyle } from './themes';
 import type { QualityProfile } from './renderer';
 import { fbm2, ridged } from './scenery';
 import { envPackIfReady, envTexture, loadEnvPack, type EnvPack } from './envPack';
+import { buildCanyonFlora, canyonGroundMaterial, canyonLand, placeCanyon } from './canyon';
 
 /**
  * A valley around a raised highway (Skyline): a height field that stays under the deck near the road and climbs into
@@ -35,7 +36,8 @@ export class TrackField {
   private readonly y: Float32Array;
   private readonly nx: number;
   private readonly nz: number;
-  constructor(track: Track, private readonly x0: number, private readonly z0: number, x1: number, z1: number, private readonly cell: number, reach: number, step = 3) {
+  /** `only`: a TrackFlag mask; when set, only road samples with one of those flags count (e.g. the open-edge stretches). */
+  constructor(track: Track, private readonly x0: number, private readonly z0: number, x1: number, z1: number, private readonly cell: number, reach: number, step = 3, only = 0) {
     this.nx = Math.ceil((x1 - x0) / cell) + 1;
     this.nz = Math.ceil((z1 - z0) / cell) + 1;
     this.dist = new Float32Array(this.nx * this.nz).fill(1e6);
@@ -43,6 +45,7 @@ export class TrackField {
     const r = Math.ceil(reach / cell);
     for (let s = 0; s < track.length; s += step) {
       sampleTrack(track, s, S);
+      if (only && !(S.flags & only)) continue;
       const ci = Math.round((S.px - x0) / cell);
       const cj = Math.round((S.pz - z0) / cell);
       for (let j = Math.max(0, cj - r); j <= Math.min(this.nz - 1, cj + r); j++) {
@@ -120,7 +123,10 @@ export function buildTerrain(
   rand: () => number,
   /** Given the ground, returns what to keep clear of trees, rocks and grass (the grandstands it places there). */
   keepOutFrom: (ground: GroundProbe) => GroundUse = () => ({ keepOut: () => false }),
+  /** 'valley' (Skyline: forest, lakes, mountains) or 'canyon' (Sunset: desert, see canyon.ts). */
+  biome: 'valley' | 'canyon' = 'valley',
 ): Terrain {
+  const canyon = biome === 'canyon';
   const disp: Disp = [];
   let minY = Infinity;
   let maxY = -Infinity;
@@ -131,7 +137,8 @@ export function buildTerrain(
     maxY = Math.max(maxY, S.py);
     tb.expandByPoint(new THREE.Vector3(S.px, S.py, S.pz));
   }
-  const waterY = minY - 15;
+  // The canyon has no water: its "water" sits far under everything, so the checks against it never fire.
+  const waterY = canyon ? minY - 200 : minY - 15;
   const cityAngle = rand() * Math.PI * 2;
   // Fine grid near the road (cap, tree band), coarse one out to the mountains (hills grow with distance).
   const fine = new TrackField(track, tb.min.x - 320, tb.min.z - 320, tb.max.x + 320, tb.max.z + 320, 10, 280);
@@ -154,12 +161,14 @@ export function buildTerrain(
   along.sort((a, b) => a - b);
   const lakeCut = along[Math.floor(along.length * 0.8)]!;
   const lakeAt = (x: number, z: number): number => smooth(lakeNoise(x, z), lakeCut - 0.035, lakeCut + 0.03);
+  const land = canyon ? canyonLand(track, minY, center, radius, tb) : null;
 
   /**
    * Hills and mountains before the road is cut in. Near the road (d = distance to it) the land stays low and rolling,
    * so the view goes over the roadside trees to the mountains instead of into a bare hillside.
    */
   const natural = (x: number, z: number, d: number, roadY: number): number => {
+    if (land) return land.natural(x, z, d, roadY);
     const tall = smooth(d, 320, 1200);
     const hills = (fbm2(x / 620 + 11.3, z / 620 - 7.1, 501, 4) - 0.5) * (34 + 106 * tall) + (fbm2(x / 160, z / 160, 502, 3) - 0.5) * 18;
     const dx = x - center.x;
@@ -187,6 +196,8 @@ export function buildTerrain(
   // The cutting starts one grid cell (diagonal) past the verge: a triangle with one corner at the barrier foot and one
   // up the cutting slope otherwise rose through the road edge (0.8 m over the deck at Skyline 2780-2910).
   const cutFrom = EMBANK_EDGE + ((R * 0.44) / res) * 1.5;
+  // Cuttings: ~33 degrees through the valley's hills, ~58 through the canyon's rock.
+  const cutSlope = canyon ? 1.6 : 0.65;
   // Set once the stands are planned (they probe the natural ground first).
   let pad: ((x: number, z: number) => number) | null = null;
   const heightAt = (x: number, z: number): number => {
@@ -200,9 +211,10 @@ export function buildTerrain(
     const c = Math.max(0, fd.d - cutFrom);
     // Clamp the land between the fill slope (1 in 2) and the cutting slope (about 33 degrees). The soft edge is kept
     // small: a smooth max overshoots by up to k / 4, and with k = 4 the verge rose above the road.
-    const emb = -smin(-smin(n, verge + c * 0.65, 1), -(verge - e * 0.5), 1);
+    const emb = -smin(-smin(n, verge + (land ? land.cut(x, z, c) : c * cutSlope), 1), -(verge - e * 0.5), 1);
     const w = 1 - smooth(fd.y - n, 9, 18);
-    const h = bridge + (emb - bridge) * w;
+    let h = bridge + (emb - bridge) * w;
+    if (land) h = land.carve(x, z, h);
     const p = pad ? pad(x, z) : 0;
     // A pad: filled ground at the road's foot (the main grandstand stands on it even where the road crosses water).
     return p > 0 ? h + (Math.max(h, fd.y - 0.9) - h) * p : h;
@@ -214,12 +226,14 @@ export function buildTerrain(
    */
   const forestAt = (x: number, z: number): number => {
     field.at(x, z, fd);
+    if (land) return land.scrubAt(x, z, fd.d);
     // A grass verge along the road, then the woods.
     const band = (1 - smooth(fd.d, 80, 170)) * smooth(fd.d, VERGE - 4, VERGE + 6);
     if (band <= 0) return 0;
     return band * (0.3 + 0.7 * smooth(fbm2(x / 200 + 40, z / 200, 610, 3), 0.36, 0.52));
   };
-  const use = keepOutFrom({ heightAt, forestAt, waterY });
+  // The canyon's stands only need dry, level ground (rock and scrub behind them everywhere): the woods rule is the valley's.
+  const use = keepOutFrom({ heightAt, forestAt: canyon ? () => 1 : forestAt, waterY });
   const keepOut = use.keepOut;
   pad = use.pad ?? null;
 
@@ -236,7 +250,7 @@ export function buildTerrain(
       pos[k * 3] = x;
       pos[k * 3 + 1] = heightAt(x, z);
       pos[k * 3 + 2] = z;
-      aux[k * 2] = forestAt(x, z);
+      aux[k * 2] = land ? land.bedAt(x, z) : forestAt(x, z);
       aux[k * 2 + 1] = fbm2(x / 90, z / 90, 620, 3);
     }
   }
@@ -254,18 +268,20 @@ export function buildTerrain(
   geo.setAttribute('aux', new THREE.BufferAttribute(aux, 2));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.computeVertexNormals();
-  const ground = new THREE.Mesh(geo, groundMaterial(waterY, quality.scenery < 0.8));
+  const ground = new THREE.Mesh(geo, canyon ? canyonGroundMaterial(quality.scenery < 0.8) : groundMaterial(waterY, quality.scenery < 0.8));
   ground.receiveShadow = true;
   ground.frustumCulled = false;
   scene.add(ground);
   disp.push(geo, ground.material as THREE.Material);
 
   // ---- Lake.
-  const water = new THREE.Mesh(new THREE.CircleGeometry(R, 64).rotateX(-Math.PI / 2), waterMaterial(sky));
-  water.position.set(center.x, waterY, center.z);
-  water.frustumCulled = false;
-  scene.add(water);
-  disp.push(water.geometry, water.material as THREE.Material);
+  const water = canyon ? null : new THREE.Mesh(new THREE.CircleGeometry(R, 64).rotateX(-Math.PI / 2), waterMaterial(sky));
+  if (water) {
+    water.position.set(center.x, waterY, center.z);
+    water.frustumCulled = false;
+    scene.add(water);
+    disp.push(water.geometry, water.material as THREE.Material);
+  }
 
   // ---- Trees and rocks: placed now, meshes added when the pack is in (usually already, it preloads on the title screen).
   const slope = (x: number, z: number): { ny: number; gx: number; gz: number } => {
@@ -276,8 +292,9 @@ export function buildTerrain(
   };
   const treeLine = maxY + 260;
   const trees: TreeSpot[] = [];
+  const canyonSpots = land ? placeCanyon(tb, field, heightAt, slope, land, quality.scenery, rand, keepOut) : null;
   const spacing = 6.5 / Math.sqrt(Math.max(0.4, quality.scenery));
-  for (let z = tb.min.z - 180; z < tb.max.z + 180; z += spacing) {
+  for (let z = tb.min.z - 180; !canyon && z < tb.max.z + 180; z += spacing) {
     for (let x = tb.min.x - 180; x < tb.max.x + 180; x += spacing) {
       const px = x + (rand() - 0.5) * spacing * 0.9;
       const pz = z + (rand() - 0.5) * spacing * 0.9;
@@ -299,7 +316,7 @@ export function buildTerrain(
 
   const rocks: RockSpot[] = [];
   const rockStep = 20 / Math.sqrt(Math.max(0.4, quality.scenery));
-  for (let z = tb.min.z - 280; z < tb.max.z + 280; z += rockStep) {
+  for (let z = tb.min.z - 280; !canyon && z < tb.max.z + 280; z += rockStep) {
     for (let x = tb.min.x - 280; x < tb.max.x + 280; x += rockStep) {
       const px = x + (rand() - 0.5) * rockStep;
       const pz = z + (rand() - 0.5) * rockStep;
@@ -329,11 +346,14 @@ export function buildTerrain(
   const attach = (pack: EnvPack): void => {
     if (disposed) return;
     // Tree shadows only on High: the shadow pass draws every near tree again.
-    flora = buildFlora(scene, pack, trees, rocks, sky, nearR, quality.shadowSize > 0, quality.shadowSize >= 2048);
+    flora = canyonSpots
+      ? buildCanyonFlora(scene, pack, canyonSpots, sky, quality.shadowSize > 0, quality.scenery < 0.8)
+      : buildFlora(scene, pack, trees, rocks, sky, nearR, quality.shadowSize > 0, quality.shadowSize >= 2048);
   };
-  const pack = envPackIfReady();
+  const packName = canyon ? 'canyon' : 'env';
+  const pack = envPackIfReady(packName);
   if (pack) attach(pack);
-  else void loadEnvPack().then(attach, (e: unknown) => console.warn('Environment pack failed to load', e));
+  else void loadEnvPack(packName).then(attach, (e: unknown) => console.warn('Environment pack failed to load', e));
 
   // ---- Grass on the verges and the forest floor, on the rendered ground triangles.
   const meshHeight = (x: number, z: number): number => {
@@ -353,7 +373,7 @@ export function buildTerrain(
     const h00 = pos[a * 3 + 1]!, h10 = pos[(a + 1) * 3 + 1]!, h01 = pos[(a + nv) * 3 + 1]!, h11 = pos[(a + nv + 1) * 3 + 1]!;
     return u + v <= 1 ? h00 + u * (h10 - h00) + v * (h01 - h00) : h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
   };
-  const grass = quality.scenery >= 0.8 ? buildGrass(scene, field, meshHeight, tb, waterY, quality.scenery >= 1, rand, keepOut) : null;
+  const grass = quality.scenery >= 0.8 ? buildGrass(scene, field, meshHeight, tb, waterY, quality.scenery >= 1, rand, keepOut, canyon) : null;
 
   return {
     // The rendered surface (cars that fall off land on what you see).
@@ -361,7 +381,7 @@ export function buildTerrain(
     waterY,
     cityAngle,
     update(time, cam) {
-      (water.material as THREE.Material).userData['time'].value = time;
+      if (water) (water.material as THREE.Material).userData['time'].value = time;
       flora?.update(cam);
       grass?.update(time, cam);
     },
@@ -389,6 +409,8 @@ function buildGrass(
   high: boolean,
   rand: () => number,
   keepOut: (x: number, z: number) => boolean,
+  /** Desert: sparse dry tufts in straw and rust colours instead of the valley's green verges. */
+  dry = false,
 ): { update(time: number, cam: THREE.Vector3): void; dispose(): void } {
   const reach = high ? 150 : 95;
   const CAP = high ? 16000 : 7000;
@@ -406,7 +428,7 @@ function buildGrass(
       field.at(px, pz, fd);
       if (fd.d < EMBANK_EDGE - 0.4 || fd.d > 62 || keepOut(px, pz)) continue;
       // Thick on the verge, patchy under the trees.
-      const p = fd.d < VERGE + 3 ? 0.85 : 0.32 * (1 - (fd.d - VERGE) / 50);
+      const p = dry ? 0.22 * (1 - (fd.d - EMBANK_EDGE) / 52) : fd.d < VERGE + 3 ? 0.85 : 0.32 * (1 - (fd.d - VERGE) / 50);
       if (rand() > p) continue;
       const y = groundY(px, pz);
       if (y < waterY + 0.5 || y > fd.y + 30) continue;
@@ -414,7 +436,7 @@ function buildGrass(
       let list = cells.get(k);
       if (!list) cells.set(k, (list = []));
       list.push(data.length / 5);
-      const big = fd.d < VERGE + 3 ? 1 : 0.8;
+      const big = dry ? 0.75 : fd.d < VERGE + 3 ? 1 : 0.8;
       data.push(px, y - 0.05, pz, (0.55 + rand() * 0.6) * big, rand() * Math.PI);
     }
   }
@@ -426,7 +448,7 @@ function buildGrass(
   const geo = mergeGeometries(cards)!;
   const nrm = geo.getAttribute('normal') as THREE.BufferAttribute;
   for (let i = 0; i < nrm.count; i++) nrm.setXYZ(i, 0, 1, 0);
-  const tex = grassTexture();
+  const tex = grassTexture(dry);
   const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 1, metalness: 0, envMapIntensity: 0.25 });
   const timeU = { value: 0 };
   const reachU = { value: reach };
@@ -501,7 +523,7 @@ function buildGrass(
 }
 
 /** Grass blades on a transparent card: tapered strokes in the ground grass's olive greens, lighter at the tips. */
-function grassTexture(): THREE.CanvasTexture {
+function grassTexture(dry = false): THREE.CanvasTexture {
   const W = 256;
   const H = 192;
   const c = document.createElement('canvas');
@@ -517,8 +539,14 @@ function grassTexture(): THREE.CanvasTexture {
     const w = 3 + rnd() * 4;
     const t = rnd();
     const gr = g.createLinearGradient(0, H, 0, H - h);
-    gr.addColorStop(0, `rgb(${Math.round(92 + t * 20)},${Math.round(90 + t * 20)},${Math.round(30 + t * 10)})`);
-    gr.addColorStop(1, `rgb(${Math.round(165 + t * 35)},${Math.round(165 + t * 30)},${Math.round(64 + t * 22)})`);
+    if (dry) {
+      // Straw and rust, a few greyed blades.
+      gr.addColorStop(0, `rgb(${Math.round(104 + t * 20)},${Math.round(80 + t * 14)},${Math.round(48 + t * 8)})`);
+      gr.addColorStop(1, `rgb(${Math.round(206 + t * 30)},${Math.round(176 + t * 26)},${Math.round(118 + t * 20)})`);
+    } else {
+      gr.addColorStop(0, `rgb(${Math.round(92 + t * 20)},${Math.round(90 + t * 20)},${Math.round(30 + t * 10)})`);
+      gr.addColorStop(1, `rgb(${Math.round(165 + t * 35)},${Math.round(165 + t * 30)},${Math.round(64 + t * 22)})`);
+    }
     g.fillStyle = gr;
     g.beginPath();
     g.moveTo(x0 - w, H);
@@ -766,24 +794,26 @@ function swapFade(mat: THREE.MeshStandardMaterial, nearU: { value: number }, cro
   };
 }
 
-function buildFlora(scene: THREE.Scene, pack: EnvPack, trees: TreeSpot[], rocks: RockSpot[], sky: SkyStyle, nearR: number, shadows: boolean, treeShadows: boolean): Flora {
-  const disp: Disp = [];
-  const group = new THREE.Group();
-  group.name = 'flora';
-  scene.add(group);
-  const night = !sky.sky;
+/** A billboard per spot: an atlas tile on a quad w x h (base at the spot), turned to the camera about its vertical axis. */
+export interface BillboardSpot {
+  x: number;
+  y: number;
+  z: number;
+  tile: number;
+  w: number;
+  h: number;
+}
 
-  // Far trees: one instanced billboard per tree, turned to the camera around its own vertical axis.
-  const atlas = envTexture('trees-impostor.png');
+/**
+ * Instanced billboards from a one-row atlas, lit as a rounded crown (the picture is the front half of it, so each pixel
+ * gets the normal of that point; one flat normal left it darker and flatter). Within nearR of the camera they hide
+ * (dithered, for the valley's old mesh swap; nearR 0 = always billboards).
+ */
+export function billboards(spots: BillboardSpot[], atlas: THREE.Texture, tiles: number, color: number, nearU: { value: number } = { value: 0 }): { mesh: THREE.InstancedMesh; dispose(): void } {
   atlas.wrapS = atlas.wrapT = THREE.ClampToEdgeWrapping;
-  const tiles = TREE_IDS.length;
-  const aspects = TREE_IDS.map((id) => pack.manifest.impostors.trees[id]?.aspect ?? 0.5);
   const bbGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
-  const tile = new Float32Array(trees.length);
-  const bbMat = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.45, roughness: 1, metalness: 0, envMapIntensity: 0.25, color: night ? 0x9aa4b0 : 0xffffff });
-  const nearU = { value: nearR };
-  // Debug/test handle: set to 0 to force billboards everywhere and compare them with the near meshes.
-  group.userData['nearR'] = nearU;
+  const tile = new Float32Array(Math.max(1, spots.length));
+  const bbMat = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.45, roughness: 1, metalness: 0, envMapIntensity: 0.25, color });
   bbMat.onBeforeCompile = (sh) => {
     sh.uniforms['nearR'] = nearU;
     sh.vertexShader = sh.vertexShader
@@ -829,16 +859,42 @@ function buildFlora(scene: THREE.Scene, pack: EnvPack, trees: TreeSpot[], rocks:
         }`,
       );
   };
-  const bb = new THREE.InstancedMesh(bbGeo, bbMat, Math.max(1, trees.length));
-  trees.forEach((t, i) => {
-    tile[i] = t.variant;
-    bb.setMatrixAt(i, _m.compose(_p.set(t.x, t.y, t.z), _q.identity(), _s.set(t.height * aspects[t.variant]!, t.height, 1)));
+  const bb = new THREE.InstancedMesh(bbGeo, bbMat, Math.max(1, spots.length));
+  spots.forEach((t, i) => {
+    tile[i] = t.tile;
+    bb.setMatrixAt(i, _m.compose(_p.set(t.x, t.y, t.z), _q.identity(), _s.set(t.w, t.h, 1)));
   });
   bbGeo.setAttribute('aTile', new THREE.InstancedBufferAttribute(tile, 1));
-  bb.count = trees.length;
+  bb.count = spots.length;
   bb.frustumCulled = false;
-  group.add(bb);
-  disp.push(bbGeo, bbMat);
+  return {
+    mesh: bb,
+    dispose() {
+      bbGeo.dispose();
+      bbMat.dispose();
+    },
+  };
+}
+
+function buildFlora(scene: THREE.Scene, pack: EnvPack, trees: TreeSpot[], rocks: RockSpot[], sky: SkyStyle, nearR: number, shadows: boolean, treeShadows: boolean): Flora {
+  const disp: Disp = [];
+  const group = new THREE.Group();
+  group.name = 'flora';
+  scene.add(group);
+  const night = !sky.sky;
+
+  // Far trees: one instanced billboard per tree, turned to the camera around its own vertical axis.
+  const atlas = envTexture('trees-impostor.png');
+  const aspects = TREE_IDS.map((id) => pack.manifest.impostors.trees[id]?.aspect ?? 0.5);
+  const nearU = { value: nearR };
+  // Debug/test handle: set to 0 to force billboards everywhere and compare them with the near meshes.
+  group.userData['nearR'] = nearU;
+  const bb = billboards(
+    trees.map((t) => ({ x: t.x, y: t.y, z: t.z, tile: t.variant, w: t.height * aspects[t.variant]!, h: t.height })),
+    atlas, TREE_IDS.length, night ? 0x9aa4b0 : 0xffffff, nearU,
+  );
+  group.add(bb.mesh);
+  disp.push(bb);
 
   // Near trees: real meshes within nearR of the camera (picked from a grid a few times a second).
   const barkPine = new THREE.MeshStandardMaterial({ map: envTexture('bark-pine.jpg'), normalMap: envTexture('bark-pine-n.jpg'), roughness: 0.95 });

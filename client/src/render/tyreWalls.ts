@@ -188,7 +188,8 @@ export function addTyreWalls(scene: THREE.Scene, track: Track, runs: TyreRun[], 
     }
   }
   if (!mats.length) return;
-  const geo = stackGeometry(quality >= 1 ? 14 : 10);
+  // Low: 7 sides (from the road a stack reads as round anyway; Sunset has ~2400 stacks).
+  const geo = stackGeometry(quality >= 1 ? 14 : quality >= 0.8 ? 10 : 7);
   const tex = treadTexture();
   tex.repeat.set(3, 1);
   const mat = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.82, metalness: 0, envMapIntensity: 0.5 });

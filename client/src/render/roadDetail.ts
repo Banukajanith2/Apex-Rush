@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createSample, hasSurface, inRange, Rng, sampleTrack, TrackFlag, type Track } from '@apex/shared';
-import type { SkyStyle, ThemeStyle } from './themes';
+import { onGround, type SkyStyle, type ThemeStyle } from './themes';
 import { frameMatrix } from './world';
 import { canvas, finish, prng } from './textures';
 import { inTyreRun, TYRE_TOP, tyreWallRuns } from './tyreWalls';
@@ -28,7 +28,7 @@ export function addRoadDetail(scene: THREE.Scene, track: Track, theme: ThemeStyl
     const right: THREE.Matrix4[] = [];
     const left: THREE.Matrix4[] = [];
     // On tyre walls (valley tracks) the posts stand on the stacks.
-    const tyres = theme.scenery === 'valley' ? tyreWallRuns(track) : [];
+    const tyres = onGround(theme) ? tyreWallRuns(track) : [];
     for (let s = 6; s < L - 4; s += 16) {
       sampleTrack(track, s, S);
       if (S.flags & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.OPEN_EDGE)) continue;

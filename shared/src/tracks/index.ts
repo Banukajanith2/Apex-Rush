@@ -95,10 +95,10 @@ export const NEON: TrackDef = {
   },
 };
 
-/** Sunset Ridge: dusk, steep climbs, a gap jump, hazard barrels, one open-edge section. */
+/** Sunset Canyon: a desert canyon; steep climbs, a gap jump, hazard barrels, one open-edge section. */
 export const SUNSET: TrackDef = {
   id: 'sunset',
-  name: 'Sunset Ridge',
+  name: 'Sunset Canyon',
   theme: 'sunset',
   defaultTime: 'dusk',
   layout: (b: TrackBuilder) => {

@@ -29,6 +29,25 @@ export const PHOTO_SKIES: Partial<Record<TimeOfDay, PhotoSky>> = {
   dusk: { file: 'sky-dusk.jpg', sunU: 0.6, sunElev: 6, minElev: -8, gain: 1.1, envGain: 2 },
 };
 
+/** The canyon (Sunset) has its own skies: a hard, clear desert day and a low sun on the horizon at dusk. */
+export const CANYON_SKIES: Partial<Record<TimeOfDay, PhotoSky>> = {
+  // Syferfontein 18d Clear (Pure Sky), Greg Zaal / Jarod Guest.
+  day: { file: 'canyon/sky-day.jpg', sunU: 0.6, sunElev: 18.4, minElev: -8, gain: 1.25, envGain: 4.4 },
+  // Industrial Sunset 02 (Pure Sky), Greg Zaal / Jarod Guest.
+  dusk: { file: 'canyon/sky-dusk.jpg', sunU: 0.6, sunElev: 2.2, minElev: -8, gain: 1.1, envGain: 2 },
+};
+
+/**
+ * The photographed sky for a track's scenery and time, if it has one. The valley and the canyon use photos at day and
+ * dusk; by day the open tracks (harbour, mesas) use one too: the simulated sky's pale horizon and matching fog washed
+ * their long views over the water / cloud sea to white. Downtown's streets hide the horizon.
+ */
+export function photoSkyFor(scenery: string, time: TimeOfDay): PhotoSky | undefined {
+  if (scenery === 'canyon') return CANYON_SKIES[time];
+  if (scenery === 'valley' || (time === 'day' && (scenery === 'harbour' || scenery === 'mesas'))) return PHOTO_SKIES[time];
+  return undefined;
+}
+
 /** The sky style with the photo's sun elevation (the azimuth stays the game's; the dome turns to it). */
 export function withPhotoSun(style: SkyStyle, photo: PhotoSky): SkyStyle {
   return style.sky ? { ...style, sky: { ...style.sky, elevation: photo.sunElev } } : style;
@@ -51,6 +70,10 @@ export function photoSkyReady(photo: PhotoSky): boolean {
 
 export function preloadPhotoSkies(): void {
   for (const p of Object.values(PHOTO_SKIES)) if (p) photoSkyTexture(p);
+}
+
+export function preloadCanyonSkies(): void {
+  for (const p of Object.values(CANYON_SKIES)) if (p) photoSkyTexture(p);
 }
 
 /** A camera-centred dome drawing the photo (behind everything, like the physical sky). */

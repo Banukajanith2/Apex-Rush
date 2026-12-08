@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createSample, hasSurface, sampleTrack, surfaceHeight, TrackFlag, type Track, type TrackSample } from '@apex/shared';
-import { roadIsWet, type SkyStyle, type ThemeStyle } from './themes';
+import { onGround, roadIsWet, type SkyStyle, type ThemeStyle } from './themes';
 import { inTyreRun, tyreWallRuns } from './tyreWalls';
 import { uvDetail, worldDetail } from './photoDetail';
 import { addSpotLine } from './spotPatch';
@@ -138,7 +138,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   if (!street) both(rumble, rows, (r) => [hw(r) - RUMBLE_W, 0.025, hw(r), 0.025], 8);
 
   // Valley tracks: tyre walls stand in place of the barrier on the outside of the tight bends (tyreWalls.ts).
-  const tyreRuns = theme.scenery === 'valley' ? tyreWallRuns(track) : [];
+  const tyreRuns = onGround(theme) ? tyreWallRuns(track) : [];
   const tyres = (a: Row, b: Row, side: number): boolean => tyreRuns.length > 0 && (inTyreRun(tyreRuns, track.length, a.s, side) || inTyreRun(tyreRuns, track.length, b.s, side));
   const walledAny = (a: Row, b: Row): boolean => !street && a.solidNext && !a.open && !b.open;
   const walled = (a: Row, b: Row, side: number): boolean => walledAny(a, b) && !tyres(a, b, side);
@@ -210,7 +210,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   const ledMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(theme.led).multiplyScalar(1 + 1.6 * ledOn), toneMapped: false });
   const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.95, side: THREE.DoubleSide, envMapIntensity: 0.3 });
   disposables.push(roadMat, rumbleMat, barrierMat, railMat, ledMat, deckMat);
-  if (theme.scenery === 'valley') {
+  if (onGround(theme)) {
     // Photo detail (CC0 scans): asphalt aggregate on the road (a 2 m scan; the road uv spans the lanes across and 24 m
     // along), fine concrete on the barriers, cast concrete with form-tie holes on the deck.
     const lanes = rows[0]!.f.width - 2 * RUMBLE_W;

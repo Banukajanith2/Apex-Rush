@@ -29,6 +29,24 @@ Files in `client/public/env/`, made by `client/tools/envbake.ts` (run with `node
 - Trees generated with [EZ-Tree](https://github.com/dgreenheck/ez-tree) by Daniel Greenheck (MIT licence, notice below),
   including its bark and leaf textures. The trees are baked to plain geometry; the library is not part of the game build.
 
+## Environment (Sunset desert canyon)
+Files in `client/public/env/canyon/`, made by `client/tools/canyonbake.ts` (run with `node client/e2e/canyonbake.mjs <asset folder>`).
+All from [Poly Haven](https://polyhaven.com/), CC0 (public domain).
+- Ground textures: Red Laterite Soil Stones by Amal Kumar; Sandy Gravel 02 by Dario Barresi; Red Sand by Rohit Seervi;
+  Mud Cracked Dry Riverbed 002 and Rock Boulder Cracked by Dario Barresi and Dimitrios Savva; Rock 06 by Rob Tuytel.
+  Re-encoded at 1024 px (sand normal map 512 px).
+- Rock models: Namaqualand Cliff 01 by Jenelle van Heerden and Rico Cilliers; Namaqualand Cliff 02 by Dario Barresi and
+  Rico Cilliers; Namaqualand Boulder 02 by Greg Zaal and Rico Cilliers; Namaqualand Boulder 03 and 05 by Jenelle van
+  Heerden and Dario Barresi; Namaqualand Boulder 04 by Jenelle van Heerden; Namaqualand Boulder 06 by Greg Zaal and
+  Jenelle van Heerden. Simplified to 300-2000 triangles, with 512 px textures (cliffs 1024 px).
+- Dead wood: Dead Tree Trunk and Tree Stump 02 by Rob Tuytel; Dead Tree Trunk 02 by Jenelle van Heerden and Rico
+  Cilliers; Dead Quiver Trunk by James Ray Cock, Dario Barresi and Rico Cilliers; Dry Branches Medium 01 by Rico Cilliers.
+- Plants (rendered to billboards in `plants.webp`): Quiver Tree 01 by James Ray Cock, Dario Barresi and Rico Cilliers;
+  Quiver Tree 02 by Dario Barresi and Rico Cilliers; Searsia Burchellii, Searsia Lucida and Wild Rooibos Bush by James
+  Ray Cock and Jenelle van Heerden.
+- Day and dusk skies (`sky-day.jpg`, `sky-dusk.jpg`) from HDRIs: Syferfontein 18d Clear (Pure Sky) by Greg Zaal and
+  Industrial Sunset 02 (Pure Sky) by Sergej Majboroda, prepared like the valley's skies.
+
 EZ-Tree licence:
 
 ```

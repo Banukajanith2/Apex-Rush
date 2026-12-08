@@ -2,7 +2,7 @@ import { worldDetail } from './photoDetail';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSample, inRange, sampleTrack, TrackFlag, type Rng, type Track } from '@apex/shared';
-import type { SkyStyle, ThemeStyle } from './themes';
+import { onGround, type SkyStyle, type ThemeStyle } from './themes';
 import type { WetLight } from './wetStreaks';
 import { ledBoard, type LedBoard } from './ledBoard';
 import { concreteTexture, coneTexture, facadeTextures, signTexture, softDotTexture } from './textures';
@@ -226,7 +226,7 @@ export function addPiers(scene: THREE.Scene, track: Track, theme: ThemeStyle, gr
   const tex = concreteTexture(new THREE.Color(theme.concrete).multiplyScalar(0.85).getHex(), 21);
   tex.repeat.set(1, 20);
   const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, envMapIntensity: 0.3 });
-  if (theme.scenery === 'valley') worldDetail(mat, 'detail-castconcrete', 2.7, 1.2);
+  if (onGround(theme)) worldDetail(mat, 'detail-castconcrete', 2.7, 1.2);
   const cols = new THREE.InstancedMesh(col, mat, spots.length);
   const heads = new THREE.InstancedMesh(head, mat, spots.length);
   spots.forEach((s, i) => {

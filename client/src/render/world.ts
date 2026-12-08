@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { createSample, ROADBLOCK, Rng, sampleTrack, type TimeOfDay, type Track, type TrackSample } from '@apex/shared';
 import { roadIsWet, SKIES, THEMES, type SkyStyle, type ThemeStyle } from './themes';
 import { createLighting, createSky, skyEnvironment, type Lighting } from './sky';
-import { PHOTO_SKIES, photoHorizon, photoSkyReady, withPhotoSun } from './photoSky';
+import { photoHorizon, photoSkyFor, photoSkyReady, withPhotoSun } from './photoSky';
 import { buildTrackVisual, type TrackVisual } from './trackMesh';
 import { coinTextures, nitroBottleTexture, roadblockTexture } from './textures';
 import { addBeacons, addGantries, addLamps, addMesas, addPiers, addPylons, addTowers, hazardModel, type PassBy } from './scenery';
@@ -77,10 +77,8 @@ export function buildWorld(
   fans: Fan[] = [],
 ): World {
   const theme = THEMES[track.theme];
-  // The valley track uses a photographed sky (day, dusk) and takes its sun elevation from the photo.
-  // By day the open tracks (harbour, mesas) use it too: the simulated sky's pale horizon and matching fog washed their
-  // long views over the water / cloud sea to white (user: "sun glare"). Downtown's streets hide the horizon.
-  const photo = theme.scenery === 'valley' || (timeOfDay === 'day' && (theme.scenery === 'harbour' || theme.scenery === 'mesas')) ? PHOTO_SKIES[timeOfDay] : undefined;
+  // Photographed skies (valley, canyon; open tracks by day): the sun elevation comes from the photo.
+  const photo = photoSkyFor(theme.scenery, timeOfDay);
   const sky = photo ? withPhotoSun(SKIES[timeOfDay], photo) : SKIES[timeOfDay];
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(sky.fog, sky.fogDensity);
@@ -88,9 +86,12 @@ export function buildWorld(
   const disposables: { dispose(): void }[] = [];
 
   const valley = theme.scenery === 'valley';
+  const canyon = theme.scenery === 'canyon';
+  // On real ground (terrain.ts): valley or canyon.
+  const land = valley || canyon;
   const harbourSet = theme.scenery === 'harbour';
-  // Valley tracks reflect green-brown ground, the harbour dark sea water, the rest a cloud sea.
-  const envGround = valley ? (sky.sky ? 0x3d4632 : 0x0c0f0c) : harbourSet ? (sky.sky ? 0x1a2830 : 0x05080b) : undefined;
+  // Valley tracks reflect green-brown ground, the canyon red earth, the harbour dark sea water, the rest a cloud sea.
+  const envGround = valley ? (sky.sky ? 0x3d4632 : 0x0c0f0c) : canyon ? (sky.sky ? 0x6a3f2a : 0x100a08) : harbourSet ? (sky.sky ? 0x1a2830 : 0x05080b) : undefined;
   let env = skyEnvironment(renderer, sky, envGround, photo);
   // Photo not loaded yet: reflections and fog are redone once it is (see update).
   let photoPending = !!photo && !photoSkyReady(photo);
@@ -120,12 +121,12 @@ export function buildWorld(
   // Street level: haze sets in sooner, so the far cells can be dropped without a visible edge.
   if (street) (scene.fog as THREE.FogExp2).density = sky.fogDensity * 2.4;
   // Valley: the mountains need to read through the haze (at dusk the full density turned them to orange smoke).
-  if (theme.scenery === 'valley') (scene.fog as THREE.FogExp2).density = sky.fogDensity * 0.75;
+  if (land) (scene.fog as THREE.FogExp2).density = sky.fogDensity * 0.75;
   const cloudY = box.min.y - 48;
   // The harbour's sea sits 12 m under the lowest road (harbour.ts); piers go down into it.
   const groundY = harbourSet ? box.min.y - 16 : cloudY - 140;
 
-  const skyRig = createSky(sky, center, radius, cloudY, () => rng.next(), harbourSet || street || valley ? 0 : Math.round(34 * quality.scenery), !harbourSet && !street && !valley, photo);
+  const skyRig = createSky(sky, center, radius, cloudY, () => rng.next(), harbourSet || street || land ? 0 : Math.round(34 * quality.scenery), !harbourSet && !street && !land, photo);
   if (photo && !photoPending) photoFog();
   scene.add(skyRig.group, skyRig.world);
   disposables.push(skyRig);
@@ -155,17 +156,19 @@ export function buildWorld(
   const sc = quality.scenery;
   let terrain: Terrain | null = null;
   let stands: Grandstands | null = null;
-  if (valley) {
+  if (land) {
     // The terrain shows the stands its ground first, so they go on dry land by the woods, and it keeps them clear.
     let standPlans: StandPlan[] = [];
     terrain = buildTerrain(scene, track, sky, quality, center, radius, () => rng.next(), (ground) => {
       standPlans = planGrandstands(track, ground);
       return { keepOut: standKeepOut(standPlans), pad: standPad(standPlans) };
-    });
+    }, canyon ? 'canyon' : 'valley');
     addRoadside(scene, track, theme, sky, quality.scenery, disposables, passBys, standPlans);
     disposables.push(terrain);
     stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans);
     disposables.push(stands);
+  }
+  if (valley && terrain) {
     // The city: a cluster of towers on the valley floor where the mountains open up.
     const t = terrain;
     const cx = center.x + Math.cos(t.cityAngle) * (radius + 1700);

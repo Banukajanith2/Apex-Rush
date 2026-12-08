@@ -1,5 +1,5 @@
-import { preloadPhotoSkies } from './photoSky';
-import { preloadDetail } from './photoDetail';
+import { preloadCanyonSkies, preloadPhotoSkies } from './photoSky';
+import { DETAIL_TEXTURES, preloadDetail } from './photoDetail';
 import * as THREE from 'three';
 
 /**
@@ -30,6 +30,8 @@ export function envUrl(file: string): string {
 }
 
 const textures = new Map<string, THREE.Texture>();
+/** Settles when a texture's image has arrived (or failed: a missing file must not hold up a race). */
+const arrived = new Map<string, Promise<void>>();
 const loader = new THREE.TextureLoader();
 
 /**
@@ -39,7 +41,9 @@ const loader = new THREE.TextureLoader();
 export function envTexture(file: string): THREE.Texture {
   let t = textures.get(file);
   if (!t) {
-    t = loader.load(envUrl(file));
+    let done!: () => void;
+    arrived.set(file, new Promise<void>((res) => (done = res)));
+    t = loader.load(envUrl(file), () => done(), undefined, () => done());
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 8;
     if (!/-n\.\w+$/.test(file)) t.colorSpace = THREE.SRGBColorSpace;
@@ -48,17 +52,27 @@ export function envTexture(file: string): THREE.Texture {
   return t;
 }
 
-let cached: Promise<EnvPack> | null = null;
-let ready: EnvPack | null = null;
+/** The packs: 'env' (Skyline valley, public/env/env.*) and 'canyon' (Sunset, public/env/canyon/canyon.*). */
+export type PackName = 'env' | 'canyon';
+const packs = new Map<PackName, Promise<EnvPack>>();
+const ready = new Map<PackName, EnvPack>();
 
 /** The pack if it has finished loading, else null (the caller adds the meshes once loadEnvPack resolves). */
-export function envPackIfReady(): EnvPack | null {
-  return ready;
+export function envPackIfReady(name: PackName = 'env'): EnvPack | null {
+  return ready.get(name) ?? null;
 }
 
-/** Downloads the pack and the terrain textures in the background (call early, e.g. on the title screen). */
+/**
+ * Downloads the packs and the terrain textures in the background (call early, e.g. on the title screen). The canyon
+ * pack follows the valley's, so it never competes with the title screen's own loading.
+ */
 export function preloadEnv(): void {
-  void loadEnvPack().catch(() => undefined);
+  const canyon = (): void => {
+    void loadEnvPack('canyon').catch(() => undefined);
+    for (const f of CANYON_TEXTURES) envTexture(f);
+    preloadCanyonSkies();
+  };
+  void loadEnvPack().then(canyon, canyon);
   for (const f of TERRAIN_TEXTURES) envTexture(f);
   preloadDetail();
   preloadPhotoSkies();
@@ -72,18 +86,30 @@ export const TERRAIN_TEXTURES = [
   'leaves-pine.png', 'leaves-aspen.png', 'trees-impostor.png',
 ];
 
-/** Loads public/env/env.json + env.bin once per page. */
-export function loadEnvPack(): Promise<EnvPack> {
-  cached ??= (async () => {
+/** The canyon's ground layers, rock and wood props (each a colour and a normal map) and the plant billboards. */
+export const CANYON_GROUND = ['soil', 'gravel', 'sand', 'bed', 'cliff', 'cliff2'] as const;
+export const CANYON_PROPS = ['cliff_a', 'cliff_b', 'boulder_a', 'boulder_b', 'boulder_c', 'boulder_d', 'boulder_e', 'log_a', 'log_b', 'snag', 'stump', 'branches'] as const;
+export const CANYON_TEXTURES = [
+  ...CANYON_GROUND.flatMap((g) => [`canyon/ground-${g}.jpg`, `canyon/ground-${g}-n.jpg`]),
+  ...CANYON_PROPS.flatMap((p) => [`canyon/${p}.jpg`, `canyon/${p}-n.jpg`]),
+  'canyon/plants.webp',
+];
+
+/** Loads a pack's manifest + blob once per page. */
+export function loadEnvPack(name: PackName = 'env'): Promise<EnvPack> {
+  let p = packs.get(name);
+  if (p) return p;
+  const base = name === 'env' ? 'env' : `${name}/${name}`;
+  p = (async () => {
     const [manifest, blob] = await Promise.all([
-      fetch(envUrl('env.json')).then((r) => r.json() as Promise<PackManifest>),
-      fetch(envUrl('env.bin')).then((r) => r.arrayBuffer()),
+      fetch(envUrl(base + '.json')).then((r) => r.json() as Promise<PackManifest>),
+      fetch(envUrl(base + '.bin')).then((r) => r.arrayBuffer()),
     ]);
-    return (ready = {
+    const pack: EnvPack = {
       manifest,
-      geometry(name: string): THREE.BufferGeometry {
-        const m = manifest.meshes[name];
-        if (!m) throw new Error(`env pack: no mesh ${name}`);
+      geometry(mesh: string): THREE.BufferGeometry {
+        const m = manifest.meshes[mesh];
+        if (!m) throw new Error(`env pack ${name}: no mesh ${mesh}`);
         const g = new THREE.BufferGeometry();
         for (const [k, v] of Object.entries(m.attrs)) {
           const [off, count, size] = v;
@@ -95,7 +121,31 @@ export function loadEnvPack(): Promise<EnvPack> {
         g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
         return g;
       },
-    });
+    };
+    ready.set(name, pack);
+    return pack;
   })();
-  return cached;
+  packs.set(name, p);
+  return p;
+}
+
+/** Resolves once every file has arrived (starting the downloads that have not started yet). */
+export function envFilesReady(files: readonly string[], onEach?: () => void): Promise<void> {
+  return Promise.all(
+    files.map((f) => {
+      envTexture(f);
+      return arrived.get(f)!.then(() => onEach?.());
+    }),
+  ).then(() => undefined);
+}
+
+/**
+ * What a track needs downloaded before it is built (the loading screen waits for these): its pack and its textures,
+ * the photo detail on the road and its photographed sky. Tracks without real ground need only their sky, if any.
+ */
+export function trackAssets(scenery: string, photoSkyFile: string | null): { pack: PackName | null; files: string[] } {
+  const sky = photoSkyFile ? [photoSkyFile] : [];
+  if (scenery === 'valley') return { pack: 'env', files: [...TERRAIN_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
+  if (scenery === 'canyon') return { pack: 'canyon', files: [...CANYON_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
+  return { pack: null, files: sky };
 }
