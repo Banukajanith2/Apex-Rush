@@ -68,7 +68,7 @@ export class DevPanel {
   private timeBefore = 1;
   private hideHud = false;
   /** Screenshot requested: taken right after the next frame is drawn (see afterRender). */
-  private shotPending = false;
+  private shotPending: 'png' | 'jpg' | null = null;
   private fpsT = performance.now();
   private fps = 0;
 
@@ -110,9 +110,10 @@ export class DevPanel {
         })),
       h('div', { class: 'dev-btns' },
         button('Back to car', () => this.freeCam.toCar()),
-        button('Screenshot', () => (this.shotPending = true), 'primary'),
+        button('Screenshot (PNG)', () => (this.shotPending = 'png'), 'primary'),
+        button('Loading shot (JPG)', () => (this.shotPending = 'jpg')),
       ),
-      h('small', { class: 'dev-note' }, 'Left-drag orbit · right-drag pan · wheel zoom · WASD fly · Q/E down/up · Shift faster. The screenshot is the camera view at the window size: no HUD, no dev panel.'),
+      h('small', { class: 'dev-note' }, 'Left-drag orbit · right-drag pan · wheel zoom · WASD fly · Q/E down/up · Shift faster. PNG: the camera view at the window size, full quality. JPG: a loading-screen picture, centre cropped to 16:9, 1600x900, quality 82. Neither has the HUD or the dev panel.'),
     );
     this.root = h('div', { class: 'dev-panel interactive', hidden: true },
       h('div', { class: 'dev-head' }, h('b', null, 'DEV TEST SUITE'), h('span', null, 'F3 to close')),
@@ -202,17 +203,39 @@ export class DevPanel {
    * screenshot is read here, in the same task as the draw (toBlob snapshots the pixels at the call).
    */
   afterRender(): void {
-    if (!this.shotPending) return;
-    this.shotPending = false;
-    this.host.canvas.toBlob((b) => b && save(b, this.shotName()), 'image/png');
+    const kind = this.shotPending;
+    if (!kind) return;
+    this.shotPending = null;
+    const src = this.host.canvas;
+    if (kind === 'png') {
+      src.toBlob((b) => b && save(b, this.shotName('', 'png')), 'image/png');
+      return;
+    }
+    // Loading-screen picture: centre crop to 16:9, scaled to 1600x900 (drawn now, while the frame is still there).
+    const W = 1600;
+    const H = 900;
+    let sw = src.width;
+    let sh = Math.round(sw * H / W);
+    if (sh > src.height) {
+      sh = src.height;
+      sw = Math.round(sh * W / H);
+    }
+    const out = document.createElement('canvas');
+    out.width = W;
+    out.height = H;
+    const g = out.getContext('2d');
+    if (!g) return;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, W, H);
+    out.toBlob((b) => b && save(b, this.shotName('loading-', 'jpg')), 'image/jpeg', 0.82);
   }
 
-  private shotName(): string {
+  private shotName(prefix: string, ext: string): string {
     const s = this.host.race?.rc.session.config;
     const d = new Date();
     const p = (n: number): string => String(n).padStart(2, '0');
     const when = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-    return `apex-rush-${s ? `${s.trackId}-${s.timeOfDay}-` : ''}${when}.png`;
+    return `apex-rush-${prefix}${s ? `${s.trackId}-${s.timeOfDay}-` : ''}${when}.${ext}`;
   }
 
   /** Called once per frame by the app loop, before rendering. */
