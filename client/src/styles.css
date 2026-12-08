@@ -1640,3 +1640,11 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
   .lb-go { gap: 6px; padding: 10px 12px; }
   .lt-card { scale: 0.78; transform-origin: 50% 100%; }
 }
+
+/* Phones and tablets (mobile.ts): the logo and "Play on PC or Browser" instead of the game. */
+.mb-screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 46px; padding: 24px;
+  box-sizing: border-box; text-align: center;
+  background: radial-gradient(ellipse at 50% 42%, rgba(255, 178, 26, 0.13), transparent 62%), linear-gradient(180deg, #141b21, #070a0d); }
+.mb-logo { font-size: clamp(44px, 16vw, 92px); }
+.mb-logo .logo-b::after { width: 1.6em; }
+.mb-play { margin: 0; font: 700 clamp(15px, 4.4vw, 22px) var(--font-display); letter-spacing: 0.22em; text-transform: uppercase; color: var(--accent); }
