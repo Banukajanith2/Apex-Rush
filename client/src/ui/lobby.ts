@@ -70,10 +70,12 @@ function tagView(client: NetClient, kick: (seat: LobbySeat) => void): TagView {
   const state = h('span', { class: 'lt-state' });
   const car = h('div', { class: 'lt-car' });
   const root = h('div', { class: 'lb-tag' },
+    // One wide row (user: "wider, not taller"): picture, name and title, rank, then ping / state / remove.
     h('div', { class: 'lt-card' },
-      h('div', { class: 'lt-head' }, badges, ping, kickBtn),
-      h('div', { class: 'lt-who' }, h('div', { class: 'lt-face-box' }, face, lv), h('div', { class: 'lt-names' }, name, title)),
-      h('div', { class: 'lt-foot' }, rank, state),
+      h('div', { class: 'lt-face-box' }, face, lv),
+      h('div', { class: 'lt-names' }, h('div', { class: 'lt-name-row' }, name, badges), title),
+      rank,
+      h('div', { class: 'lt-side' }, h('div', { class: 'lt-side-top' }, ping, kickBtn), state),
     ),
     car,
     h('i', { class: 'lt-stem' }),
@@ -563,9 +565,9 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
     const r = stageBox.getBoundingClientRect();
     if (r.height > 0 && W > 0) {
       // Room above the side cars for their cards, and under the middle car for your car's name.
-      // Room above the cars for the cards (about 170 px with the car name under them) and under them for yours.
+      // Room above the cars for the cards (about 110 px with the car name under them) and under them for yours.
       const topEdge = r.top;
-      stage.setFrame(0.02, (topEdge + 176) / H, 0.98, (r.bottom - 30) / H);
+      stage.setFrame(0.02, (topEdge + 118) / H, 0.98, (r.bottom - 30) / H);
     }
     const topEdge = stageBox.getBoundingClientRect().top - 4;
     for (const [k, v] of tags) {
@@ -573,9 +575,9 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
       const ok = !body.hidden && stage.anchor(place, 1.55, at);
       v.root.hidden = !ok;
       if (!ok) continue;
-      // Keep the card under the room code row and inside the window (it is 236 px wide, ~170 px tall with its car name).
-      const x = Math.min(W - 128, Math.max(128, at.x));
-      const y = Math.max(topEdge + 170, at.y);
+      // Keep the card under the header and inside the window (it is 430 px wide, ~110 px tall with its car name).
+      const x = Math.min(W - 222, Math.max(222, at.x));
+      const y = Math.max(topEdge + 112, at.y);
       v.root.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     }
     if (stage.anchor(1, 0, at)) {
