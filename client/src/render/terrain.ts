@@ -274,6 +274,26 @@ export function buildTerrain(
   scene.add(ground);
   disp.push(geo, ground.material as THREE.Material);
 
+  // The rendered ground: the grid smooths the canyon's sharp terrace edges, so props there must sit on this, not on
+  // heightAt (a rock placed on a ledge top by heightAt floated over the lower triangle drawn there).
+  const meshHeight = (x: number, z: number): number => {
+    // Invert the warp (Newton) to find the grid cell, then interpolate on the same triangle split as the mesh.
+    const inv = (v: number): number => {
+      let u = v / R / 0.6;
+      for (let k = 0; k < 6; k++) u -= (0.22 * u + 0.78 * u * u * u - v / R) / (0.22 + 2.34 * u * u);
+      return ((u + 1) / 2) * res;
+    };
+    const fx = inv(x - center.x);
+    const fz = inv(z - center.z);
+    const i = Math.min(res - 1, Math.max(0, Math.floor(fx)));
+    const j = Math.min(res - 1, Math.max(0, Math.floor(fz)));
+    const u = fx - i;
+    const v = fz - j;
+    const a = j * nv + i;
+    const h00 = pos[a * 3 + 1]!, h10 = pos[(a + 1) * 3 + 1]!, h01 = pos[(a + nv) * 3 + 1]!, h11 = pos[(a + nv + 1) * 3 + 1]!;
+    return u + v <= 1 ? h00 + u * (h10 - h00) + v * (h01 - h00) : h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
+  };
+
   // ---- Lake.
   const water = canyon ? null : new THREE.Mesh(new THREE.CircleGeometry(R, 64).rotateX(-Math.PI / 2), waterMaterial(sky));
   if (water) {
@@ -292,7 +312,13 @@ export function buildTerrain(
   };
   const treeLine = maxY + 260;
   const trees: TreeSpot[] = [];
-  const canyonSpots = land ? placeCanyon(tb, field, heightAt, slope, land, quality.scenery, rand, keepOut) : null;
+  const meshSlope = (x: number, z: number): { ny: number; gx: number; gz: number } => {
+    const e = 3;
+    const gx = (meshHeight(x + e, z) - meshHeight(x - e, z)) / (2 * e);
+    const gz = (meshHeight(x, z + e) - meshHeight(x, z - e)) / (2 * e);
+    return { ny: 1 / Math.sqrt(1 + gx * gx + gz * gz), gx, gz };
+  };
+  const canyonSpots = land ? placeCanyon(tb, field, meshHeight, meshSlope, land, quality.scenery, rand, keepOut) : null;
   const spacing = 6.5 / Math.sqrt(Math.max(0.4, quality.scenery));
   for (let z = tb.min.z - 180; !canyon && z < tb.max.z + 180; z += spacing) {
     for (let x = tb.min.x - 180; x < tb.max.x + 180; x += spacing) {
@@ -355,24 +381,7 @@ export function buildTerrain(
   if (pack) attach(pack);
   else void loadEnvPack(packName).then(attach, (e: unknown) => console.warn('Environment pack failed to load', e));
 
-  // ---- Grass on the verges and the forest floor, on the rendered ground triangles.
-  const meshHeight = (x: number, z: number): number => {
-    // Invert the warp (Newton) to find the grid cell, then interpolate on the same triangle split as the mesh.
-    const inv = (v: number): number => {
-      let u = v / R / 0.6;
-      for (let k = 0; k < 6; k++) u -= (0.22 * u + 0.78 * u * u * u - v / R) / (0.22 + 2.34 * u * u);
-      return ((u + 1) / 2) * res;
-    };
-    const fx = inv(x - center.x);
-    const fz = inv(z - center.z);
-    const i = Math.min(res - 1, Math.max(0, Math.floor(fx)));
-    const j = Math.min(res - 1, Math.max(0, Math.floor(fz)));
-    const u = fx - i;
-    const v = fz - j;
-    const a = j * nv + i;
-    const h00 = pos[a * 3 + 1]!, h10 = pos[(a + 1) * 3 + 1]!, h01 = pos[(a + nv) * 3 + 1]!, h11 = pos[(a + nv + 1) * 3 + 1]!;
-    return u + v <= 1 ? h00 + u * (h10 - h00) + v * (h01 - h00) : h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
-  };
+  // ---- Grass on the verges and the forest floor, on the rendered ground triangles (meshHeight, above).
   const grass = quality.scenery >= 0.8 ? buildGrass(scene, field, meshHeight, tb, waterY, quality.scenery >= 1, rand, keepOut, canyon) : null;
 
   return {

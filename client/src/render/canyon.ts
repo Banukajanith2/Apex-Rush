@@ -317,6 +317,9 @@ type Slope = (x: number, z: number) => { ny: number; gx: number; gz: number };
  * the foot of the walls (rock that fell); cliff pieces on the steep ground near the road for real overhangs and ledges;
  * dead wood (logs, snags, stumps, branches) in the open. Lower quality thins the scrub and the boulders.
  */
+/** Rocks and dead wood only on ground at most this far above the nearest road (m). */
+const ROCK_MAX_RISE = 10;
+
 export function placeCanyon(
   tb: THREE.Box3,
   field: Field,
@@ -374,6 +377,8 @@ export function placeCanyon(
       field.at(px, pz, fd);
       if (fd.d < 13 || fd.d > 280 || keepOut(px, pz)) continue;
       const h = heightAt(px, pz);
+      // Not up on the ledges and rims: nobody sees them from the road there, they only show as specks on the skyline.
+      if (h > fd.y + ROCK_MAX_RISE) continue;
       const sl = slope(px, pz);
       if (sl.ny < 0.8) continue;
       // Talus: within a few metres of steep ground, boulders lie thick, with the odd big outcrop among them.
@@ -397,6 +402,7 @@ export function placeCanyon(
       field.at(px, pz, fd);
       if (fd.d < 14 || fd.d > 150 || keepOut(px, pz) || slope(px, pz).ny < 0.85) continue;
       const y = heightAt(px, pz);
+      if (y > fd.y + ROCK_MAX_RISE) continue;
       const r = rand();
       const yaw = rand() * Math.PI * 2;
       if (r < 0.3) props.push({ kind: rand() < 0.5 ? 'log_a' : 'log_b', x: px, y: y - 0.12, z: pz, scale: 1 + rand() * 0.6, yaw, tilt: (rand() - 0.5) * 0.1 });
