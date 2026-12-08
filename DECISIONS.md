@@ -126,8 +126,14 @@ In testing (three browsers on one machine, Trystero 0.27), about one connection 
 after it opened. Both sides dial each other at once, and Trystero's identity handshake starts while one side's connection is
 still mid-negotiation without a remote description. Its fingerprint check then fails ("DTLS fingerprint missing") and the pair
 never retries. Relaxing that check inside the library would weaken its protection against a tampering signaling server, so the
-game works around it instead: a guest that hasn't heard from the host after 6 s leaves and rejoins with a new peer id, up to
+game first worked around it: a guest that hasn't heard from the host after 6 s leaves and rejoins with a new peer id, up to
 3 times. The room counts as "not found" 26 s after the first attempt.
+
+Measured later, the missing remote description always arrives 50-70 ms after the handshake starts, on the same connection.
+So Trystero is patched (`patches/@trystero-p2p+core+0.27.0.patch`, applied by `patch-package` on every `npm install`) to
+wait up to 3 s for both fingerprints before checking them. The checks themselves are unchanged: a fingerprint that never
+arrives, a closed connection or a mismatched fingerprint is still rejected. The rejoin stays as a backup. When a Trystero
+release fixes this upstream, drop the patch (patch-package warns when the installed version no longer matches it).
 
 ### Disconnects
 A player who leaves mid-race stops, fades off the track and ranks last (DNF). The host also drops a player it hasn't heard

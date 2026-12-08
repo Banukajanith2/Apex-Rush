@@ -1,0 +1,36 @@
+diff --git a/node_modules/@trystero-p2p/core/dist/handshake.mjs b/node_modules/@trystero-p2p/core/dist/handshake.mjs
+index 9df6896..d9fa545 100644
+--- a/node_modules/@trystero-p2p/core/dist/handshake.mjs
++++ b/node_modules/@trystero-p2p/core/dist/handshake.mjs
+@@ -19,6 +19,21 @@ const extractDtlsFingerprints = (sdp) => {
+ 	}
+ 	return [...set].sort();
+ };
++// Apex Rush patch: when both peers dial at once, the data channel can open (and this handshake start) while the
++// connection is still in have-local-offer, ~50-70 ms before the remote answer is applied. Wait for both descriptions'
++// fingerprints instead of failing at once; the checks below are unchanged and still throw if they never arrive.
++const dtlsWaitMs = 3e3;
++const dtlsPollMs = 25;
++const waitForDtls = async (connection) => {
++	const read = () => [extractDtlsFingerprints(connection.localDescription?.sdp), extractDtlsFingerprints(connection.remoteDescription?.sdp)];
++	const deadline = Date.now() + dtlsWaitMs;
++	let [local, remote] = read();
++	while ((!local.length || !remote.length) && Date.now() < deadline && connection.signalingState !== "closed" && connection.connectionState !== "closed") {
++		await new Promise((resolve) => setTimeout(resolve, dtlsPollMs));
++		[local, remote] = read();
++	}
++	return [local, remote];
++};
+ const parseAndVerifyPeerIdentityClaims = async (raw, expectedStep, remotePeerId, expectedRemoteDtls, localDtls = []) => {
+ 	if (!raw || typeof raw !== "object") throw peerIdentityErr;
+ 	const msg = raw;
+@@ -75,8 +90,7 @@ const createIdentityHandshake = (deps) => {
+ 		]);
+ 		const effectiveSelfId = localEndpoint.peerId;
+ 		const peer = peerHandle ?? deps.getPeerHandle?.(remotePeerId);
+-		const localDtls = extractDtlsFingerprints(peer?.connection?.localDescription?.sdp);
+-		const remoteDtls = extractDtlsFingerprints(peer?.connection?.remoteDescription?.sdp);
++		const [localDtls, remoteDtls] = peer?.connection ? await waitForDtls(peer.connection) : [[], []];
+ 		if (peer?.connection && (!localDtls.length || !remoteDtls.length)) throw mkErr("DTLS fingerprint missing");
+ 		const sendClaims = (step, n, extra) => send({
+ 			[hsStepKey]: step,
