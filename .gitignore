@@ -11,6 +11,7 @@ client/e2e/screenshots/
 # Private working files: kept locally, never published.
 CLAUDE.md
 Apex-Rush.md
+/improvements.md
 references/
 .claude/
 
