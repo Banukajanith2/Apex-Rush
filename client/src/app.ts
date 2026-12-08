@@ -28,6 +28,7 @@ import { AudioEngine } from './audio/audio';
 import { RaceScreen, type RaceResult, type RaceSetup } from './game/raceScreen';
 import { RaceController } from './game/raceController';
 import { GarageScene } from './render/garage';
+import { LobbyScene } from './render/lobbyScene';
 import { sunOnCar } from './render/spotPatch';
 import { awardRace } from './save/profile';
 import { LocalStorageSaveStore, type SaveData, type SaveStore } from './save/saveStore';
@@ -41,7 +42,7 @@ import { playerStats } from './net/playerStats';
 import { account } from './net/account';
 import { addMatch, makeEntry } from './net/matchLog';
 
-type Mode = 'menu' | 'garage' | 'race';
+type Mode = 'menu' | 'garage' | 'lobby' | 'race';
 
 /** Top-level game: owns renderer, input, audio, save and the current mode. */
 export class App implements M.MenuCtx, DevHost {
@@ -58,6 +59,7 @@ export class App implements M.MenuCtx, DevHost {
   private attractTrack = 0;
   private attractTimer = 0;
   private garageScene: GarageScene | null = null;
+  private lobbyScene: LobbyScene | null = null;
   private readonly screenLayer: HTMLElement;
   private readonly overlayLayer: HTMLElement;
   private screenBack: (() => void) | null = null;
@@ -208,6 +210,8 @@ export class App implements M.MenuCtx, DevHost {
     // which skipped this and left the race (and its engine sounds) running under the menus.
     if (this.race) this.endRace();
     if (this.mode === 'race') this.mode = 'menu';
+    // The lobby stage stays behind the lobby's own screens (room, race settings); any other screen leaves it.
+    if (this.mode === 'lobby' && !el.classList.contains('lobby-stage')) this.mode = 'menu';
     this.ensureAttract();
     this.audio.playMenuMusic();
     this.overlay(null);
@@ -301,6 +305,14 @@ export class App implements M.MenuCtx, DevHost {
     this.mode = 'garage';
     this.renderer.setView(this.garageScene.scene, this.garageScene.camera);
     return this.garageScene;
+  }
+
+  /** The multiplayer lobby's 3-car stage (render/lobbyScene.ts). Showing a screen without `lobby-stage` leaves it. */
+  enterLobby(): LobbyScene {
+    if (!this.lobbyScene) this.lobbyScene = new LobbyScene(this.renderer.renderer, this.factory, this.renderer.quality !== 'low');
+    this.mode = 'lobby';
+    this.renderer.setView(this.lobbyScene.scene, this.lobbyScene.camera);
+    return this.lobbyScene;
   }
 
   leaveGarage(): void {
@@ -633,7 +645,7 @@ export class App implements M.MenuCtx, DevHost {
 
   private ensureAttract(): void {
     if (this.attract) {
-      if (this.mode !== 'garage') this.renderer.setView(this.attract.world.scene, this.attract.camera, this.attract.world.sky.grade, this.attract.world.sky);
+      if (this.mode !== 'garage' && this.mode !== 'lobby') this.renderer.setView(this.attract.world.scene, this.attract.camera, this.attract.world.sky.grade, this.attract.world.sky);
       return;
     }
     const unlocked = TRACKS.filter((t) => M.trackUnlocked(this.save, t.id));
@@ -661,6 +673,7 @@ export class App implements M.MenuCtx, DevHost {
     // Skip the countdown.
     for (let i = 0; i < 230; i++) this.attract.session.tick();
     if (this.mode === 'garage' && this.garageScene) this.renderer.setView(this.garageScene.scene, this.garageScene.camera);
+    if (this.mode === 'lobby' && this.lobbyScene) this.renderer.setView(this.lobbyScene.scene, this.lobbyScene.camera);
   }
 
   /** Debug/testing: advance the current race by `seconds` of simulation without rendering. */
@@ -710,6 +723,9 @@ export class App implements M.MenuCtx, DevHost {
       } else this.race.frame(dt * this.dev.timeScale);
     } else if (this.mode === 'garage' && this.garageScene) {
       this.garageScene.update(dt, this.time);
+      this.renderer.render(dt);
+    } else if (this.mode === 'lobby' && this.lobbyScene) {
+      this.lobbyScene.update(dt, this.time);
       this.renderer.render(dt);
     } else if (this.attract) {
       this.attractTimer += dt;

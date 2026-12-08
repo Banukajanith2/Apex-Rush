@@ -24,6 +24,7 @@ import type { SaveData } from '../save/saveStore';
 import { accountBox } from './accountBox';
 import type { NetInfo, RaceResult } from '../game/raceScreen';
 import type { GarageScene } from '../render/garage';
+import type { LobbyScene } from '../render/lobbyScene';
 import { fmtTime, h, hexColor, ordinal, svgEl } from './dom';
 import { ICONS } from './icons';
 import { rankUpdate } from './rank';
@@ -67,6 +68,7 @@ export interface MenuCtx {
   startTimeTrial(trackId: string, ghost: boolean): void;
   enterGarage(): GarageScene;
   leaveGarage(): void;
+  enterLobby(): LobbyScene;
   applySettings(): void;
   /** Hand the graphics preset back to frame-time detection (Settings: Auto). */
   enableAutoQuality(): void;
@@ -510,11 +512,12 @@ export function trackOutline(id: string): string {
   return svg;
 }
 
-function trackCards(ctx: MenuCtx, current: string, onPick: (id: string) => void, sub: (id: string) => string): HTMLElement {
+/** Track picker cards. `allOpen`: every track can be picked (multiplayer: the room's host picks for everyone). */
+export function trackCards(ctx: MenuCtx, current: string, onPick: (id: string) => void, sub: (id: string) => string, allOpen = false): HTMLElement {
   const s = ctx.save;
   const wrap = h('div', { class: 'track-cards' });
   for (const t of TRACKS) {
-    const unlocked = trackUnlocked(s, t.id);
+    const unlocked = allOpen || trackUnlocked(s, t.id);
     const card = h('button', { class: `track-card${t.id === current ? ' sel' : ''}${unlocked ? '' : ' locked'}`, 'data-nav': true, disabled: !unlocked, style: `--tc:${TRACK_COLORS[t.id]}` },
       h('div', { class: `tc-art ${t.id}`, html: trackOutline(t.id) }),
       h('div', { class: 'tc-name' }, t.name),

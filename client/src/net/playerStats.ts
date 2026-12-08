@@ -1,4 +1,4 @@
-import { EMPTY_STATS, STATS_MIN_GAP_MS, applyOutcome, cleanStats, type MpOutcome, type MpStats, type PlayerCard } from '@apex/shared';
+import { AVATAR_ACCOUNT, EMPTY_STATS, STATS_MIN_GAP_MS, applyOutcome, levelOf, cleanStats, type MpOutcome, type MpStats, type PlayerCard } from '@apex/shared';
 import type { SaveData } from '../save/saveStore';
 import { statsConfig } from './config';
 
@@ -78,8 +78,11 @@ class PlayerStats {
     return this.save.mp.uid;
   }
 
+  /** What the room shows of this player: id, record, and profile face (the Google picture only if they picked it). */
   card(): PlayerCard {
-    return { uid: this.uid, stats: this.stats };
+    const p = this.save.profile;
+    const photo = p.avatar === AVATAR_ACCOUNT ? (this.save.account?.photo ?? null) : null;
+    return { uid: this.uid, stats: this.stats, face: { avatar: photo ? p.avatar : p.avatar === AVATAR_ACCOUNT ? 0 : p.avatar, photo, level: levelOf(p.xp).level, title: p.title } };
   }
 
   subscribe(fn: () => void): () => void {

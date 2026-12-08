@@ -23,4 +23,11 @@ export const ICONS = {
   menu: svg('<path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/>'),
   next: svg('<path d="M8.5 4L7 5.5l6.5 6.5L7 18.5 8.5 20l8-8z"/>'),
   sound: svg('<path d="M4 9h4l5-4v14l-5-4H4zm12.5-1.5a6 6 0 010 9l-1.4-1.4a4 4 0 000-6.2z"/>'),
+  crown: svg('<path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 11H5zm2 13h14v2H5z"/>'),
+  bot: svg('<path d="M11 2h2v3h3a3 3 0 013 3v8a3 3 0 01-3 3H8a3 3 0 01-3-3V8a3 3 0 013-3h3zm-2 8a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm6 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3zM9 15v1.5h6V15zM2 10h2v5H2zm18 0h2v5h-2z"/>'),
+  close: svg('<path d="M6.4 5L12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/>'),
+  copy: svg('<path d="M8 3h11a2 2 0 012 2v11h-2V5H8zM5 7h10a2 2 0 012 2v11a2 2 0 01-2 2H5a2 2 0 01-2-2V9a2 2 0 012-2zm0 2v11h10V9z"/>'),
+  send: svg('<path d="M3 20.5V14l9-2-9-2V3.5L22 12z"/>'),
+  chat: svg('<path d="M4 3h16a2 2 0 012 2v10a2 2 0 01-2 2H9l-5 4v-4a2 2 0 01-2-2V5a2 2 0 012-2z"/>'),
+  sliders: svg('<path d="M4 5h9v2H4zm13 0h3v2h-3zm-2-2h2v6h-2zM4 11h3v2H4zm7 0h9v2h-9zM7 9h2v6H7zm-3 8h11v2H4zm15 0h1v2h-1zm-2-2h2v6h-2z"/>'),
 } as const;

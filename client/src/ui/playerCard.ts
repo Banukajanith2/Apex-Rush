@@ -1,9 +1,10 @@
-import { AVATAR_ACCOUNT, AVATAR_COUNT, levelOf, MAX_LEVEL, TITLES, titleDef, titleEarned, type TitleDef } from '@apex/shared';
+import { AVATAR_ACCOUNT, AVATAR_COUNT, levelOf, MAX_LEVEL, TITLES, titleEarned, type TitleDef } from '@apex/shared';
 import { playerStats } from '../net/playerStats';
 import { titleCtx, type XpGain } from '../save/profile';
 import { h, svgEl } from './dom';
 import { avatarHtml, hasAccountPhoto } from './helmet';
 import { accountBox } from './accountBox';
+import { RARITY_NAME, titleBadge, titleStyle } from './titleBadge';
 import { account } from '../net/account';
 import { ICONS } from './icons';
 import { header, type MenuCtx } from './menus';
@@ -52,7 +53,7 @@ export function playerCard(ctx: MenuCtx, back: () => void, small = false): HTMLE
       ),
       xpBar(lv.into, lv.need),
       nameField(ctx, 'pc-name'),
-      h('div', { class: 'pc-title' }, titleDef(p.title).name),
+      h('div', { class: 'pc-title' }, titleBadge(p.title, 'sm')),
     ),
   );
   const open = (): void => {
@@ -77,7 +78,7 @@ export function profileScreen(ctx: MenuCtx, back: () => void): void {
   const lv = levelOf(p.xp);
   const tc = titleCtx(s);
   const c = p.career;
-  const titleChip = h('div', { class: 'pf-title' }, titleDef(p.title).name);
+  const titleChip = h('div', { class: 'pf-title' }, titleBadge(p.title, 'lg'));
 
   // Signing in (or the Google picture) needs Firebase ready by the time the button is clicked: the popup must open
   // straight from the click.
@@ -141,8 +142,9 @@ export function profileScreen(ctx: MenuCtx, back: () => void): void {
       const got = titleEarned(d, tc);
       const v = d.value(tc);
       const worn = p.title === d.id;
-      const tile = h(got ? 'button' : 'div', { class: `pf-t${got ? ' got' : ''}${worn ? ' worn' : ''}`, style: `--i:${i}`, ...(got ? { 'data-nav': true } : {}) },
-        h('div', { class: 'pf-t-name' }, got ? null : svgEl(ICONS.lock), d.name, worn ? h('span', { class: 'tag' }, 'Worn') : null),
+      const ts = titleStyle(d.id);
+      const tile = h(got ? 'button' : 'div', { class: `pf-t ${ts.rarity}${got ? ' got' : ''}${worn ? ' worn' : ''}`, style: `--i:${i};--t1:${ts.c1};--t2:${ts.c2}`, ...(got ? { 'data-nav': true } : {}) },
+        h('div', { class: 'pf-t-name' }, titleBadge(d.id), got ? null : h('span', { class: 'pf-t-lock' }, svgEl(ICONS.lock)), worn ? h('span', { class: 'tag' }, 'Worn') : h('span', { class: `pf-t-rar ${ts.rarity}` }, RARITY_NAME[ts.rarity])),
         h('div', { class: 'pf-t-desc dim' }, d.desc),
         d.goal > 0 ? h('div', { class: 'pf-t-bar' }, h('i', { style: `--p:${Math.min(1, v / d.goal)}` })) : null,
         d.goal > 0 ? h('div', { class: 'pf-t-prog dim' }, got ? 'Earned' : progressText(d, v)) : h('div', { class: 'pf-t-prog dim' }, 'Earned'),
@@ -152,7 +154,7 @@ export function profileScreen(ctx: MenuCtx, back: () => void): void {
           ctx.audio.click();
           p.title = d.id;
           ctx.persist();
-          titleChip.textContent = d.name;
+          titleChip.replaceChildren(titleBadge(d.id, 'lg'));
           const focus = i;
           renderTitles();
           (list.children[focus] as HTMLElement | undefined)?.focus();
@@ -186,7 +188,7 @@ export function xpStrip(ctx: MenuCtx, xp: XpGain): HTMLElement {
       h('div', { class: 'xs-parts' }, xp.parts.map((x) => h('span', null, x.label, h('em', null, ` +${x.xp}`)))),
     ),
     xp.newTitles.length
-      ? h('div', { class: 'xs-titles' }, xp.newTitles.map((id) => h('div', { class: 'xs-title' }, h('small', null, 'New title'), h('b', null, titleDef(id).name))))
+      ? h('div', { class: 'xs-titles' }, xp.newTitles.map((id) => h('div', { class: 'xs-title' }, h('small', null, 'New title'), titleBadge(id))))
       : null,
   );
   let level = a.level;

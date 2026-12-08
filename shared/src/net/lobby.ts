@@ -6,7 +6,7 @@ import type { RaceConfig, RacerConfig } from '../race.js';
 import { Rng } from '../rng.js';
 import { TRACKS } from '../tracks/index.js';
 import type { TimeOfDay } from '../track/track.js';
-import { MAX_PLAYERS, type RoomSession } from './room.js';
+import { MAX_PLAYERS, cleanFace, type PlayerFace, type RoomSession } from './room.js';
 import { cleanStats, type MpStats } from './stats.js';
 import type { PeerId } from './transport.js';
 
@@ -36,6 +36,8 @@ export interface LobbySeat {
   host: boolean;
   /** The player's multiplayer record as they announced it (null: unknown). */
   stats: MpStats | null;
+  /** Profile picture, level and title (null: unknown). Through the host, as guest-to-guest links can fail. */
+  face?: PlayerFace | null;
 }
 
 /** The lobby as the host broadcasts it. */
@@ -46,12 +48,39 @@ export interface LobbyState {
   inRace: boolean;
 }
 
+/** One place on the grid: a player (peer id) or a bot (peer null). */
+export interface GridEntry {
+  peer: PeerId | null;
+  name: string;
+  carId: CarId;
+  color: number;
+  vinyl?: number;
+  nitro?: number;
+  wheels?: WheelSetup;
+}
+
 /** What each client needs to build the same race. Racer order is the grid order. */
 export interface RaceStart {
   seed: number;
   settings: LobbySettings;
   /** Players by peer id, then bots (peer null) to fill 3 places. */
-  grid: { peer: PeerId | null; name: string; carId: CarId; color: number; vinyl?: number; nitro?: number; wheels?: WheelSetup }[];
+  grid: GridEntry[];
+}
+
+/**
+ * The bots that fill the places the players leave (also shown in the lobby before the start): fixed names and cars
+ * per place, each in a paint no player (or earlier bot) has.
+ */
+export function botsFor(players: readonly { color: number }[]): GridEntry[] {
+  const out: GridEntry[] = [];
+  for (let b = 0; players.length + out.length < MAX_PLAYERS; b++) {
+    const bot = botRacer(b, 12 + b, MP_BOT_SKILL, -1);
+    let color = bot.color;
+    const taken = (c: number): boolean => players.some((g) => g.color === c) || out.some((g) => g.color === c);
+    for (let k = 0; taken(color) && k < PAINTS.length; k++) color = PAINTS[(b * 3 + k) % PAINTS.length]!.hex;
+    out.push({ peer: null, name: bot.name, carId: bot.carId, color, vinyl: bot.vinyl ?? 0, nitro: bot.nitro ?? 0, wheels: cleanWheels(bot.wheels) });
+  }
+  return out;
 }
 
 export interface PlayerPick {
@@ -162,7 +191,7 @@ export class Lobby {
   start(seed = (Date.now() * 2654435761) >>> 0 & 0xffffff): RaceStart | null {
     if (!this.canStart()) return null;
     const rng = new Rng(seed);
-    const players = this.state.seats.map((s) => ({ peer: s.id as PeerId | null, name: s.name, carId: s.carId, color: s.color, vinyl: cleanVinyl(s.vinyl), nitro: cleanNitro(s.nitro), wheels: cleanWheels(s.wheels) }));
+    const players: GridEntry[] = this.state.seats.map((s) => ({ peer: s.id as PeerId | null, name: s.name, carId: s.carId, color: s.color, vinyl: cleanVinyl(s.vinyl), nitro: cleanNitro(s.nitro), wheels: cleanWheels(s.wheels) }));
     // Random grid order for players; bots fill the back.
     for (let i = players.length - 1; i > 0; i--) {
       const j = Math.floor(rng.next() * (i + 1));
@@ -178,12 +207,7 @@ export class Lobby {
       }
       used.add(g.color);
     }
-    for (let b = 0; grid.length < MAX_PLAYERS; b++) {
-      const bot = botRacer(b, 12 + b, MP_BOT_SKILL, -1);
-      let color = bot.color;
-      for (let k = 0; grid.some((g) => g.color === color) && k < PAINTS.length; k++) color = PAINTS[(b * 3 + k) % PAINTS.length]!.hex;
-      grid.push({ peer: null, name: bot.name, carId: bot.carId, color, vinyl: bot.vinyl ?? 0, nitro: bot.nitro ?? 0, wheels: cleanWheels(bot.wheels) });
-    }
+    grid.push(...botsFor(grid));
     const start: RaceStart = { seed, settings: { ...this.state.settings }, grid };
     this.state.inRace = true;
     // Readiness is per race.
@@ -224,7 +248,7 @@ export class Lobby {
     const wasInRace = this.state.inRace;
     this.state = {
       settings: validSettings(s.settings),
-      seats: s.seats.slice(0, MAX_PLAYERS).map((x) => ({ id: String(x.id), name: String(x.name).slice(0, 16), carId: validCar(x.carId), color: validColor(x.color), vinyl: cleanVinyl(x.vinyl), nitro: cleanNitro(x.nitro), wheels: cleanWheels(x.wheels), ready: !!x.ready, host: !!x.host, stats: cleanStats(x.stats) })),
+      seats: s.seats.slice(0, MAX_PLAYERS).map((x) => ({ id: String(x.id), name: String(x.name).slice(0, 16), carId: validCar(x.carId), color: validColor(x.color), vinyl: cleanVinyl(x.vinyl), nitro: cleanNitro(x.nitro), wheels: cleanWheels(x.wheels), ready: !!x.ready, host: !!x.host, stats: cleanStats(x.stats), face: cleanFace(x.face) })),
       inRace: !!s.inRace,
     };
     // After a race the host clears everyone's ready flag; mirror it locally so the button reads right.
@@ -246,7 +270,7 @@ export class Lobby {
     const seats: LobbySeat[] = [];
     for (const p of this.room.list()) {
       const pick = this.picks.get(p.id) ?? { carId: 'rookie' as CarId, color: PAINTS[0]!.hex, ready: false };
-      seats.push({ id: p.id, name: p.name, carId: pick.carId, color: pick.color, vinyl: cleanVinyl(pick.vinyl), nitro: cleanNitro(pick.nitro), wheels: cleanWheels(pick.wheels), ready: p.host || pick.ready, host: p.host, stats: p.stats });
+      seats.push({ id: p.id, name: p.name, carId: pick.carId, color: pick.color, vinyl: cleanVinyl(pick.vinyl), nitro: cleanNitro(pick.nitro), wheels: cleanWheels(pick.wheels), ready: p.host || pick.ready, host: p.host, stats: p.stats, face: p.face ?? null });
     }
     for (const id of [...this.picks.keys()]) if (!this.room.players.has(id)) this.picks.delete(id);
     this.state.seats = seats;
