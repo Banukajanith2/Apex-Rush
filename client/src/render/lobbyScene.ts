@@ -465,8 +465,13 @@ export class LobbyScene {
     const tx1 = f.r * 2 - 1;
     const ty0 = 1 - f.b * 2;
     const ty1 = 1 - f.t * 2;
-    const z = Math.min((tx1 - tx0) / (x1 - x0), (ty1 - ty0) / (y1 - y0), 2);
-    const cx = ((x0 + x1) / 2) * z;
+    // Across, centre on the middle plate (the lineup is symmetric about it), not on the cars' outline: turned cars
+    // bulge towards where their noses point, and centring on them pushed the Echelon off to one side (user).
+    const mid = LINEUPS[this.lineup]!.spots[1]!;
+    const pc = this.tmp.set(mid.x, 0, mid.z).project(cam).x;
+    const halfX = Math.max(pc - x0, x1 - pc);
+    const z = Math.min((tx1 - tx0) / 2 / halfX, (ty1 - ty0) / (y1 - y0), 2);
+    const cx = pc * z;
     const cy = ((y0 + y1) / 2) * z;
     const sx = (cx - (tx0 + tx1) / 2) / 2;
     const sy = ((ty0 + ty1) / 2 - cy) / 2;
