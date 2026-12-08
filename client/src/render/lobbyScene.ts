@@ -33,9 +33,10 @@ export interface Lineup {
 /** The lineups the host chooses from (lobby setting `lineup`). Side plates touch the middle one (centres 2 x PLATE_R apart). */
 export const LINEUPS: Lineup[] = [
   {
-    // Side cars set back and turned in, noses towards the middle: an arrowhead aimed at the camera.
+    // Side cars a little back and turned in, noses towards the middle: an arrowhead aimed at the camera (brought
+    // forward from 2.6 m behind, user).
     name: 'Showdown',
-    spots: [{ x: -4.2, z: -2.2, yaw: 0.55 }, { x: 0, z: 0.4, yaw: 0 }, { x: 4.2, z: -2.2, yaw: -0.55 }],
+    spots: [{ x: -4.77, z: -0.9, yaw: 0.5 }, { x: 0, z: 0.4, yaw: 0 }, { x: 4.77, z: -0.9, yaw: -0.5 }],
   },
   {
     // All three turned the same way, side by side on one line (user: not stepped back). Turned the same *as seen*:
@@ -462,6 +463,17 @@ export class LobbyScene {
         }
       }
     }
+    // Across, the outer plates' edges reach the frame's sides (user: "circles touch the window walls").
+    let px0 = Infinity;
+    let px1 = -Infinity;
+    for (const sp of LINEUPS[this.lineup]!.spots) {
+      for (let a = 0; a < 24; a++) {
+        const ang = (a / 24) * Math.PI * 2;
+        this.tmp.set(sp.x + Math.cos(ang) * PLATE_R, 0, sp.z + Math.sin(ang) * PLATE_R).project(cam);
+        px0 = Math.min(px0, this.tmp.x);
+        px1 = Math.max(px1, this.tmp.x);
+      }
+    }
     // Target box in NDC (y up).
     const tx0 = f.l * 2 - 1;
     const tx1 = f.r * 2 - 1;
@@ -471,7 +483,7 @@ export class LobbyScene {
     // bulge towards where their noses point, and centring on them pushed the Echelon off to one side (user).
     const mid = LINEUPS[this.lineup]!.spots[1]!;
     const pc = this.tmp.set(mid.x, 0, mid.z).project(cam).x;
-    const halfX = Math.max(pc - x0, x1 - pc);
+    const halfX = Math.max(pc - px0, px1 - pc, pc - x0, x1 - pc);
     const z = Math.min((tx1 - tx0) / 2 / halfX, (ty1 - ty0) / (y1 - y0), 2);
     const cx = pc * z;
     const cy = ((y0 + y1) / 2) * z;
