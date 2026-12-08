@@ -18,7 +18,10 @@ import {
   type TimeOfDay,
 } from '@apex/shared';
 import { GameRenderer } from './render/renderer';
-import { preloadEnv } from './render/envPack';
+import { loadEnvPack, preloadEnv, trackAssets, envFilesReady } from './render/envPack';
+import { THEMES } from './render/themes';
+import { photoSkyFor } from './render/photoSky';
+import { loadingScreen, preloadLoadingShot, type LoadingScreen } from './ui/loadingScreen';
 import { AutoQuality } from './render/autoQuality';
 import * as MP from './ui/multiplayer';
 import { ProceduralCarFactory, type CarFactory } from './render/carFactory';
@@ -55,6 +58,9 @@ export class App implements M.MenuCtx, DevHost {
   save: SaveData;
   mode: Mode = 'menu';
   race: RaceScreen | null = null;
+  /** The loading screen while a race is being prepared (startRace), and a counter that cancels a stale load. */
+  private loading: LoadingScreen | null = null;
+  private loadToken = 0;
   private attract: RaceController | null = null;
   private attractTrack = 0;
   private attractTimer = 0;
@@ -87,7 +93,10 @@ export class App implements M.MenuCtx, DevHost {
     this.human = new HumanController(this.keyboard);
     // Terrain textures and the tree/rock pack (Skyline, ~6.5 MB) download in the background once the title screen's
     // own sounds are in: started together, they slowed the loading bar to a crawl on a slow line.
-    void this.audio.loaded.then(() => preloadEnv());
+    void this.audio.loaded.then(() => {
+      preloadEnv();
+      preloadLoadingShot();
+    });
     this.save = this.store.load();
     this.screenLayer = h('div', { class: 'layer screens' });
     this.overlayLayer = h('div', { class: 'layer overlays' });
@@ -138,8 +147,8 @@ export class App implements M.MenuCtx, DevHost {
       racers: [...bots, { id: 'you', name: this.save.playerName, carId: o.carId, color: o.color, kind: 'human' }],
     };
     const track = getTrackDef(o.trackId);
+    // The autopilot is switched on once the race is built (buildRace): it loads behind the loading screen first.
     this.startRace({ config: cfg, title: 'DEV TEST', subtitle: `${track.name} · ${o.timeOfDay}${o.reversed ? ' · reversed' : ''}`, dev: true });
-    if (o.autopilot && this.race) this.race.rc.autopilot = this.race.rc.makeAutopilot();
   }
 
   devAddCoins(n: number): void {
@@ -208,7 +217,7 @@ export class App implements M.MenuCtx, DevHost {
   show(el: HTMLElement, back?: () => void): void {
     // Any screen change ends a race that is still alive, whatever `mode` says: callers used to flip mode to 'menu' first,
     // which skipped this and left the race (and its engine sounds) running under the menus.
-    if (this.race) this.endRace();
+    if (this.race || this.loading) this.endRace();
     if (this.mode === 'race') this.mode = 'menu';
     // The lobby stage stays behind the lobby's own screens (room, race settings); any other screen leaves it.
     if (this.mode === 'lobby' && !el.classList.contains('lobby-stage')) this.mode = 'menu';
@@ -377,8 +386,8 @@ export class App implements M.MenuCtx, DevHost {
     const cfg = o.session.config;
     const track = getTrackDef(cfg.trackId);
     this.startRace({ config: cfg, session: o.session, net: o.net, title: 'ONLINE RACE', subtitle: `${track.name}${cfg.reversed ? ' · reversed' : ''}` });
+    // Set after startRace (which ends any previous race); the hidden-tab simulation starts once the track is built.
     this.online = o;
-    this.startHiddenSim();
   }
 
   /**
@@ -415,9 +424,14 @@ export class App implements M.MenuCtx, DevHost {
   }
 
   inOnlineRace(): boolean {
-    return this.online !== null && this.race !== null;
+    return this.online !== null && (this.race !== null || this.loading !== null);
   }
 
+  /**
+   * Every race starts behind a loading screen: the track's files are downloaded if they are not here yet (packs,
+   * ground textures, the photographed sky), then the world is built and the shaders warmed up while the screen covers
+   * it. Online, the screen stays up until every player has loaded (the host holds the countdown, see raceNet.ts).
+   */
   private startRace(setup: RaceSetup): void {
     this.endRace();
     this.attract?.dispose();
@@ -426,9 +440,89 @@ export class App implements M.MenuCtx, DevHost {
     this.screenLayer.replaceChildren();
     this.overlay(null);
     this.nav.enabled = false;
+    this.lastSetup = setup;
+    const token = ++this.loadToken;
+    const t = getTrackDef(setup.config.trackId);
+    this.loading = loadingScreen(document.getElementById('ui')!, setup.title, setup.subtitle);
+    // Built after the screen has painted, so the menu doesn't freeze with no feedback.
+    void this.loadRace(setup, token, THEMES[t.theme].scenery);
+  }
+
+  private async loadRace(setup: RaceSetup, token: number, scenery: string): Promise<void> {
+    const ld = this.loading!;
+    const live = (): boolean => token === this.loadToken;
+    const opened = performance.now();
+    const frame = (): Promise<void> => new Promise((res) => requestAnimationFrame(() => res()));
+    const sky = photoSkyFor(scenery, setup.config.timeOfDay);
+    const need = trackAssets(scenery, sky?.file ?? null);
+    const total = need.files.length + (need.pack ? 4 : 0);
+    let done = 0;
+    let lastArrival = performance.now();
+    // The bar counts files; between two arrivals it creeps towards the next step so a big file never looks frozen.
+    let shown = 0;
+    const arrived = (n: number): void => {
+      done += n;
+      lastArrival = performance.now();
+    };
+    ld.progress(0, 'Loading the track');
+    const assets = Promise.all([
+      need.pack ? loadEnvPack(need.pack).then(() => arrived(4), () => undefined) : null,
+      envFilesReady(need.files, () => arrived(1)),
+    ]).then(() => true);
+    // A dead download must not hold the race forever (what is missing pops in when it arrives), but a slow one that
+    // still moves is waited for: the race starts anyway only after STALL ms without a file arriving.
+    const STALL = 20000;
+    const stalled = new Promise<boolean>((res) => {
+      const t = window.setInterval(() => {
+        if (!live() || performance.now() - lastArrival > STALL) {
+          clearInterval(t);
+          res(false);
+        }
+        const at = total ? done / total : 1;
+        const next = total ? Math.min(1, (done + 1) / total) : 1;
+        shown = Math.max(shown, at) + (next - Math.max(shown, at)) * 0.04;
+        ld.progress(Math.min(shown, next) * 0.7, 'Loading the track');
+      }, 200);
+      void assets.then(() => clearInterval(t));
+    });
+    await Promise.race([assets, stalled]);
+    await frame();
+    if (!live()) return;
+    ld.progress(0.75, 'Building the track');
+    await frame();
+    await frame();
+    if (!live()) return;
+    this.buildRace(setup);
+    ld.progress(0.95, 'Warming up');
+    await frame();
+    await frame();
+    if (!live() || !this.race) return;
+    const s = this.race.rc.session;
+    s.markLoaded();
+    ld.progress(1, 'Ready');
+    if (this.online) {
+      this.startHiddenSim();
+      // Online: wait (the race renders behind the screen) until the host releases the countdown.
+      while (s.holdStart && live()) {
+        const waiting = 'loadingPlayers' in s ? (s as unknown as { loadingPlayers(): string[] }).loadingPlayers() : [];
+        ld.progress(1, waiting.length ? `Waiting for ${waiting.join(', ')}` : 'Waiting for the other players');
+        await new Promise((res) => setTimeout(res, 200));
+      }
+    } else {
+      // Solo: the countdown starts as the screen goes, so nothing of it is missed.
+      s.holdStart = true;
+      await new Promise((res) => setTimeout(res, Math.max(0, 1500 - (performance.now() - opened))));
+      if (!live()) return;
+      s.holdStart = false;
+    }
+    if (!live()) return;
+    this.loading = null;
+    await ld.close();
+  }
+
+  private buildRace(setup: RaceSetup): void {
     this.human.reset();
     this.keyboard.clearPressed();
-    this.lastSetup = setup;
     this.audio.duckMusic(false);
     this.audio.prepareRaceMusic();
     const st = this.save.settings;
@@ -445,9 +539,13 @@ export class App implements M.MenuCtx, DevHost {
     });
     this.race.onResult = (r) => this.onResult(r);
     if (new URLSearchParams(location.search).has('autopilot')) this.race.rc.autopilot = new BotDriver(0.9, 3);
+    else if (setup.dev && this.lastDev?.autopilot) this.race.rc.autopilot = this.race.rc.makeAutopilot();
   }
 
   private endRace(): void {
+    this.loadToken++;
+    this.loading?.remove();
+    this.loading = null;
     const online = this.online;
     this.online = null;
     online?.ended();
@@ -738,6 +836,7 @@ export class App implements M.MenuCtx, DevHost {
       if (this.save.settings.autoQuality) this.autoQuality.sample(rawMs, this.renderer.quality);
     }
     this.simulatedSinceFrame = 0;
+    this.dev.afterRender();
     this.dev.frame();
     kb.clearPressed();
     requestAnimationFrame((tt) => this.loop(tt));

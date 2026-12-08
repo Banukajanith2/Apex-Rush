@@ -1648,3 +1648,39 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .mb-logo { font-size: clamp(44px, 16vw, 92px); }
 .mb-logo .logo-b::after { width: 1.6em; }
 .mb-play { margin: 0; font: 700 clamp(15px, 4.4vw, 22px) var(--font-display); letter-spacing: 0.22em; text-transform: uppercase; color: var(--accent); }
+
+/* ---------- Loading screen (between "Start race" and the countdown) ---------- */
+.loading-screen { position: fixed; inset: 0; z-index: 50; background: #07090b; overflow: hidden; pointer-events: auto; animation: ldIn 0.35s ease-out both; }
+.loading-screen.out { animation: ldOut 0.45s ease-in forwards; }
+@keyframes ldIn { from { opacity: 0; } }
+@keyframes ldOut { to { opacity: 0; } }
+.ld-shot { position: absolute; inset: 0; background: center / cover no-repeat; animation: ldZoom 14s ease-out both; transform-origin: 60% 55%; }
+@keyframes ldZoom { from { transform: scale(1.02); } to { transform: scale(1.12); } }
+.ld-shade { position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(5, 8, 10, 0.55) 0%, rgba(5, 8, 10, 0) 26%, rgba(5, 8, 10, 0) 52%, rgba(5, 8, 10, 0.88) 86%, rgba(5, 8, 10, 0.96) 100%),
+    radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(0, 0, 0, 0.5) 100%); }
+.ld-logo { position: absolute; left: 6vw; top: 7vh; font-size: clamp(48px, 6.4vw, 92px); text-shadow: 0 4px 30px rgba(0, 0, 0, 0.5); animation: ldRise 0.6s 0.1s var(--ease-out) both; }
+.ld-logo .logo-b::after { width: 1.6em; }
+.ld-foot { position: absolute; left: 6vw; right: 6vw; bottom: 6vh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 0.9fr); gap: 5vw; align-items: end; }
+.ld-tip { display: flex; flex-direction: column; gap: 8px; max-width: 560px; animation: ldRise 0.6s 0.25s var(--ease-out) both; }
+.ld-tip-head { font: 800 italic 15px var(--font-display); letter-spacing: 0.28em; text-transform: uppercase; color: var(--accent); }
+.ld-tip-text { margin: 0; font: 500 clamp(15px, 1.25vw, 19px)/1.45 var(--font-text); color: var(--ink); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
+.ld-tip-text kbd { font-size: 0.82em; }
+.ld-info { display: flex; flex-direction: column; gap: 10px; animation: ldRise 0.6s 0.15s var(--ease-out) both; }
+.ld-race { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.ld-title { font: 800 italic clamp(26px, 2.4vw, 38px)/1 var(--font-display); text-transform: uppercase; color: #fff; }
+.ld-sub { font: 700 clamp(13px, 1vw, 16px) var(--font-display); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-dim); }
+.ld-status { display: flex; justify-content: space-between; align-items: baseline; font: 700 14px var(--font-display); letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-dim); }
+.ld-stage::after { content: '…'; }
+.loading-screen.ready .ld-stage::after { content: none; }
+.ld-pct { font: 800 italic 26px/1 var(--font-display); letter-spacing: 0.02em; color: #fff; font-variant-numeric: tabular-nums; }
+.ld-bar { position: relative; height: 6px; background: rgba(255, 255, 255, 0.14); transform: skewX(-24deg); overflow: hidden; }
+.ld-fill { position: absolute; inset: 0; background: linear-gradient(90deg, #ff8a00, var(--accent) 70%, #ffe08a); transform-origin: 0 50%; transform: scaleX(0); transition: transform 0.3s var(--ease-out); box-shadow: 0 0 14px rgba(255, 178, 26, 0.6); }
+.ld-fill::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent); width: 30%; animation: ldSheen 1.4s linear infinite; }
+@keyframes ldSheen { from { transform: translateX(-120%); } to { transform: translateX(400%); } }
+@keyframes ldRise { from { opacity: 0; transform: translateY(18px); } }
+@media (max-width: 1000px) { .ld-foot { grid-template-columns: 1fr; gap: 22px; } }
+@media (prefers-reduced-motion: reduce) { .ld-shot, .ld-fill::after { animation: none; } }
+
+/* F3 dev panel: "Hide HUD" (clean screenshots). The race HUD and the name tags only; menus and the dev panel stay. */
+body.dev-no-hud .hud, body.dev-no-hud .name-tags { display: none !important; }

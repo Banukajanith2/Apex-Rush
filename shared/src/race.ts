@@ -253,6 +253,14 @@ export class LocalRaceSession implements RaceSession {
   /** The local player honked: online sessions send it to the others (offline there is no one to tell). */
   honk(): void {}
 
+  /**
+   * Online: the countdown waits here (lights dark) until every player has loaded the track; see HostRaceSession.
+   * Offline races never hold.
+   */
+  holdStart = false;
+  /** This client finished loading the track (online sessions tell the host; offline: nothing to do). */
+  markLoaded(): void {}
+
   /** At most one horn per racer every 0.3 s (`now` in seconds), so a held key or a bad peer can't flood the channel. */
   protected hornAllowed(index: number, now: number): boolean {
     const last = this.lastHorn.get(index) ?? -Infinity;
@@ -281,7 +289,7 @@ export class LocalRaceSession implements RaceSession {
     for (const r of this.racers) copyCarState(r.prev, r.car);
     this.preTick();
     if (this.phase === 'countdown') {
-      this.tickCountdown(dt);
+      if (!this.holdStart) this.tickCountdown(dt);
       return;
     }
     this.raceTime += dt;

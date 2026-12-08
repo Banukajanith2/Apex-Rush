@@ -3,6 +3,8 @@ import type * as THREE from 'three';
 import type { AudioEngine, SampleName } from '../audio/audio';
 import type { RaceScreen } from '../game/raceScreen';
 import { h } from './dom';
+import { FreeCam } from './devFreeCam';
+import type { GameRenderer } from '../render/renderer';
 
 /** Options for a dev test race. */
 export interface DevRaceOptions {
@@ -33,6 +35,9 @@ export interface DevHost {
   devMaxUpgrades(): void;
   devUnlockLevels(): void;
   mainMenu(): void;
+  /** The game's canvas (free camera input, screenshots). */
+  readonly canvas: HTMLCanvasElement;
+  readonly renderer: GameRenderer;
 }
 
 const SAMPLES: SampleName[] = ['ui/move', 'ui/select', 'ui/back', 'ui/purchase', 'ui/car-select', 'race/brake', 'race/coin', 'race/crash', 'race/nitro', 'race/start'];
@@ -54,6 +59,16 @@ export class DevPanel {
   private readonly liveBox: HTMLElement;
   private readonly scaleLabel: HTMLElement;
   private frames = 0;
+  private readonly freeCam: FreeCam;
+  private readonly freeCheck: HTMLInputElement;
+  private readonly camBox: HTMLElement;
+  private readonly fovLabel: HTMLElement;
+  /** The race the free camera was started in (a new race turns it off). */
+  private freeRace: unknown = null;
+  private timeBefore = 1;
+  private hideHud = false;
+  /** Screenshot requested: taken right after the next frame is drawn (see afterRender). */
+  private shotPending = false;
   private fpsT = performance.now();
   private fps = 0;
 
@@ -65,6 +80,11 @@ export class DevPanel {
       h('h4', null, 'Live race'),
       check('Autopilot (player)', false, (v) => this.setAutopilot(v)),
       check('Infinite nitro', false, (v) => (this.infiniteNitro = v)),
+      // For clean screenshots: hides the whole race HUD (panels, map, speedometer, toasts, name tags) until unticked.
+      check('Hide HUD', false, (v) => {
+        this.hideHud = v;
+        this.syncHud();
+      }),
       h('label', { class: 'dev-row' }, 'Time scale ', this.scaleLabel,
         range(0.1, 2, 0.05, 1, (v) => {
           this.timeScale = v;
@@ -75,6 +95,24 @@ export class DevPanel {
         button('Restart test', () => this.host.startDevRace({ ...this.opts })),
         button('Quit to menu', () => this.host.mainMenu()),
       ),
+    );
+    this.freeCam = new FreeCam(host.canvas);
+    this.freeCheck = h('input', { type: 'checkbox' }) as HTMLInputElement;
+    this.freeCheck.addEventListener('change', () => this.setFreeCam(this.freeCheck.checked));
+    this.fovLabel = h('span', null, '60');
+    this.camBox = h('div', { class: 'dev-sec' },
+      h('h4', null, 'Free camera'),
+      h('label', { class: 'dev-row check' }, this.freeCheck, 'Free camera (freezes the race)'),
+      h('label', { class: 'dev-row' }, 'Field of view ', this.fovLabel,
+        range(15, 100, 1, 60, (v) => {
+          this.freeCam.fov = v;
+          this.fovLabel.textContent = String(v);
+        })),
+      h('div', { class: 'dev-btns' },
+        button('Back to car', () => this.freeCam.toCar()),
+        button('Screenshot', () => (this.shotPending = true), 'primary'),
+      ),
+      h('small', { class: 'dev-note' }, 'Left-drag orbit · right-drag pan · wheel zoom · WASD fly · Q/E down/up · Shift faster. The screenshot is the camera view at the window size: no HUD, no dev panel.'),
     );
     this.root = h('div', { class: 'dev-panel interactive', hidden: true },
       h('div', { class: 'dev-head' }, h('b', null, 'DEV TEST SUITE'), h('span', null, 'F3 to close')),
@@ -97,6 +135,7 @@ export class DevPanel {
         h('small', { class: 'dev-note' }, 'Test races pay no coins and save nothing.'),
       ),
       this.liveBox,
+      this.camBox,
       h('div', { class: 'dev-sec' },
         h('h4', null, 'Audio'),
         h('div', { class: 'dev-btns' }, button('Next race track', () => this.host.audio.devNextTrack())),
@@ -134,9 +173,55 @@ export class DevPanel {
     if (rc) rc.autopilot = on ? rc.makeAutopilot() : null;
   }
 
+  private syncHud(): void {
+    document.body.classList.toggle('dev-no-hud', this.hideHud || this.freeCam.on);
+  }
+
+  private setFreeCam(on: boolean): void {
+    const race = this.host.race;
+    if (on && race) {
+      this.freeRace = race;
+      this.timeBefore = this.timeScale;
+      this.timeScale = 0;
+      // The frozen frame keeps the blur of the speed it had: clear it for a clean picture.
+      this.host.renderer.speedBlur = 0;
+      this.host.renderer.panBlur.set(0, 0);
+      this.freeCam.start(race.rc);
+      this.fovLabel.textContent = String(Math.round(race.rc.camera.fov));
+    } else if (this.freeCam.on) {
+      this.freeCam.stop();
+      this.timeScale = this.timeBefore;
+      this.freeRace = null;
+    }
+    this.freeCheck.checked = this.freeCam.on;
+    this.syncHud();
+  }
+
+  /**
+   * Called by the app loop right after the frame is drawn. A WebGL canvas is cleared once the frame is shown, so the
+   * screenshot is read here, in the same task as the draw (toBlob snapshots the pixels at the call).
+   */
+  afterRender(): void {
+    if (!this.shotPending) return;
+    this.shotPending = false;
+    this.host.canvas.toBlob((b) => b && save(b, this.shotName()), 'image/png');
+  }
+
+  private shotName(): string {
+    const s = this.host.race?.rc.session.config;
+    const d = new Date();
+    const p = (n: number): string => String(n).padStart(2, '0');
+    const when = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+    return `apex-rush-${s ? `${s.trackId}-${s.timeOfDay}-` : ''}${when}.png`;
+  }
+
   /** Called once per frame by the app loop, before rendering. */
   frame(): void {
+    // The free camera ends with its race (quit, restart, results).
+    if (this.freeCam.on && this.host.race !== this.freeRace) this.setFreeCam(false);
+    this.freeCam.update();
     if (!this.open) return;
+    this.camBox.classList.toggle('off', !this.host.race);
     const r = this.host.race;
     this.liveBox.classList.toggle('off', !r);
     this.frames++;
@@ -159,6 +244,14 @@ export class DevPanel {
     }
     this.host.webgl.info.reset();
   }
+}
+
+function save(blob: Blob, name: string): void {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
 function button(label: string, onClick: () => void, cls = ''): HTMLButtonElement {

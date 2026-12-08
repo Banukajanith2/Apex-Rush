@@ -39,7 +39,6 @@ An arcade street racer on elevated highways in the sky, built for the browser wi
 | Space | Drift |
 | Shift | Nitro |
 | T | Trick in the air |
-| R | Back to checkpoint |
 | C | Camera |
 | Esc | Pause |
 

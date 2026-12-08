@@ -4,7 +4,7 @@
 import { chromium } from '@playwright/test';
 const [, , quality = 'high', secs = '12'] = process.argv;
 const runs = [
-  ['skyline', 'day'], ['skyline', 'dusk'], ['neon', 'night'], ['sunset', 'dusk'], ['sunset', 'day'],
+  ['skyline', 'day'], ['skyline', 'dusk'], ['neon', 'night'], ['neon', 'day'], ['sunset', 'dusk'], ['sunset', 'day'], ['downtown', 'day'],
 ];
 const browser = await chromium.launch({
   headless: false,
@@ -24,7 +24,7 @@ console.log('gpu:', await page.evaluate(() => {
 }));
 for (const [track, time] of runs) {
   await page.goto(`http://localhost:5180/?track=${track}&time=${time}&laps=3&autopilot`);
-  await page.waitForTimeout(6000); // load + countdown
+  await page.waitForTimeout(9000); // loading screen + countdown
   const r = await page.evaluate((ms) => new Promise((res) => {
     const app = window.__apex;
     const gl = app.renderer.renderer;

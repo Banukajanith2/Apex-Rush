@@ -34,6 +34,7 @@ uniform vec2 pan;
 uniform vec2 sunUv;
 uniform float sunAmt;
 uniform float aspect;
+uniform float halation;
 
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -61,9 +62,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
     }
     c = acc / 12.0;
   }
-  // Daytime sun glare: a soft warm bloom towards the sun (also when it is above the frame) and a faint haze veil over
-  // everything, both by how much the camera faces the sun, dimmed where the sky by the sun is blocked (buildings,
-  // mountains, cloud: the luminance of a few samples at the nearest on-screen point).
+  // Daytime sun: a small warm glow where the sun is, by how much the camera faces it, dimmed where the sky by the sun
+  // is blocked (buildings, mountains, cloud: the luminance of a few samples at the nearest on-screen point).
   if (sunAmt > 0.001) {
     vec2 near = clamp(sunUv, vec2(0.04), vec2(0.96));
     float vis = 0.0;
@@ -75,13 +75,29 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
     vis /= 5.0;
     vec2 dv = (uv - sunUv) * vec2(aspect, 1.0);
     float d = length(dv);
-    float glow = 0.34 * exp(-d * 2.6) + 0.13 * exp(-d * 0.8);
-    // A faint horizontal streak through the sun, like a cinema lens.
-    glow += 0.05 * exp(-abs(dv.y) * 30.0) * exp(-abs(dv.x) * 1.6);
+    // Only a small soft glow around the sun itself, and only while it can be seen (user: the old wide glow and the
+    // veil brightened the whole screen). The haze (HazeEffect) does the rest.
+    float glow = 0.16 * exp(-d * 5.0) + 0.03 * exp(-d * 1.8);
     vec3 warm = vec3(1.0, 0.9, 0.74);
-    vec3 g = warm * glow * sunAmt * (0.35 + 0.65 * vis);
+    vec3 g = warm * glow * sunAmt * vis;
     c = 1.0 - (1.0 - c) * (1.0 - min(g, vec3(0.95)));
-    c = mix(c, warm * 0.85, 0.045 * sunAmt * (0.5 + 0.5 * vis));
+  }
+  // Halation (film): bright highlights bleed a thin red-orange fringe into their surroundings. 8 fixed taps on two
+  // rings (a per-pixel random turn made thin lights speckle); only what is brighter around than here adds, so flat
+  // bright areas stay clean.
+  if (halation > 0.001) {
+    float a0 = 0.3927;
+    vec2 rad = vec2(0.0062 / aspect, 0.0062);
+    float hal = 0.0;
+    for (int k = 0; k < 8; k++) {
+      float a = a0 + float(k) * 0.7854;
+      vec2 o = vec2(cos(a), sin(a)) * rad * (1.0 + 0.6 * float(k & 1));
+      vec3 s = texture2D(inputBuffer, uv + o).rgb;
+      hal += smoothstep(0.5, 0.95, dot(s, vec3(0.2126, 0.7152, 0.0722)));
+    }
+    hal /= 8.0;
+    float here = smoothstep(0.5, 0.95, dot(c, vec3(0.2126, 0.7152, 0.0722)));
+    c += vec3(1.0, 0.32, 0.1) * max(hal - here, 0.0) * halation;
   }
   // Tunnel vision: the corners darken as the speed builds.
   c *= 1.0 - smoothstep(0.35, 0.95, length(dir * vec2(1.25, 1.0))) * min(blur, 1.4) * 0.32;
@@ -96,6 +112,52 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   outputColor = vec4(pow(max(p, 0.0), vec3(2.2)), inputColor.a);
 }
 `;
+
+const hazeFrag = /* glsl */ `
+uniform vec3 hazeColor;
+uniform vec3 sunColor;
+uniform float hazeAmt;
+uniform float density;
+uniform vec2 sunUv;
+uniform float sunFacing;
+uniform float aspect;
+
+void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+  vec3 c = inputColor.rgb;
+  // The sky keeps its photo: only geometry hazes, by distance, so far hills and mountains melt into the horizon.
+  if (depth < 0.99999 && hazeAmt > 0.001) {
+    float dist = -getViewZ(depth);
+    float h = (1.0 - exp(-dist * density)) * hazeAmt;
+    // Warmer towards the sun (light scattered by the haze), never brighter: a bright haze washed far rock to white.
+    float sunward = exp(-length((uv - sunUv) * vec2(aspect, 1.0)) * 1.4) * sunFacing;
+    vec3 col = mix(hazeColor, hazeColor * sunColor, sunward * 0.6);
+    c = mix(c, col, h);
+  }
+  outputColor = vec4(c, inputColor.a);
+}
+`;
+
+/**
+ * Daytime aerial haze before tone mapping: geometry fades towards the horizon colour with distance (a light, warm
+ * veil towards the sun). Cinematic depth instead of glare over the whole frame.
+ */
+export class HazeEffect extends Effect {
+  constructor() {
+    super('HazeEffect', hazeFrag, {
+      blendFunction: BlendFunction.NORMAL,
+      attributes: EffectAttribute.DEPTH,
+      uniforms: new Map<string, THREE.Uniform>([
+        ['hazeColor', new THREE.Uniform(new THREE.Color())],
+        ['sunColor', new THREE.Uniform(new THREE.Color(1.08, 0.94, 0.76))],
+        ['hazeAmt', new THREE.Uniform(0)],
+        ['density', new THREE.Uniform(0.0026)],
+        ['sunUv', new THREE.Uniform(new THREE.Vector2())],
+        ['sunFacing', new THREE.Uniform(0)],
+        ['aspect', new THREE.Uniform(1)],
+      ]),
+    });
+  }
+}
 
 /** Colour grade (split toning, S-curve, saturation), film grain and radial speed blur. */
 export class GradeEffect extends Effect {
@@ -115,6 +177,7 @@ export class GradeEffect extends Effect {
         ['sunUv', new THREE.Uniform(new THREE.Vector2())],
         ['sunAmt', new THREE.Uniform(0)],
         ['aspect', new THREE.Uniform(1)],
+        ['halation', new THREE.Uniform(0.8)],
       ]),
     });
   }
@@ -156,6 +219,12 @@ export class GameRenderer {
   speedBlur = 0;
   /** Direction to the sun for the daytime glare (null: no glare, e.g. dusk, night, the garage). */
   private sunDir: THREE.Vector3 | null = null;
+  private haze: HazeEffect | null = null;
+  /** How far the daytime haze goes at most (far mountains) and its brightness (linear luminance, fog colour's hue). */
+  hazeMax = 0.5;
+  /** Builds the haze pass (it needs a depth texture). Off: no haze at all, for cost checks. */
+  useHaze = true;
+  hazeLevel = 0.25;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -203,6 +272,7 @@ export class GameRenderer {
     this.composer?.dispose();
     this.composer = null;
     this.grade = null;
+    this.haze = null;
     this.resize();
     if (!this.scene || !this.camera) return;
     const r = this.renderer;
@@ -230,7 +300,10 @@ export class GameRenderer {
     const bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.95, luminanceSmoothing: 0.3, intensity: 0.9, radius: 0.75 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
     const vignette = new VignetteEffect({ offset: 0.3, darkness: 0.5 });
-    composer.addPass(new EffectPass(this.camera, bloom, tone, vignette));
+    if (this.useHaze) {
+      this.haze = new HazeEffect();
+      composer.addPass(new EffectPass(this.camera, this.haze, bloom, tone, vignette));
+    } else composer.addPass(new EffectPass(this.camera, bloom, tone, vignette));
     this.grade = new GradeEffect();
     this.grade.set(this.gradeStyle);
     composer.addPass(new EffectPass(this.camera, this.grade));
@@ -298,6 +371,7 @@ export class GameRenderer {
       this.grade.uniforms.get('blur')!.value = this.speedBlur;
       (this.grade.uniforms.get('pan')!.value as THREE.Vector2).copy(this.panBlur);
       const u = this.grade.uniforms;
+      u.get('aspect')!.value = this.camera.aspect;
       let amt = 0;
       if (this.sunDir) {
         const cam = this.camera;
@@ -309,10 +383,23 @@ export class GameRenderer {
           _sun.copy(this.sunDir).transformDirection(cam.matrixWorldInverse);
           const p = _sun.applyMatrix4(cam.projectionMatrix);
           (u.get('sunUv')!.value as THREE.Vector2).set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5);
-          u.get('aspect')!.value = cam.aspect;
         }
       }
       u.get('sunAmt')!.value = amt;
+      if (this.haze) {
+        const hu = this.haze.uniforms;
+        const fog = this.scene.fog as THREE.FogExp2 | null;
+        // Day only; the colour follows the fog (the photo sky's horizon once it has loaded).
+        hu.get('hazeAmt')!.value = this.sunDir && fog ? this.hazeMax : 0;
+        if (fog) {
+          // Scaled to the same brightness on every track: a pale fog (the canyon) otherwise hazed far rock to white.
+          const l = 0.2126 * fog.color.r + 0.7152 * fog.color.g + 0.0722 * fog.color.b;
+          (hu.get('hazeColor')!.value as THREE.Color).copy(fog.color).multiplyScalar(THREE.MathUtils.clamp(this.hazeLevel / Math.max(l, 1e-3), 0.4, 1.8));
+        }
+        hu.get('sunFacing')!.value = amt;
+        (hu.get('sunUv')!.value as THREE.Vector2).copy(u.get('sunUv')!.value as THREE.Vector2);
+        hu.get('aspect')!.value = this.camera.aspect;
+      }
     }
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);

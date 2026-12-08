@@ -61,7 +61,9 @@ export class HumanController {
     i.drift = kb.held('Space');
     i.nitro = kb.held('ShiftLeft', 'ShiftRight');
     i.trick = kb.held('KeyT');
-    i.reset = kb.held('KeyR');
+    // No reset key (user): an R pressed by accident online jumped you back to a checkpoint, sometimes behind the
+    // others. Falls already respawn on their own. The input bit stays (ghost replays keep their format).
+    i.reset = false;
     return i;
   }
 

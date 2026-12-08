@@ -41,12 +41,19 @@ interface WorldMsg {
   left: number[];
   /** Final results once the race is over. */
   res: ResultEntry[] | null;
+  /** The countdown is held: someone is still loading the track. */
+  hold: boolean;
 }
 
 /** A player whose car has not been heard from this long (seconds) is dropped from the race. */
 export const PLAYER_SILENCE_DROP = 10;
 /** A guest that has not heard from the host this long (seconds) during a race treats the host as gone. */
 export const HOST_SILENCE_LOST = 8;
+
+/** The host holds the countdown at most this long (seconds) after it loaded, for players still loading. */
+export const LOAD_WAIT = 15;
+/** Before the host's first message a guest allows this much extra silence (seconds): the host may still be loading. */
+export const HOST_LOAD_GRACE = 40;
 
 /** Fastest a reported car may go: well above any car's top speed with nitro and boost pads. */
 const MAX_PLAUSIBLE_SPEED = 120;
@@ -67,6 +74,9 @@ export class HostRaceSession extends LocalRaceSession {
   private readonly indexOf = new Map<PeerId, number>();
   private readonly offs: (() => void)[] = [];
   private results: ResultEntry[] | null = null;
+  /** Players who finished loading the track, and when the host did (null while it is still loading). */
+  private readonly loaded = new Set<PeerId>();
+  private loadedAt: number | null = null;
 
   constructor(
     config: RaceConfig,
@@ -74,6 +84,7 @@ export class HostRaceSession extends LocalRaceSession {
     private readonly now: () => number,
   ) {
     super(config);
+    this.holdStart = true;
     config.racers.forEach((r, i) => {
       if (r.kind !== 'remote') return;
       this.indexOf.set(r.id, i);
@@ -84,7 +95,17 @@ export class HostRaceSession extends LocalRaceSession {
       transport.on('car', (d, from) => this.onCar(d as CarMsg, from)),
       transport.on('fin', (d, from) => this.onFin(d as FinMsg, from)),
       transport.on('horn', (_d, from) => this.onHornMsg(from)),
+      transport.on('loaded', (_d, from) => this.loaded.add(from)),
     );
+  }
+
+  override markLoaded(): void {
+    this.loadedAt ??= this.now();
+  }
+
+  /** Waiting for these players to load (names come from the config). */
+  loadingPlayers(): string[] {
+    return [...this.indexOf.keys()].filter((p) => !this.loaded.has(p)).map((p) => this.racers[this.indexOf.get(p)!]!.config.name);
   }
 
   /** A guest honked: play it here and pass it on to the other guests. */
@@ -142,6 +163,11 @@ export class HostRaceSession extends LocalRaceSession {
   }
 
   override tick(dt: number = SIM_DT): void {
+    // The countdown starts once everyone still in the race has loaded, or LOAD_WAIT after the host did.
+    if (this.holdStart && this.loadedAt !== null) {
+      const all = [...this.indexOf.keys()].every((p) => this.loaded.has(p));
+      if (all || this.now() - this.loadedAt > LOAD_WAIT) this.holdStart = false;
+    }
     super.tick(dt);
     // A player whose car went quiet (frozen tab, dead connection) stops holding the race up.
     if (this.phase === 'racing' && this.ticks % 30 === 0) {
@@ -182,6 +208,7 @@ export class HostRaceSession extends LocalRaceSession {
       fin: this.racers.map((r) => (r.finished && !r.estimated ? r.finishTime : -1)),
       left: this.racers.filter((r) => r.left).map((r) => r.index),
       res: this.results,
+      hold: this.holdStart,
     };
     this.transport.send('world', msg);
   }
@@ -205,6 +232,7 @@ export class NetworkRaceSession extends LocalRaceSession {
   private sentFinish = false;
   /** Local time of the last message from the host (for the "host is gone" check in the client). */
   lastHostMessage: number;
+  private heardHost = false;
 
   constructor(
     config: RaceConfig,
@@ -214,6 +242,7 @@ export class NetworkRaceSession extends LocalRaceSession {
   ) {
     super(config);
     this.autoClose = false;
+    this.holdStart = true;
     this.buffers = this.racers.map(() => new SnapshotBuffer(this.track.length));
     this.lastHostMessage = now();
     this.offs.push(
@@ -234,12 +263,17 @@ export class NetworkRaceSession extends LocalRaceSession {
     if (!m || typeof m.t !== 'number' || !Array.isArray(m.cars)) return;
     const local = this.now();
     this.lastHostMessage = local;
+    this.heardHost = true;
     this.clock.observe(m.t, local);
     m.cars.forEach((c, i) => {
       if (i === this.localIndex || !c || !isPackedCar(c)) return;
       this.buffers[i]?.push(this.clock.toLocal(m.ct[i] ?? m.t), c);
     });
-    if (m.ph === 'countdown') this.hostCountdown = { cd: m.cd, at: this.clock.toLocal(m.t) };
+    if (m.ph === 'countdown') {
+      // Held: someone is still loading; the lights stay dark until the host lets the countdown run.
+      this.holdStart = m.hold === true;
+      this.hostCountdown = this.holdStart ? null : { cd: m.cd, at: this.clock.toLocal(m.t) };
+    } else this.holdStart = false;
     if (Array.isArray(m.order)) this.order = m.order;
     if (Array.isArray(m.left)) {
       for (const i of m.left) {
@@ -267,8 +301,14 @@ export class NetworkRaceSession extends LocalRaceSession {
     this.sampleRemotes();
   }
 
+  override markLoaded(): void {
+    this.transport.send('loaded', {}, this.hostId);
+  }
+
   override tick(dt: number = SIM_DT): void {
     super.tick(dt);
+    // While held, repeat "loaded" every second (the first one may have gone before the host was listening).
+    if (this.holdStart && this.ticks % 60 === 0) this.markLoaded();
     if (this.over) return;
     if (this.order && this.phase === 'racing') this.applyOrder(this.order);
     const me = this.racers[this.localIndex];
@@ -281,7 +321,9 @@ export class NetworkRaceSession extends LocalRaceSession {
 
   /** Seconds since the host was last heard from. */
   hostSilence(): number {
-    return this.now() - this.lastHostMessage;
+    // Until the host's first message it may still be loading the track.
+    const s = this.now() - this.lastHostMessage;
+    return this.heardHost ? s : Math.max(0, s - HOST_LOAD_GRACE);
   }
 
   private sampleRemotes(): void {
