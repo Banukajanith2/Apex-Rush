@@ -268,7 +268,21 @@ export function buildWorld(
 
   // Coins: polished gold, embossed rim, wreath and car; reeded edge.
   const coinTex = coinTextures();
-  const coinGeo = new THREE.CylinderGeometry(0.6, 0.6, 0.12, 32).rotateX(Math.PI / 2);
+  // The cap UVs run along the cylinder's x/z: turning it a quarter about its axis first puts the face picture
+  // upright once the coin stands on edge, and the back cap's UVs are turned half a circle so it reads upright too.
+  const coinGeo = new THREE.CylinderGeometry(0.6, 0.6, 0.12, 32).rotateY(Math.PI / 2).rotateX(Math.PI / 2);
+  {
+    const uv = coinGeo.getAttribute('uv') as THREE.BufferAttribute;
+    const index = coinGeo.getIndex()!;
+    const back = coinGeo.groups[2];
+    const seen = new Set<number>();
+    for (let i = back.start; i < back.start + back.count; i++) {
+      const v = index.getX(i);
+      if (seen.has(v)) continue;
+      seen.add(v);
+      uv.setXY(v, 1 - uv.getX(v), 1 - uv.getY(v));
+    }
+  }
   const coinFace = new THREE.MeshStandardMaterial({
     color: 0xd9d2c4, // the headlights at night are strong: keep the gold from blooming into a ball
     map: coinTex.face,
