@@ -74,9 +74,9 @@ function tagView(client: NetClient, kick: (seat: LobbySeat) => void): TagView {
     // One wide row (user: "wider, not taller"): picture, name and title, rank, then ping / state / remove.
     h('div', { class: 'lt-card' },
       h('div', { class: 'lt-face-box' }, face, lv),
-      h('div', { class: 'lt-names' }, h('div', { class: 'lt-name-row' }, name, badges), title),
+      h('div', { class: 'lt-names' }, name, title),
       rank,
-      h('div', { class: 'lt-side' }, h('div', { class: 'lt-side-top' }, ping, kickBtn), state),
+      h('div', { class: 'lt-side' }, h('div', { class: 'lt-side-top' }, ping, kickBtn), badges, state),
     ),
     car,
     h('i', { class: 'lt-stem' }),
@@ -121,8 +121,10 @@ function tagView(client: NetClient, kick: (seat: LobbySeat) => void): TagView {
       const ms = d.seat ? client.pings.get(d.seat.id) : undefined;
       ping.textContent = d.seat ? (ms == null ? '…' : `${Math.round(ms)} ms`) : '';
       ping.className = `lt-ping${ms == null ? '' : ms < 80 ? ' good' : ms < 160 ? ' ok' : ' bad'}`;
-      state.textContent = bot ? 'Bot' : d.seat!.host ? 'Host' : d.seat!.ready ? 'Ready' : 'Not ready';
-      state.className = `lt-state${bot ? ' bot' : d.seat!.host || d.seat!.ready ? ' on' : ''}`;
+      // The HOST / BOT tag stands where the ready state would be (the host and bots are always ready).
+      state.hidden = bot || !!d.seat!.host;
+      state.textContent = d.seat?.ready ? 'Ready' : 'Not ready';
+      state.className = `lt-state${d.seat?.ready ? ' on' : ''}`;
       car.replaceChildren(h('i', { class: 'lt-dot' }), getCarDef(c.carId).name);
     },
   };
@@ -582,8 +584,8 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
       const ok = !body.hidden && stage.anchor(place, 1.55, at);
       v.root.hidden = !ok;
       if (!ok) continue;
-      // Keep the card under the header and inside the window (it is 430 px wide, ~110 px tall with its car name).
-      const x = Math.min(W - 222, Math.max(222, at.x));
+      // Keep the card under the header and inside the window (it is 360 px wide, ~110 px tall with its car name).
+      const x = Math.min(W - 188, Math.max(188, at.x));
       const y = Math.max(topEdge + 112, at.y);
       v.root.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     }

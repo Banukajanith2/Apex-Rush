@@ -1561,7 +1561,7 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .lb-tag { position: absolute; left: 0; top: 0; will-change: transform; }
 .lb-tag[hidden] { display: none; }
 .lt-card, .lt-car, .lt-stem { position: absolute; left: 0; }
-.lt-card { bottom: 34px; width: 430px; margin-left: -215px; display: flex; align-items: center; gap: 12px; padding: 8px 10px 10px; pointer-events: auto;
+.lt-card { bottom: 34px; width: 360px; margin-left: -180px; display: flex; align-items: center; gap: 9px; padding: 8px 10px 10px; pointer-events: auto;
   background: linear-gradient(180deg, rgba(22, 30, 37, 0.9), rgba(9, 13, 17, 0.92)); border: 1px solid rgba(255, 255, 255, 0.1); border-top: 3px solid var(--paint);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%); backdrop-filter: blur(6px);
   animation: tagIn 0.45s calc(var(--in-delay, 0s) + 0.15s) var(--ease-out) backwards; }
@@ -1590,17 +1590,20 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .lt-lv { position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%) skewX(-12deg); padding: 0 6px; white-space: nowrap;
   font: 800 italic 11px var(--font-display); letter-spacing: 0.06em; color: #1a1206; background: var(--accent); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5); }
 .lb-tag.bot .lt-lv { color: #cfdbe5; background: #43535f; }
-.lt-names { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; flex: 1; }
+.lt-names { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; flex: 1 1 auto; }
 .lt-name { min-width: 0; }
 .lt-name { max-width: 100%; font: 800 italic 19px/1.05 var(--font-display); letter-spacing: 0.02em; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lt-title { display: flex; max-width: 100%; }
 .lt-bot-title, .lt-bot-note { font: 500 12px var(--font-text); color: var(--ink-dim); }
 .lt-bot-note { color: var(--ink-faint); }
-.lt-name-row { display: flex; align-items: center; gap: 7px; max-width: 100%; min-width: 0; }
 .lt-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
 .lt-side-top { display: flex; align-items: center; gap: 6px; min-height: 18px; }
-.lt-rank { flex: none; min-width: 0; }
+.lt-rank { flex: none; display: flex; }
+/* Only the rank badge here (user); tier and points are in its tooltip. */
+.lt-rank .sr-text, .lt-rank .sr-streak { display: none; }
+.lt-rank .seat-rank { min-width: 0; padding: 0; gap: 0; background: none; border: 0; }
 .lt-rank .seat-rank { margin-left: 0; min-width: 0; }
+.lt-state[hidden] { display: none; }
 .lt-state { flex: none; padding: 2px 8px; font: 800 10px var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-faint); border: 1px solid var(--line); }
 .lt-state.on { color: #0b1a10; background: #3ddc84; border-color: #3ddc84; }
 .lb-tag.host .lt-state.on { color: #1a1206; background: var(--accent); border-color: var(--accent); }
