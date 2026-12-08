@@ -1631,3 +1631,12 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .rs-label small { font: 400 12px var(--font-text); color: var(--ink-dim); }
 .rs-controls[inert] .seg-item:not(.on), .rs-controls[inert] .track-card:not(.sel) { opacity: 0.4; }
 .rs-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 4px; }
+
+/* Lobby in small windows (about 1100x620 and under): paint swatches stay on one row so Start race fits, and the
+   player cards scale down so the two side cards don't run into each other or the lineup switch. */
+@media (max-width: 1100px), (max-height: 620px) {
+  .lb-swatches { gap: 4px; }
+  .lb-paint .swatch-btn { width: 22px; height: 22px; }
+  .lb-go { gap: 6px; padding: 10px 12px; }
+  .lt-card { scale: 0.78; transform-origin: 50% 100%; }
+}
