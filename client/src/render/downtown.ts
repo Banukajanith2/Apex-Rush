@@ -911,14 +911,10 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     scene.add(m);
     disp.push(g);
   }
-  // Tunnel lamps lit at dusk and night only: a small glow each and soft pools of yellow light on the road below
-  // (the fittings are furniture, always there).
+  // Tunnel lamps lit at dusk and night only: soft pools of yellow light on the road below (the fittings are
+  // furniture, always there; their lit lenses are the light, no glow sprite: user).
   if (tunnelGlow.length && sky.lampsOn) {
     const dot = haloTexture();
-    const gg = new THREE.BufferGeometry().setFromPoints(tunnelGlow);
-    const gm = new THREE.PointsMaterial({ color: new THREE.Color(0xffb236).multiplyScalar(0.9), map: dot, size: 3.4, transparent: true,
-      depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-    scene.add(new THREE.Points(gg, gm));
     const pg = new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2);
     const pm = new THREE.MeshBasicMaterial({ map: dot, color: new THREE.Color(0xffc455).multiplyScalar(0.24), transparent: true,
       depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
@@ -927,7 +923,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     pi.renderOrder = 1;
     pi.frustumCulled = false;
     scene.add(pi);
-    disp.push(dot, gg, gm, pg, pm);
+    disp.push(dot, pg, pm);
   }
 
   // Ground between everything (seen through alleys and gaps).
@@ -1133,14 +1129,12 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   // soft beam from the gantry down the grid, one from the back of the gantry over the line, one from each tower on
   // the road beside it. No shadows. Off by day (grey lenses). `START_LUX` = light on the aimed point.
   const START_LUX = 2.1;
-  const startGlow: V3[] = [];
   const floodCol = sky.lampsOn ? new THREE.Color(1.0, 0.97, 0.9).multiplyScalar(0.9) : new THREE.Color(0.5, 0.52, 0.55);
   const pt = (s: number, d: number, y: number): V3 => v3().setFromMatrixPosition(at((s + L) % L, d, y));
   const lensAt = (m: THREE.Matrix4, w: number, h: number): void => {
     const lens = m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.056));
     const lp = v3().setFromMatrixPosition(lens);
     glowOf(lp).quadZ(lens, w, h, floodCol);
-    startGlow.push(lp);
   };
   // Decay 2: the headlight dimming on car bodies skips these (`HEADLIGHT_ONLY`).
   const spot = (from: V3, to: V3, lux: number, angle: number, extra = 10, soft = 0.85): void => {
@@ -1186,13 +1180,6 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       spot(pt(s0, side * (hw + 2.1), KERB_H + TOWER_H), pt(s0 - 6, side * 1.5, 0), START_LUX * 0.8, 0.5, 6);
     }
   }
-  if (sky.lampsOn && startGlow.length) {
-    const halo = haloTexture();
-    const g = new THREE.BufferGeometry().setFromPoints(startGlow);
-    const m = new THREE.PointsMaterial({ color: new THREE.Color(0xfff2dc).multiplyScalar(0.28), map: halo, size: 1.4, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-    scene.add(new THREE.Points(g, m));
-    disp.push(halo, g, m);
-  }
 
   // Modern street lights: both sides, staggered, every 30 m, the arm reaching out over the road. The old town has
   // heritage lanterns instead (user: only there; cityDistricts.ts), closer together and lower.
@@ -1228,14 +1215,11 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   }
   if (lanternGlow.length) {
     const halo = haloTexture();
-    const g = new THREE.BufferGeometry().setFromPoints(lanternGlow);
-    const m = new THREE.PointsMaterial({ color: new THREE.Color(0xffc488).multiplyScalar(0.5), map: halo, size: 1.7, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-    scene.add(new THREE.Points(g, m));
     const pg = new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2);
     const pm = new THREE.MeshBasicMaterial({ map: halo, color: new THREE.Color(0xffb870).multiplyScalar(0.38), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
     const pi = instanced(pg, pm, lanternPools, false);
     if (pi) pi.renderOrder = 1;
-    disp.push(halo, g, m, pm);
+    disp.push(halo, pm);
   }
   for (const side of [1, -1]) {
     for (let s = side > 0 ? 8 : 23; s < L - 6; s += 30) {
@@ -1257,17 +1241,14 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     }
   }
   if (on && glow.length) {
-    const g = new THREE.BufferGeometry().setFromPoints(glow);
-    // A slight soft halo under the LED head (gaussian, no hard rim) and a light pool on the road below it.
+    // A light pool on the road below the LED head (no glow sprite round the head: user, only the real lit shape).
     const halo = haloTexture();
     disp.push(halo);
-    const m = new THREE.PointsMaterial({ color: new THREE.Color(0xffd6a0).multiplyScalar(0.55), map: halo, size: 2.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-    scene.add(new THREE.Points(g, m));
     const pg = new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2);
     const pm = new THREE.MeshBasicMaterial({ map: halo, color: new THREE.Color(0xffcf96).multiplyScalar(0.42), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
     const pi = instanced(pg, pm, pools, false);
     if (pi) pi.renderOrder = 1;
-    disp.push(g, m, pm);
+    disp.push(pm);
   }
 
   // Road signs.

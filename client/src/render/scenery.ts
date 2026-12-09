@@ -287,13 +287,9 @@ export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sk
   scene.add(poles, arms, heads);
   disp.push(pole, arm, lampHead, steel, headMat);
   if (on && glow.length) {
-    // Gaussian halo (no rim): the old linear dot ended on a slope that bloom drew as a hard-edged disc (user, Neon).
-    const dot = haloTexture();
-    const g = new THREE.BufferGeometry().setFromPoints(glow);
-    const m = new THREE.PointsMaterial({ color: new THREE.Color(0xffd9a0).multiplyScalar(1.6), map: dot, size: 2.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-    const pts = new THREE.Points(g, m);
-    scene.add(pts);
+    // No glow sprite round the head (user: only the lamp's real lit shape; bloom adds what a real lamp shows).
     // Pools of light on the asphalt.
+    const dot = haloTexture();
     const pg = new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2);
     const pm = new THREE.MeshBasicMaterial({ map: dot, color: new THREE.Color(0xffc98a).multiplyScalar(0.35), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
     const pools = new THREE.InstancedMesh(pg, pm, pool.length);
@@ -304,7 +300,7 @@ export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sk
     });
     pools.renderOrder = 1;
     scene.add(pools);
-    disp.push(dot, g, m, pg, pm);
+    disp.push(dot, pg, pm);
   }
   return on ? wet : [];
 }

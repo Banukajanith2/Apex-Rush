@@ -747,11 +747,13 @@ export function buildHarbour(
       disp.push(g, m);
       return p;
     };
+    // These sprites are the lamps themselves (the masts and cranes carry no lit lens), so they are lamp-sized: as big
+    // glows they read as round discs from across the water (user).
     const warmCol = new THREE.Color(0xffc27a).multiplyScalar(2.2);
     const whiteCol = new THREE.Color(0xf2f4ff).multiplyScalar(2.4);
-    glow(lightsWarm, warmCol, 10);
-    glow(lightsWhite.map((l) => l.p), whiteCol, 9);
-    redGlow = glow(lightsRed, new THREE.Color(0xff2a1a).multiplyScalar(3), 9);
+    glow(lightsWarm, warmCol, 2.2);
+    glow(lightsWhite.map((l) => l.p), whiteCol, 1.8);
+    redGlow = glow(lightsRed, new THREE.Color(0xff2a1a).multiplyScalar(3), 1.4);
     // Pools of light on the quay under the masts and the crane floodlights.
     const poolPts = [...lightsWarm.filter((p) => landXZ(p.x, p.z)), ...lightsWhite.filter((l) => l.pool && landXZ(l.p.x, l.p.z)).map((l) => l.p)];
     if (poolPts.length) {
