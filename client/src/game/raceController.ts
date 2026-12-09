@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { addSpotLine, HEADLIGHT_DECAY, HEADLIGHT_ONLY, sunOnCar, sunOnCars } from '../render/spotPatch';
+import { addSpotLine, HEADLIGHT_ONLY, sunOnCar, sunOnCars } from '../render/spotPatch';
 import { BotDriver, CARS, LocalRaceSession, SIM_DT, SLINGSHOT_TIME, createInput, type RaceConfig, type RaceEvent, type Racer } from '@apex/shared';
 import { buildWorld, type World } from '../render/world';
 import { CarView } from '../render/carView';
@@ -214,13 +214,19 @@ function dimHeadlightsOn(m: THREE.Material): void {
  * Night headlights: one shadowless spotlight per car, aimed down the road. Bright enough to read the road ahead, with a
  * short reach (it fades out after ~45 m), so night racing stays harder than day.
  */
+const HEADLAMP_X = 0.62;
+const HEADLAMP_POWER = 80;
+
 function addHeadlights(root: THREE.Object3D): void {
-  // A wide cone; the low-beam shape itself comes from the shader (HEADLIGHT_DECAY marks the light, spotPatch.ts).
-  const light = new THREE.SpotLight(0xf2eee6, 300, 64, 0.72, 0.3, HEADLIGHT_DECAY);
-  // Cars face -z; the light sits at the nose, its axis level with the car (the beam's cutoff sits just under it).
-  light.position.set(0, 0.75, -2.1);
-  light.target.position.set(0, 0.75, -26);
-  root.add(light, light.target);
+  // Two lamps near the nose corners (user: real cars light the road from both sides, so the pools overlap into a
+  // wide shape instead of one cone), each at about half the old single light's power. Cars face -z; each target sits
+  // well ahead and down on the road, straight ahead of its lamp.
+  for (const x of [-HEADLAMP_X, HEADLAMP_X]) {
+    const light = new THREE.SpotLight(0xf2eee6, HEADLAMP_POWER, 44, 0.42, 0.75, 1);
+    light.position.set(x, 0.75, -2.1);
+    light.target.position.set(x, 0, -26);
+    root.add(light, light.target);
+  }
 }
 
 /**
