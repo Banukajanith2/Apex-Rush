@@ -90,6 +90,20 @@ describe('car step', () => {
     };
     expect(fly(2.2)).toBe(true);
     expect(fly(0.4)).toBe(false);
+    // Leaving a side kicker beside the wall (higher than the barrier) and drifting out a little only brushes it:
+    // the car stays on and lands on the road (user: it went off at the first touch).
+    const brush = createCarState();
+    placeCar(brush, 20, 0, 40);
+    brush.d = 9 - 0.95;
+    brush.yawOffset = 0.04;
+    brush.airborne = true;
+    brush.y = 1.8;
+    brush.vy = 3;
+    for (let i = 0; i < 120; i++) {
+      stepCar(brush, createInput(), sky, carStats('rookie'), SIM_DT);
+      expect(brush.falling).toBe(false);
+    }
+    expect(brush.airborne).toBe(false);
     // Where there is no barrier (Sunset's open straight) even a low flying car goes off.
     const sunset = buildTrack(SUNSET);
     const c = createCarState();
