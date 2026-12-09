@@ -22,7 +22,10 @@ import {
   TILE_TUNNEL_CEIL,
   TILE_TUNNEL_WALL,
   TUNNEL_THEME,
+  shopUnit,
 } from './cityFacades';
+import { REAL_SHOPS, SHOP_COUNT } from './cityShops';
+import { furniturePieces, FURN_DIST, FURN_DIST_LOW, GlowGeo, LIGHT_ARM, LIGHT_H, packLayers } from './cityFurniture';
 import { addTowers, type PassBy } from './scenery';
 import { decalMaterial, kerbMaterial, PAVE_TILE, KERB_TILE, pavementMaterial, TACTILE_TILE, tactileMaterial } from './cityStreet';
 import { haloTexture, softDotTexture } from './textures';
@@ -470,6 +473,59 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   // Pieces wait until every building stands: one inside a neighbour (a side wall the next building covers) is dropped.
   const footprints: BoxSpec[] = [];
   const pendingDress: { geo: CityGeo; name: string; layers: readonly number[]; m: THREE.Matrix4; owner: number }[] = [];
+  // Street furniture (cityFurniture.ts): merged per map cell like the dressing, lit parts in a glow mesh per cell.
+  const pendingFurn: { name: string; m: THREE.Matrix4 }[] = [];
+  const putF = (name: string, m: THREE.Matrix4): void => {
+    pendingFurn.push({ name, m });
+  };
+  const glowCells = new Map<string, GlowGeo>();
+  const glowOf = (p: V3): GlowGeo => {
+    const k = `${Math.floor(p.x / CELL)},${Math.floor(p.z / CELL)}`;
+    let g = glowCells.get(k);
+    if (!g) glowCells.set(k, (g = new GlowGeo()));
+    return g;
+  };
+  /** Pavement taken by pieces at the building line (cafe tables, plants, alley bins): kerb pieces may stand beside them. */
+  const wallTaken: { s: number; side: number; r: number }[] = [];
+  const hash01 = (a: number, b: number): number => {
+    let h = (Math.imul(a | 0, 73856093) ^ Math.imul(b | 0, 19349663)) >>> 0;
+    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+    return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+  };
+  /**
+   * Cafe tables in front of the cafes and restaurants, potted plants beside some shops and entrances (the unit kinds are
+   * the ones the shader shows: shopUnit). Only where the front stands at the pavement (fronts pushed back on the
+   * inside of bends have no pavement in front).
+   */
+  const shopFront = (b: BoxSpec, side: number, sc: number, f: { p: V3; t: V3; hw: number }): void => {
+    if (b.o.clone().sub(f.p).dot(b.n) > f.hw + SIDEWALK + 0.7) return;
+    const vr = v3(-b.n.z, 0, b.n.x);
+    const out = b.n.clone().negate();
+    const zAx = v3().crossVectors(out, UP);
+    const ns = Math.max(1, Math.round(b.w / STORE_W));
+    const uw = b.w / ns;
+    const at2 = (along: number, off: number, yaw: number): THREE.Matrix4 => {
+      const p = b.o.clone().addScaledVector(vr, -b.w / 2 + along).addScaledVector(out, off);
+      p.y = b.o.y + KERB_H;
+      return new THREE.Matrix4().makeBasis(out, UP, zAx).multiply(new THREE.Matrix4().makeRotationY(yaw)).setPosition(p);
+    };
+    const sOf = (along: number): number => (sc + b.o.clone().addScaledVector(vr, -b.w / 2 + along).sub(f.p).dot(f.t) + L) % L;
+    for (let i = 0; i < ns; i++) {
+      const k = shopUnit(i, b.seed);
+      const h = hash01(b.seed * 131 + i, Math.round(b.o.x * 7) ^ Math.round(b.o.z * 13));
+      const mid = (i + 0.5) * uw;
+      if (k <= 2) {
+        // Cafe and restaurants: one or two table sets, chairs along the wall.
+        const sets = uw > 6.5 ? [mid - uw / 4, mid + uw / 4] : [mid];
+        for (const a of sets) putF('terrace', at2(a, 1.05, (h - 0.5) * 0.3));
+        wallTaken.push({ s: sOf(mid), side, r: uw / 2 });
+      } else if ((k < REAL_SHOPS && h < 0.25) || (k === SHOP_COUNT - 2 && h < 0.4)) {
+        for (const a of [i * uw + 0.45, (i + 1) * uw - 0.45]) putF('plant', at2(a, 0.42, h * 40 + a));
+        wallTaken.push({ s: sOf(mid), side, r: uw / 2 });
+      }
+    }
+  };
+  const alleys: { s: number; side: number }[] = [];
   const place = (b: BoxSpec): void => {
     const g = cellOf(b.o.x + b.n.x * b.d * 0.5, b.o.z + b.n.z * b.d * 0.5);
     const owner = footprints.push(b) - 1;
@@ -542,9 +598,16 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       // Neighbours overlap by 0.4 m (no gaps on bends): every other front stands 0.15 m back, else the two
       // coplanar fronts z-fight in the overlap (user: "between some buildings some areas look like glitching").
       if (k++ % 2) o.addScaledVector(n, 0.15);
-      place(spec(o, n, w + 0.4, d, nextDesign(), false));
+      const b = spec(o, n, w + 0.4, d, nextDesign(), false);
+      place(b);
+      if (b.store >= 0) shopFront(b, side, sc, f);
       s += w;
-      if (rng.chance(0.06)) s += rng.range(2.5, 4); // an alley now and then
+      if (rng.chance(0.06)) {
+        // An alley now and then (a bin or two stands at its mouth).
+        const gap = rng.range(2.5, 4);
+        alleys.push({ s: (s + gap / 2) % L, side });
+        s += gap;
+      }
     }
   }
 
@@ -802,16 +865,22 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   // ---------------------------------------------------------------------------------------------
   // Street furniture
   // ---------------------------------------------------------------------------------------------
-  const taken: { s: number; side: number; r: number }[] = [];
-  const free = (s: number, side: number, r: number): boolean => {
+  // Zones across the pavement: kerb pieces (lights, signs, bins, bollards, hydrants, planters) and pieces at the
+  // building line (benches, cafe tables, plants) may share a stretch; 'all' (crossings) keeps both clear.
+  type Zone = 'kerb' | 'wall' | 'all';
+  const taken: { s: number; side: number; r: number; zone: Zone }[] = wallTaken.map((t) => ({ ...t, zone: 'wall' as Zone }));
+  const free = (s: number, side: number, r: number, zone: Zone = 'kerb'): boolean => {
     if (inTunnel(s, 6)) return false;
     if (Math.abs(loopDelta(0, s, L)) < 12) return false;
     for (const c of track.checkpoints) if (Math.abs(loopDelta(c, s, L)) < 4) return false;
-    for (const t of taken) if (t.side === side && Math.abs(loopDelta(t.s, s, L)) < t.r + r) return false;
+    for (const t of taken) {
+      if (t.side !== side || (t.zone !== zone && t.zone !== 'all' && zone !== 'all')) continue;
+      if (Math.abs(loopDelta(t.s, s, L)) < t.r + r) return false;
+    }
     return true;
   };
-  const take = (s: number, side: number, r: number): void => {
-    taken.push({ s, side, r });
+  const take = (s: number, side: number, r: number, zone: Zone = 'kerb'): void => {
+    taken.push({ s, side, r, zone });
   };
   const m4 = new THREE.Matrix4();
   /** Matrix at (s, d) on the pavement facing `facing` (1 = towards oncoming cars, i.e. -tangent). */
@@ -832,9 +901,6 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     scene.add(inst);
     return inst;
   };
-  const dark = new THREE.MeshStandardMaterial({ color: theme.steel, metalness: 0.6, roughness: 0.5 });
-  const galv = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.7, roughness: 0.45 });
-  disp.push(dark, galv);
   const hwAt = (s: number): number => {
     sampleTrack(track, s, S);
     return S.width / 2;
@@ -867,7 +933,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         }
         zebra.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
       }
-      for (const side of [1, -1]) take(c, side, 6);
+      for (const side of [1, -1]) take(c, side, 6, 'all');
     }
     if (zebra.idx.length) {
       const g = new THREE.BufferGeometry();
@@ -960,66 +1026,48 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     for (const inst of [instanced(grateGeo, grateMat, grates, false), instanced(holeGeo, holeMat, holes, false)]) if (inst) inst.castShadow = false;
   }
 
-  // Lanterns: both sides, staggered, every 30 m.
-  const lampMats: THREE.Matrix4[] = [];
+  // Modern street lights: both sides, staggered, every 30 m, the arm reaching out over the road. Heritage lanterns
+  // come back in the old-town district (step 8 of the Downtown overhaul).
   const glow: V3[] = [];
   const pools: THREE.Matrix4[] = [];
+  const on = sky.lampsOn;
+  const lensCol = on ? new THREE.Color(1.0, 0.88, 0.7).multiplyScalar(1.7) : new THREE.Color(0.5, 0.52, 0.55);
   for (const side of [1, -1]) {
     for (let s = side > 0 ? 8 : 23; s < L - 6; s += 30) {
       if (!free(s, side, 2)) continue;
       take(s, side, 2);
       const hw = hwAt(s);
-      const m = at(s, side * (hw + 0.75));
-      lampMats.push(m);
+      // Local +x points at the road.
+      const m = at(s, side * (hw + 0.75), KERB_H, side > 0 ? Math.PI : 0);
+      putF('light', m);
       pass.push({ s, d: side * (hw + 0.75), size: 0 });
-      glow.push(v3(0, 4.35, 0).applyMatrix4(m));
-      pools.push(at(s, side * (hw - 1.2), 0.03));
+      const lens = m.clone().multiply(new THREE.Matrix4().makeTranslation(LIGHT_ARM - 0.1, LIGHT_H + 0.035, 0));
+      const lp = v3().setFromMatrixPosition(lens);
+      glowOf(lp).quadXZ(lens, 0.66, 0.24, lensCol, true);
+      glow.push(lp.clone().setY(lp.y - 0.08));
+      pools.push(at(s, side * (hw + 0.75 - LIGHT_ARM + 0.1), 0.03));
     }
   }
-  {
-    const post = mergeGeometries([
-      new THREE.CylinderGeometry(0.17, 0.22, 0.7, 10).translate(0, 0.35, 0),
-      new THREE.CylinderGeometry(0.06, 0.09, 3.6, 8).translate(0, 2.4, 0),
-      new THREE.CylinderGeometry(0.12, 0.07, 0.18, 8).translate(0, 4.08, 0),
-      new THREE.CylinderGeometry(0.06, 0.34, 0.3, 4).rotateY(Math.PI / 4).translate(0, 4.78, 0),
-      new THREE.SphereGeometry(0.06, 8, 6).translate(0, 4.98, 0),
-    ])!;
-    const lantern = new THREE.CylinderGeometry(0.27, 0.17, 0.5, 4, 1).rotateY(Math.PI / 4).translate(0, 4.4, 0);
-    const on = sky.lampsOn;
-    const glass = new THREE.MeshStandardMaterial({
-      color: on ? 0xffffff : 0xcfd4d6,
-      emissive: on ? new THREE.Color(0xffc274).multiplyScalar(1.1) : new THREE.Color(0x000000),
-      roughness: 0.15,
-      metalness: 0.1,
-      transparent: !on,
-      opacity: on ? 1 : 0.75,
-    });
-    disp.push(glass);
-    instanced(post, dark, lampMats);
-    instanced(lantern, glass, lampMats, false);
-    if (on && glow.length) {
-      const g = new THREE.BufferGeometry().setFromPoints(glow);
-      // A slight round halo over the lantern head (user: the 2.2 m bright one looked fake; then the box-shaped glass
-      // bloomed into a rectangle once the halo was small, so the glass glows less and the halo covers the head).
-      const halo = haloTexture();
-      disp.push(halo);
-      const m = new THREE.PointsMaterial({ color: new THREE.Color(0xffc98a).multiplyScalar(0.6), map: halo, size: 2.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-      scene.add(new THREE.Points(g, m));
-      const pg = new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2);
-      const pm = new THREE.MeshBasicMaterial({ map: halo, color: new THREE.Color(0xffc07a).multiplyScalar(0.42), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
-      const pi = instanced(pg, pm, pools, false);
-      if (pi) pi.renderOrder = 1;
-      disp.push(g, m, pm);
-    }
+  if (on && glow.length) {
+    const g = new THREE.BufferGeometry().setFromPoints(glow);
+    // A slight soft halo under the LED head (gaussian, no hard rim) and a light pool on the road below it.
+    const halo = haloTexture();
+    disp.push(halo);
+    const m = new THREE.PointsMaterial({ color: new THREE.Color(0xffd6a0).multiplyScalar(0.55), map: halo, size: 2.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    scene.add(new THREE.Points(g, m));
+    const pg = new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2);
+    const pm = new THREE.MeshBasicMaterial({ map: halo, color: new THREE.Color(0xffcf96).multiplyScalar(0.42), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
+    const pi = instanced(pg, pm, pools, false);
+    if (pi) pi.renderOrder = 1;
+    disp.push(g, m, pm);
   }
 
   // Road signs.
   const signs: THREE.Matrix4[][] = Array.from({ length: SIGN_KINDS }, () => []);
-  const signPosts: THREE.Matrix4[] = [];
   const addSign = (s: number, side: number, kinds: number[]): void => {
     const hw = hwAt(s);
     const d = side * (hw + 0.5);
-    signPosts.push(at(s, d));
+    putF('sign-post', at(s, d));
     kinds.forEach((k, i) => signs[k]!.push(at(s, d, KERB_H + 2.3 - i * 0.78)));
   };
   for (const c of crossings) for (const side of [1, -1]) addSign(c - 8, side, [6]);
@@ -1062,68 +1110,73 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       instanced(plane(false), fm, signs[k]!);
       instanced(plane(true), bm, signs[k]!);
     }
-    instanced(new THREE.CylinderGeometry(0.035, 0.035, 2.75, 6).translate(0, 1.375, 0), galv, signPosts);
   }
 
-  // Traffic lights at the crossings (showing green, of course).
+  // Traffic lights at the crossings (showing green, of course): hooded heads on a backboard, the lenses glow.
   {
-    const posts: THREE.Matrix4[] = [];
-    const heads: THREE.Matrix4[] = [];
+    const lenses: [number, THREE.Color][] = [
+      [0.8, new THREE.Color(0x3a0d0b)],
+      [0.5, new THREE.Color(0x3a2a08)],
+      [0.2, new THREE.Color(0x36ff8a).multiplyScalar(2.4)],
+    ];
     for (const c of crossings) {
       for (const side of [1, -1]) {
         const hw = hwAt(c);
-        posts.push(at(c - 3.5, side * (hw + 0.6)));
-        heads.push(at(c - 3.5, side * (hw + 0.6), KERB_H + 3.1));
+        putF('signal-pole', at(c - 3.5, side * (hw + 0.6)));
+        const head = at(c - 3.5, side * (hw + 0.6), KERB_H + 2.6);
+        putF('signal-head', head);
+        for (const [y, col] of lenses) {
+          const lm = head.clone().multiply(new THREE.Matrix4().makeTranslation(0, y, 0.135));
+          glowOf(v3().setFromMatrixPosition(lm)).disc(lm, 0.1, col);
+        }
       }
     }
-    instanced(new THREE.CylinderGeometry(0.06, 0.07, 3.3, 8).translate(0, 1.65, 0), dark, posts);
-    instanced(new THREE.BoxGeometry(0.34, 1.0, 0.26), dark, heads);
-    const lens = (y: number, color: number, k: number): void => {
-      const g = new THREE.CircleGeometry(0.1, 14).translate(0, y, 0.135);
-      const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), toneMapped: k <= 1 });
-      disp.push(m);
-      instanced(g, m, heads, false);
-    };
-    lens(0.3, 0x3a0d0b, 1);
-    lens(0, 0x3a2a08, 1);
-    lens(-0.3, 0x36ff8a, 2.4);
   }
 
-  // Trees in planters, bins, bollards, hydrants and benches.
+  // Trees in planters, bins, bollards, hydrants and benches; bins at the alley mouths.
   {
     const trees: THREE.Matrix4[] = [];
-    const bins: THREE.Matrix4[] = [];
-    const bollards: THREE.Matrix4[] = [];
-    const hydrants: THREE.Matrix4[] = [];
-    const benches: THREE.Matrix4[] = [];
     for (const side of [1, -1]) {
       let s = rng.range(5, 30);
       while (s < L - 5) {
         const hw = hwAt(s);
         const sw = sidewalkAt(s);
         const roll = rng.next();
+        const h = hash01(Math.round(s * 10), side + 5);
         if (roll < 0.34 && free(s, side, 2.5)) {
           take(s, side, 2.5);
-          trees.push(at(s, side * (hw + 2.0), KERB_H, rng.range(0, 6.28), rng.range(0.85, 1.15)));
+          const yaw = rng.range(0, 6.28);
+          const sc = rng.range(0.85, 1.15);
+          trees.push(at(s, side * (hw + 2.0), KERB_H, yaw, sc));
+          putF(h < 0.6 ? 'planter-concrete' : 'planter-corten', at(s, side * (hw + 2.0), KERB_H, Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2)));
           pass.push({ s, d: side * (hw + 2.0), size: 0.5 });
         } else if (roll < 0.52 && free(s, side, 0.6)) {
           take(s, side, 0.6);
-          bins.push(at(s, side * (hw + 0.75)));
+          putF('bin', at(s, side * (hw + 0.75), KERB_H, h * 6.28));
         } else if (roll < 0.66 && free(s, side, 3.5)) {
           take(s, side, 3.5);
-          for (let k = -1.5; k <= 1.5; k += 1.5) bollards.push(at(s + k, side * (hw + 0.45)));
+          for (let k = -1.5; k <= 1.5; k += 1.5) putF('bollard', at(s + k, side * (hw + 0.45)));
         } else if (roll < 0.76 && free(s, side, 0.6)) {
           take(s, side, 0.6);
-          hydrants.push(at(s, side * (hw + 0.6)));
-        } else if (roll < 0.9 && free(s, side, 1.2)) {
-          take(s, side, 1.2);
-          // Back to the buildings, facing the street.
-          benches.push(at(s, side * (hw + sw - 0.7), KERB_H, side > 0 ? -Math.PI / 2 : Math.PI / 2));
+          putF(h < 0.5 ? 'hydrant' : 'hydrant-aged', at(s, side * (hw + 0.6), KERB_H, side > 0 ? Math.PI / 2 : -Math.PI / 2));
+        } else if (roll < 0.9 && free(s, side, 1.2, 'wall')) {
+          take(s, side, 1.2, 'wall');
+          // Back to the buildings, facing the street (the slats' back is on their -z).
+          const m = at(s, side * (hw + sw - 0.7), KERB_H, side > 0 ? Math.PI / 2 : -Math.PI / 2);
+          putF('bench-frame', m);
+          putF('bench', m.clone().multiply(new THREE.Matrix4().makeTranslation(1.16, 0, 0)));
         }
         s += rng.range(8, 22);
       }
     }
-    const planter = new THREE.BoxGeometry(1.3, 0.5, 1.3).translate(0, 0.25, 0);
+    for (const a of alleys) {
+      if (!free(a.s, a.side, 1.2, 'wall')) continue;
+      take(a.s, a.side, 1.2, 'wall');
+      const d = a.side * (hwAt(a.s) + sidewalkAt(a.s) - 0.45);
+      const h = hash01(Math.round(a.s * 10), a.side + 9);
+      const n = h < 0.5 ? 2 : 1;
+      for (let k = 0; k < n; k++) putF(h * 7 % 1 < 0.5 ? 'can-rust' : 'can', at(a.s + (k - (n - 1) / 2) * 0.75, d, KERB_H, h * 40 + k * 2));
+    }
     const trunk = new THREE.CylinderGeometry(0.1, 0.15, 2.8, 7).translate(0, 1.9, 0);
     const crown = mergeGeometries([
       new THREE.IcosahedronGeometry(1.45, 1).scale(1, 1.15, 1).translate(0, 4.3, 0),
@@ -1132,38 +1185,69 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     ])!;
     const leaf = new THREE.MeshStandardMaterial({ color: sky.lampsOn ? 0x2a3d22 : 0x4d6d35, roughness: 0.9, flatShading: true });
     const bark = new THREE.MeshStandardMaterial({ color: 0x4a3b2e, roughness: 0.95 });
-    const stone = new THREE.MeshStandardMaterial({ color: 0x9d9990, roughness: 0.92 });
-    const green = new THREE.MeshStandardMaterial({ color: 0x24402e, roughness: 0.5, metalness: 0.4 });
-    const red = new THREE.MeshStandardMaterial({ color: 0xb3261e, roughness: 0.45, metalness: 0.3 });
-    const wood = new THREE.MeshStandardMaterial({ color: 0x7a5534, roughness: 0.8 });
-    disp.push(leaf, bark, stone, green, red, wood);
-    instanced(planter, stone, trees);
+    disp.push(leaf, bark);
     instanced(trunk, bark, trees);
     instanced(crown, leaf, trees);
-    instanced(new THREE.CylinderGeometry(0.3, 0.27, 0.95, 12).translate(0, 0.475, 0), green, bins);
-    instanced(new THREE.CylinderGeometry(0.09, 0.11, 0.95, 8).translate(0, 0.475, 0), dark, bollards);
-    instanced(
-      mergeGeometries([
-        new THREE.CylinderGeometry(0.15, 0.18, 0.62, 10).translate(0, 0.31, 0),
-        new THREE.SphereGeometry(0.15, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.62, 0),
-        new THREE.CylinderGeometry(0.06, 0.06, 0.42, 6).rotateZ(Math.PI / 2).translate(0, 0.42, 0),
-      ])!,
-      red,
-      hydrants,
-    );
-    instanced(
-      mergeGeometries([
-        new THREE.BoxGeometry(1.7, 0.07, 0.48).translate(0, 0.46, 0),
-        new THREE.BoxGeometry(1.7, 0.42, 0.06).translate(0, 0.74, 0.24),
-      ])!,
-      wood,
-      benches,
-    );
-    instanced(
-      mergeGeometries([new THREE.BoxGeometry(0.08, 0.46, 0.5).translate(-0.75, 0.23, 0), new THREE.BoxGeometry(0.08, 0.46, 0.5).translate(0.75, 0.23, 0)])!,
-      dark,
-      benches,
-    );
+  }
+
+  // Furniture cells (own pieces and the scanned ones from the dress pack) and their glow meshes.
+  const furnDist = quality.scenery >= 0.8 ? FURN_DIST : FURN_DIST_LOW;
+  const furnChunks: typeof chunks = [];
+  {
+    const pieces = furniturePieces();
+    const pl = packLayers();
+    const furnCells = new Map<string, CityGeo>();
+    // Potted plants (leaf cards with a cutout) draw with their own material variant.
+    const cutCells = new Map<string, CityGeo>();
+    for (const p of pendingFurn) {
+      const e = p.m.elements;
+      let src: THREE.BufferGeometry;
+      let layers: readonly number[];
+      const own = pieces[p.name];
+      if (own) {
+        src = own.geo;
+        layers = own.layers;
+      } else {
+        if (!dressPack) continue;
+        let g = dressGeos.get(p.name);
+        if (!g) dressGeos.set(p.name, (g = dressPack.geometry(p.name)));
+        src = g;
+        layers = pl[p.name]!;
+      }
+      const k = `${Math.floor(e[12]! / CELL)},${Math.floor(e[14]! / CELL)}`;
+      const cells = p.name === 'plant' ? cutCells : furnCells;
+      let c = cells.get(k);
+      if (!c) cells.set(k, (c = new CityGeo()));
+      c.addMesh(src, layers, p.m);
+      if (import.meta.env.DEV) dressLog.push([p.name, e[12]!, e[13]!, e[14]!, e[8]!, e[10]!]);
+    }
+    const add = (mesh: THREE.Mesh, g: THREE.BufferGeometry): void => {
+      mesh.matrixAutoUpdate = false;
+      scene.add(mesh);
+      disp.push(g);
+      const bb = g.boundingBox!;
+      const ctr = bb.getCenter(v3());
+      furnChunks.push({ mesh, cx: ctr.x, cz: ctr.z, r: Math.hypot(bb.max.x - bb.min.x, bb.max.z - bb.min.z) / 2 });
+    };
+    const cutMat = cutCells.size ? cityMaterial(sky, quality.scenery >= 0.8 ? 512 : 256, false, true) : null;
+    if (cutMat) disp.push(cutMat, { dispose: releaseCityArrays });
+    for (const [cells, mat] of [[furnCells, cityMat], [cutCells, cutMat]] as const) {
+      if (!mat) continue;
+      for (const c of cells.values()) {
+        const g = c.build();
+        const m = new THREE.Mesh(g, mat);
+        m.castShadow = mat === cityMat;
+        m.receiveShadow = true;
+        add(m, g);
+      }
+    }
+    const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+    disp.push(glowMat);
+    for (const c of glowCells.values()) {
+      if (c.empty) continue;
+      const g = c.build();
+      add(new THREE.Mesh(g, glowMat), g);
+    }
   }
 
   // Dressing cells on the same material: they add no shader, only triangles near the camera.
@@ -1194,6 +1278,10 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       for (const c of dressChunks) {
         _c.set(c.cx, camera.y, c.cz);
         c.mesh.visible = Math.max(0, _c.distanceTo(camera) - c.r) < dressDist;
+      }
+      for (const c of furnChunks) {
+        _c.set(c.cx, camera.y, c.cz);
+        c.mesh.visible = Math.max(0, _c.distanceTo(camera) - c.r) < furnDist;
       }
     },
     dispose() {

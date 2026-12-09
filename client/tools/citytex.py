@@ -142,10 +142,21 @@ DRESS = [('dress-gutter', 'modular_metal_gutter', 'modular_metal_gutter', 0),
          ('dress-light', 'security_light', 'security_light', 0),
          ('dress-ubox-a', 'utility_box_01', 'utility_box_01', 0),
          ('dress-ubox-b', 'utility_box_02', 'utility_box_02', 0)]
+DRESS += [('dress-hydrant', 'fire_hydrant', 'fire_hydrant', 0),
+          ('dress-hydrant-aged', 'fire_hydrant', 'fire_hydrant_aged', 0),
+          ('dress-bench-wood', 'modular_street_seating', 'modular_street_seating_timber', 0),
+          ('dress-can', 'metal_trash_can', 'metal_trash_can', 0),
+          ('dress-can-rust', 'metal_trash_can', 'metal_trash_can_rust', 0),
+          ('dress-chair-flat', 'outdoor_table_chair_set_01', 'outdoor_table_chair_set_01_chair', 40),
+          ('dress-table-flat', 'outdoor_table_chair_set_01', 'outdoor_table_chair_set_01_table', 40),
+          ('dress-pot', 'potted_plant_02', 'potted_plant_02_pot', 0)]
 for name, id, base, blur in DRESS:
     t = os.path.join(SRC, 'ph', id, 'textures', base)
-    arm = Image.open(t + '_arm_1k.jpg').convert('RGB')
-    ao, rough, _ = arm.split()
+    if os.path.exists(t + '_arm_1k.jpg'):
+        ao, rough, _ = Image.open(t + '_arm_1k.jpg').convert('RGB').split()
+    else:
+        rough = grey(t + '_rough_1k.jpg')
+        ao = Image.new('L', rough.size, 255)
     col = Image.open(t + '_diff_1k.jpg').convert('RGB')
     col = Image.composite(col, Image.new('RGB', col.size, 0), ao.resize(col.size).point(lambda v: int(80 + v * 175 / 255)))
     nor = Image.open(t + '_nor_gl_1k.jpg')
@@ -159,6 +170,36 @@ for name, file in [('dress-ac', 'ac-front.png'), ('dress-ac-rust', 'ac-front-rus
     # Only the casing (the picture also holds the wall brackets and the drain hose under it).
     im = Image.open(os.path.join(DRESS_PICS, file)).convert('RGB').crop((12, 0, 492, 272))
     layers.append((name, im, black, Image.new('L', im.size, 140), Image.new('RGB', im.size, (128, 128, 255)), [1, 1], None))
+
+# Street furniture (step 5). Leaf cards with a cutout: the 1k jpg lost its alpha, so the mask's R channel (unused on
+# dressing layers) carries one made from the black ground around the leaves; the shader discards below 0.5.
+t = os.path.join(SRC, 'ph', 'potted_plant_02', 'textures', 'potted_plant_02_leaves')
+leaf = Image.open(t + '_diff_1k.jpg').convert('RGB')
+r, g, b = leaf.split()
+cut = g.point(lambda v: 255 if v > 70 else 0).filter(ImageFilter.MinFilter(5))
+layers.append(('dress-leaves-cut', leaf, cut, grey(t + '_rough_1k.jpg'), Image.open(t + '_nor_gl_1k.jpg'), [1, 1], None))
+layers.append(('dress-soil', Image.new('RGB', (64, 64), (52, 40, 30)), black, Image.new('L', (64, 64), 235), Image.new('RGB', (64, 64), (128, 128, 255)), [1, 1], None))
+
+
+def repaint(id, paint):
+    # A chipped painted-metal scan repainted: the paint (bright, low saturation) takes the new colour with the scan's
+    # shading, the chips (bare metal, rust) stay as they are.
+    c = Image.open(acg(id, 'Color')).convert('RGB')
+    lum = c.convert('L')
+    mask = lum.point(lambda v: max(0, min(255, int((v - 150) * 4))))
+    shade = lum.point(lambda v: int(150 + v * 105 / 255))
+    tint = Image.merge('RGB', [shade.point(lambda v, k=k: int(v * k / 255)) for k in paint])
+    return Image.composite(tint, c, mask)
+
+
+# Tiling materials for the furniture built in code (uv in metres / m): dark and green paint, galvanised steel,
+# corten and concrete planters.
+for name, colour, id, m in [('mat-paint', repaint('PaintedMetal012', (46, 49, 52)), 'PaintedMetal012', 1.0),
+                            ('mat-paint-green', repaint('PaintedMetal012', (36, 62, 46)), 'PaintedMetal012', 1.0),
+                            ('mat-galv', Image.open(acg('Metal032', 'Color')), 'Metal032', 1.0),
+                            ('mat-corten', Image.open(acg('Rust009', 'Color')), 'Rust009', 1.5),
+                            ('mat-concrete', Image.open(acg('Concrete034', 'Color')).convert('RGB').point(lambda v: int(v * 0.8)), 'Concrete034', 2.0)]:
+    layers.append((name, colour, black, grey(acg(id, 'Roughness')), Image.open(acg(id, 'NormalGL')), [m, m], None))
 
 def grid(images, size, mode):
     rows = (len(images) + COLS - 1) // COLS

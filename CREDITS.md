@@ -136,3 +136,12 @@ Baked by `client/tools/citytex.py` into `client/public/env/city/`.
   [Security Light](https://polyhaven.com/a/security_light) by Maximilian Schuster,
   [Utility Box 01](https://polyhaven.com/a/utility_box_01) and [Utility Box 02](https://polyhaven.com/a/utility_box_02)
   by James Ray Cock; all Poly Haven, CC0.
+- Street furniture (same bake as the dressing; street lights, signals, bollards, litter bins, planters and the bench
+  frames are our own shapes with the materials below): [Fire Hydrant](https://polyhaven.com/a/fire_hydrant) by Gonçalo
+  Felício, the bench slats of [Modular Street Seating](https://polyhaven.com/a/modular_street_seating) by Stuart
+  Attenborrow, [Metal Trash Can](https://polyhaven.com/a/metal_trash_can) by GurJas Studios,
+  [Outdoor Table Chair Set 01](https://polyhaven.com/a/outdoor_table_chair_set_01) by James Ray Cock and
+  [Potted Plant 02](https://polyhaven.com/a/potted_plant_02) by Rico Cilliers (Poly Haven, CC0); materials
+  [Painted Metal 012](https://ambientcg.com/view?id=PaintedMetal012) (repainted dark and green),
+  [Metal 032](https://ambientcg.com/view?id=Metal032), [Rust 009](https://ambientcg.com/view?id=Rust009) and
+  [Concrete 034](https://ambientcg.com/view?id=Concrete034) (ambientCG, CC0).

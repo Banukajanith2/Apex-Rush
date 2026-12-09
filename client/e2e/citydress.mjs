@@ -32,6 +32,18 @@ const MESHES = [
   ['floodlight', 'security_light', ['security_light', 'security_light_glass'], ['security_light', 'security_light_bulb', 'security_light_glass'], 70, false],
   ['ubox-a', 'utility_box_01', ['utility_box_01_box'], ['utility_box_01'], 160, true],
   ['ubox-b', 'utility_box_02', ['utility_box_02'], ['utility_box_02'], 180, true],
+  // Street furniture (step 5): hydrants (the chain is dropped: 14k triangles of thin links), one straight bench
+  // with a back from the modular seating kit, a metal bin, a cafe table with two chairs, a potted plant.
+  ['hydrant', 'fire_hydrant', ['fire_hydrant', 'fire_hydrant_cap_01', 'fire_hydrant_cap_02', 'fire_hydrant_cap_03'], ['fire_hydrant'], 320, true],
+  ['hydrant-aged', 'fire_hydrant', ['fire_hydrant_aged', 'fire_hydrant_cap_01_aged', 'fire_hydrant_cap_02_aged', 'fire_hydrant_cap_03_aged'], ['fire_hydrant_aged'], 320, true],
+  // The bench's timber slats (its cast frame stalls the simplifier: the game builds that from painted metal).
+  ['bench', 'modular_street_seating', ['seat', 'seat_back'], ['modular_street_seating_timber'], 120, false],
+  ['can', 'metal_trash_can', ['metal_trash_can', 'metal_trash_can_lid', 'metal_trash_can_handle_left', 'metal_trash_can_handle_right'], ['metal_trash_can'], 260, true],
+  ['can-rust', 'metal_trash_can', ['metal_trash_can_rust', 'metal_trash_can_rust_lid', 'metal_trash_can_rust_handle_left', 'metal_trash_can_rust_handle_right'], ['metal_trash_can_rust'], 260, true],
+  ['terrace', 'outdoor_table_chair_set_01', ['outdoor_table_chair_set_01_chair_01', 'outdoor_table_chair_set_01_table', 'outdoor_table_chair_set_01_chair_02'],
+    ['outdoor_table_chair_set_01_chair', 'outdoor_table_chair_set_01_table'], [1100, 450], true, [0.5, 0.5]],
+  ['plant', 'potted_plant_02', ['potted_plant_02_pot', 'potted_plant_02_leaves'], ['potted_plant_02_pot', 'potted_plant_02_leaves'], [80, 380], false],
+  ['plant-dirt', 'potted_plant_02', ['potted_plant_02_dirt'], ['potted_plant_02_pot'], 30, false, [0.5, 0.5]],
 ];
 
 const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -41,8 +53,8 @@ page.on('console', (m) => m.type() === 'error' && console.error(m.text()));
 await page.goto('http://localhost:5180/tools/citydress.html');
 await page.waitForFunction(() => window.dressBakeReady, null, { timeout: 120000 });
 await page.evaluate(() => window.dressBake.begin());
-for (const [name, id, nodes, mats, tris, base, flat] of MESHES) {
-  console.log(await page.evaluate((m) => window.dressBake.mesh(m), { name, ...asset(id), nodes, mats, tris, base, flat }));
+for (const [name, id, nodes, mats, tris, base, flat, flatGroups] of MESHES) {
+  console.log(await page.evaluate((m) => window.dressBake.mesh(m), { name, ...asset(id), nodes, mats, tris, base, flat, flatGroups }));
 }
 // The aircon unit: a 10-triangle box with a picture of the real unit on its front (tools/citytex.py packs the
 // pictures as texture layers, from <download folder>/../dress/).

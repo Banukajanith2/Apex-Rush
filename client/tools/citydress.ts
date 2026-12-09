@@ -16,8 +16,8 @@ interface MeshInput {
   bin: string;
   /** Nodes to take (a mesh matches if it or an ancestor has this name). */
   nodes: string[];
-  /** Triangles per material group. */
-  tris: number;
+  /** Triangles per material group (one budget for all groups, or one each). */
+  tris: number | number[];
   /** Source material names to keep, in group order (others are dropped, e.g. alpha-blended grilles). */
   mats: string[];
   /** Move the base to y = 0 and centre x/z (single props); assemblies keep their own origin. */
@@ -29,6 +29,8 @@ interface MeshInput {
    * texture seams, and every vertex samples this uv of a blurred paint layer.
    */
   flat?: [number, number];
+  /** Only these material groups are flat (default: all of them when `flat` is set). */
+  flatGroups?: number[];
 }
 
 async function parseGltf(json: string, bin: string, files: Record<string, string> | null): Promise<THREE.Group> {
@@ -134,7 +136,8 @@ window.dressBake = {
     scene.updateMatrixWorld(true);
     const parts: THREE.BufferGeometry[] = [];
     const before: number[] = [];
-    for (const mat of m.mats) {
+    for (const [mi, mat] of m.mats.entries()) {
+      const tris = Array.isArray(m.tris) ? m.tris[mi]! : m.tris;
       const bits: THREE.BufferGeometry[] = [];
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
@@ -150,7 +153,8 @@ window.dressBake = {
       });
       const merged = mergeGeometries(keep)!;
       before.push(merged.getIndex()!.count / 3);
-      parts.push(m.flat ? paint(await simplify(merged, m.tris, m.flat), m.flat) : await simplify(merged, m.tris));
+      const flat = m.flat && (!m.flatGroups || m.flatGroups.includes(mi)) ? m.flat : undefined;
+      parts.push(flat ? paint(await simplify(merged, tris, flat), flat) : await simplify(merged, tris));
     }
     const g = mergeGeometries(parts.map((p) => (p.index ? p : mergeVertices(p, 1e-6))), true)!;
     if (m.scale) g.scale(m.scale, m.scale, m.scale);

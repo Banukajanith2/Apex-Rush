@@ -54,6 +54,30 @@ const OLD_L0 = BAKED.length;
 
 export const CITY_FACADE_TEXTURES = ['city/facade-c.jpg', 'city/facade-m.jpg', 'city/facade-n.jpg'];
 const SHOP0 = OLD_L0 + OLD_NAMES.length;
+const CUT_LAYER = BAKED.findIndex((l) => l.name === 'dress-leaves-cut');
+
+/**
+ * The ground-floor unit the shader shows at unit `x` (0-based along the front) of a building with seed `sd`: the shop
+ * index (cityShops SHOPS). Same integer maths as the shader's shopPick and its neighbour rules.
+ */
+export function shopUnit(x: number, sd: number): number {
+  const pick = (x: number): number => {
+    let h = (Math.imul((x + 1024) >>> 0, 73856093) ^ Math.imul(sd + 1, 19349663)) >>> 0;
+    h = (h ^ (h >>> 16)) >>> 0;
+    h = Math.imul(h, 0x7feb352d) >>> 0;
+    h = (h ^ (h >>> 15)) >>> 0;
+    h = Math.imul(h, 0x846ca68b) >>> 0;
+    h = (h ^ (h >>> 16)) >>> 0;
+    if ((h & 1023) >= 563) return ((h >>> 10) >>> 0) % REAL_SHOPS;
+    const j = (h >>> 20) & 1023;
+    return j < 410 ? SHOP_COUNT - 2 : j < 737 ? SHOP_COUNT - 1 : j < 881 ? REAL_SHOPS : REAL_SHOPS + 1;
+  };
+  let k = pick(x);
+  const kl = pick(x - 1);
+  if (k < REAL_SHOPS && kl < REAL_SHOPS) k = x % 2 === 0 ? SHOP_COUNT - 2 : SHOP_COUNT - 1;
+  else if (k === kl) k = k === SHOP_COUNT - 2 ? SHOP_COUNT - 1 : SHOP_COUNT - 2;
+  return k;
+}
 
 export interface FacadeTheme {
   name: string;
@@ -245,7 +269,7 @@ export function releaseCityArrays(): void {
  * The building material. Attributes: uv (in modules / tiles), tile (first layer), seed, kit (variants, wall layer,
  * wall metres). At night a hashed share of kit windows and office bays light up; storefronts are always lit.
  */
-export function cityMaterial(sky: SkyStyle, colourSize: number, interiors: boolean): THREE.MeshStandardMaterial {
+export function cityMaterial(sky: SkyStyle, colourSize: number, interiors: boolean, cutout = false): THREE.MeshStandardMaterial {
   const arr = cityArrays(colourSize);
   if (interiors && !rooms) rooms = roomArray();
   const night = sky.lampsOn ? (sky.sky ? 0.8 : 1.5) : 0;
@@ -325,12 +349,18 @@ float cityHash(vec2 c) {
   c = mod(c, 97.0);
   return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453);
 }
-// Ground-floor unit: a shop 45% of the time, else (weighted) an entrance, stone with windows, or a shutter.
+// Ground-floor unit: a shop 45% of the time, else (weighted) an entrance, stone with windows, or a shutter. Integer
+// hash, the same as shopUnit() on the CPU (Downtown puts cafe tables in front of the cafes).
+uint shopHash(float x, float sd) {
+  uint h = uint(int(x) + 1024) * 73856093u ^ uint(int(sd) + 1) * 19349663u;
+  h ^= h >> 16u; h *= 0x7feb352du; h ^= h >> 15u; h *= 0x846ca68bu; h ^= h >> 16u;
+  return h;
+}
 float shopPick(float x, float sd) {
-  float h = cityHash(vec2(x + sd * 7.0, sd));
-  if (h >= 0.55) return floor(fract(h * 7.31) * ${REAL_SHOPS}.0);
-  float j = fract(h * 13.7);
-  return j < 0.4 ? ${SHOP_COUNT - 2}.0 : j < 0.72 ? ${SHOP_COUNT - 1}.0 : j < 0.86 ? ${REAL_SHOPS}.0 : ${REAL_SHOPS + 1}.0;
+  uint h = shopHash(x, sd);
+  if ((h & 1023u) >= 563u) return float((h >> 10u) % ${REAL_SHOPS}u);
+  uint j = (h >> 20u) & 1023u;
+  return j < 410u ? ${SHOP_COUNT - 2}.0 : j < 737u ? ${SHOP_COUNT - 1}.0 : j < 881u ? ${REAL_SHOPS}.0 : ${REAL_SHOPS + 1}.0;
 }
 vec3 cNor; vec2 cWuv; vec3 cWNor; float cWall; float cRough; float cLight; float cLayer; float cSign; vec3 cCol; float cRoomLod; bool cShop;`,
       )
@@ -360,6 +390,11 @@ vec3 cNor; vec2 cWuv; vec3 cWNor; float cWall; float cRough; float cLight; float
   vec2 gy = dFdy(vMod);
   vec4 col = textureGrad(cityC, vec3(vMod, ti), gx, gy);
   vec3 msk = textureGrad(cityM, vec3(vMod, ti), gx, gy).rgb;
+  // Leaf cards: the mask's R is their cutout (tools/citytex.py). Only in the cutout variant: a discard in the
+  // shared material turns off early depth tests for every building.
+  #ifdef CITY_CUT
+  if (ti == ${CUT_LAYER}.0 && msk.r < 0.5) discard;
+  #endif
   cNor = textureGrad(cityN, vec3(vMod, ti), gx, gy).rgb * 2.0 - 1.0;
   cRough = msk.g;
   cLight = msk.b;
@@ -459,7 +494,7 @@ vec3 cNor; vec2 cWuv; vec3 cWNor; float cWall; float cRough; float cLight; float
 }`,
       );
   };
-  if (interiors) mat.defines = { CITY_ROOMS: '' };
-  mat.customProgramCacheKey = () => 'apex-city-arrays' + (interiors ? '-rooms' : '');
+  mat.defines = { ...(interiors ? { CITY_ROOMS: '' } : {}), ...(cutout ? { CITY_CUT: '' } : {}) };
+  mat.customProgramCacheKey = () => 'apex-city-arrays' + (interiors ? '-rooms' : '') + (cutout ? '-cut' : '');
   return mat;
 }
