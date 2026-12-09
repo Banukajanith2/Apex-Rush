@@ -30,6 +30,12 @@ export class ParticleSystem {
   private readonly grav: Float32Array;
   private readonly drag: Float32Array;
   private readonly base: Float32Array;
+  /** Rotation (rad), spin (rad/s) and atlas tile per particle. */
+  private readonly rot: Float32Array;
+  private readonly spin: Float32Array;
+  private readonly tile: Float32Array;
+  private readonly aRot: THREE.BufferAttribute;
+  private readonly aTile: THREE.BufferAttribute;
   private readonly aPos: THREE.BufferAttribute;
   private readonly aCol: THREE.BufferAttribute;
   private readonly aSize: THREE.BufferAttribute;
@@ -38,13 +44,17 @@ export class ParticleSystem {
   /** Scales spawn counts (quality setting). */
   density = 1;
 
-  constructor(capacity: number, additive: boolean, private readonly texture: THREE.Texture = softDotTexture()) {
+  /** `tiles` > 1: the texture is a tiles x tiles atlas; every particle picks a tile and spins slowly. */
+  constructor(capacity: number, additive: boolean, private readonly texture: THREE.Texture = softDotTexture(), private readonly tiles = 1) {
     this.cap = capacity;
     this.pos = new Float32Array(capacity * 3);
     this.vel = new Float32Array(capacity * 3);
     this.col = new Float32Array(capacity * 4);
     this.base = new Float32Array(capacity * 3);
     this.size = new Float32Array(capacity);
+    this.rot = new Float32Array(capacity);
+    this.spin = new Float32Array(capacity);
+    this.tile = new Float32Array(capacity);
     this.life = new Float32Array(capacity);
     this.maxLife = new Float32Array(capacity);
     this.s0 = new Float32Array(capacity);
@@ -59,22 +69,32 @@ export class ParticleSystem {
     geo.setAttribute('position', this.aPos);
     geo.setAttribute('color', this.aCol);
     geo.setAttribute('size', this.aSize);
+    this.aRot = new THREE.BufferAttribute(new Float32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage);
+    this.aTile = new THREE.BufferAttribute(new Float32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('rot', this.aRot);
+    geo.setAttribute('tile', this.aTile);
     geo.setDrawRange(0, 0);
     const mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: texture }, scale: { value: 600 } },
+      uniforms: { map: { value: texture }, scale: { value: 600 }, tiles: { value: tiles } },
       vertexShader: /* glsl */ `
-        attribute float size; attribute vec4 color; varying vec4 vColor; uniform float scale;
+        attribute float size; attribute vec4 color; attribute float rot; attribute float tile;
+        varying vec4 vColor; varying float vRot; varying float vTile; uniform float scale;
         void main() {
-          vColor = color;
+          vColor = color; vRot = rot; vTile = tile;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_PointSize = size * scale / max(-mv.z, 0.1);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
-        uniform sampler2D map; varying vec4 vColor;
+        uniform sampler2D map; uniform float tiles; varying vec4 vColor; varying float vRot; varying float vTile;
         void main() {
-          vec4 t = texture2D(map, gl_PointCoord);
-          gl_FragColor = vec4(vColor.rgb, vColor.a * t.a);
+          vec2 p = gl_PointCoord - 0.5;
+          float c = cos(vRot), s = sin(vRot);
+          p = vec2(c * p.x - s * p.y, s * p.x + c * p.y) + 0.5;
+          if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) discard;
+          vec2 cell = vec2(mod(vTile, tiles), floor(vTile / tiles));
+          vec4 t = texture2D(map, (p + cell) / tiles);
+          gl_FragColor = vec4(vColor.rgb * t.rgb, vColor.a * t.a);
           if (gl_FragColor.a < 0.004) discard;
         }`,
       transparent: true,
@@ -112,6 +132,11 @@ export class ParticleSystem {
     this.a0[i] = spec.alpha;
     this.grav[i] = spec.gravity;
     this.drag[i] = spec.drag;
+    if (this.tiles > 1) {
+      this.rot[i] = Math.random() * Math.PI * 2;
+      this.spin[i] = (Math.random() - 0.5) * 1.6;
+      this.tile[i] = Math.floor(Math.random() * this.tiles * this.tiles);
+    }
   }
 
   update(dt: number): void {
@@ -119,6 +144,8 @@ export class ParticleSystem {
     const P = this.aPos.array as Float32Array;
     const C = this.aCol.array as Float32Array;
     const S = this.aSize.array as Float32Array;
+    const R = this.aRot.array as Float32Array;
+    const Ti = this.aTile.array as Float32Array;
     for (let i = 0; i < this.cap; i++) {
       if (this.life[i]! <= 0) continue;
       this.life[i] -= dt;
@@ -143,6 +170,9 @@ export class ParticleSystem {
       C[o4 + 2] = this.base[i3 + 2]!;
       C[o4 + 3] = this.a0[i]! * (1 - t) * Math.min(1, t * 8);
       S[n] = this.s0[i]! + (this.s1[i]! - this.s0[i]!) * t;
+      this.rot[i]! += this.spin[i]! * dt;
+      R[n] = this.rot[i]!;
+      Ti[n] = this.tile[i]!;
       n++;
     }
     this.live = n;
@@ -154,6 +184,7 @@ export class ParticleSystem {
     this.aCol.addUpdateRange(0, n * 4);
     this.aSize.clearUpdateRanges();
     this.aSize.addUpdateRange(0, n);
+    this.aRot.needsUpdate = this.aTile.needsUpdate = true;
   }
 
   get count(): number {

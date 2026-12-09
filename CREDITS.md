@@ -78,3 +78,8 @@ SOFTWARE.
 
 ## Libraries
 - three.js (MIT), postprocessing (Zlib), Vite (MIT), N8AO ambient occlusion by N8python (ISC).
+
+## Effects
+
+- Smoke puffs (`img/fx/smoke.webp`): smoke_04, 05, 07 and 08 from the [Particle Pack](https://kenney.nl/assets/particle-pack)
+  by Kenney (www.kenney.nl), CC0 (public domain); packed into one atlas with the brightness turned into alpha.

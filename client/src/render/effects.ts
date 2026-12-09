@@ -4,6 +4,7 @@ import { ParticleSystem, TrailRibbon, type ParticleSpec } from './particles';
 import type { CarView } from './carView';
 import type { ChaseCamera } from './chaseCamera';
 import { TyreMarks } from './tyreMarks';
+import { smokeAtlasTexture } from './textures';
 import { Debris } from './debris';
 import { Sparks } from './sparks';
 
@@ -20,8 +21,8 @@ const BOOST = spec({ color: 0x52f2ff, life: 0.35, size0: 0.5, size1: 0.1, alpha:
 // Wall hits: white-hot and orange sparks, a short fire flash at the contact, concrete dust, flying debris.
 const FIRE_FLASH = spec({ color: 0xff8a30, life: 0.09, size0: 1.8, size1: 0.6, alpha: 0.9, drag: 12 });
 const FIRE_CORE = spec({ color: 0xfff2c8, life: 0.06, size0: 1.1, size1: 0.4, alpha: 1, drag: 12 });
-const WALL_DUST = spec({ color: 0xa8a296, life: 1, size0: 0.6, size1: 2.8, alpha: 0.22, gravity: -0.4, drag: 2.4 });
-const CRASH_SMOKE = spec({ color: 0xc8c6cc, life: 1, size0: 0.5, size1: 2.6, alpha: 0.16, gravity: -1.2, drag: 2.4 });
+const WALL_DUST = spec({ color: 0xa8a296, life: 1.2, size0: 0.8, size1: 3.4, alpha: 0.34, gravity: -0.4, drag: 2.4 });
+const CRASH_SMOKE = spec({ color: 0xd0ced4, life: 1.3, size0: 0.8, size1: 3.6, alpha: 0.3, gravity: -1.2, drag: 2.2 });
 /** Bits of plastic, carbon, glass and trim (the car's own paint is added per car). */
 const DEBRIS_COLORS = [0x1a1b1e, 0x2c2e33, 0x4a4d52, 0x9fb7c4, 0x0e0f10];
 
@@ -31,7 +32,8 @@ const _side = new THREE.Vector3();
 const _back = new THREE.Vector3();
 
 export class Effects {
-  readonly smoke = new ParticleSystem(900, false);
+  /** Smoke and dust: billowy puffs from a 2x2 atlas, each turning slowly. */
+  readonly smoke = new ParticleSystem(900, false, smokeAtlasTexture(), 2);
   readonly glow = new ParticleSystem(1800, true);
   /** Debris from wall hits: 3D shards that tumble, bounce on the road and shrink away. */
   readonly debris = new Debris(360);
@@ -166,7 +168,7 @@ export class Effects {
         if (grounded) {
           for (const c of view.model.rearContacts) {
             for (const fwd of [0, 2.6]) {
-              if (!this.chance(0.18)) continue;
+              if (!this.chance(0.3)) continue;
               _v.copy(c).applyMatrix4(m).addScaledVector(view.forward, fwd);
               this.smoke.emit(_v.x, _v.y + 0.25, _v.z, (Math.random() - 0.5) * 2.5 + view.forward.x * st.v * 0.4, 0.8 + Math.random(), (Math.random() - 0.5) * 2.5 + view.forward.z * st.v * 0.4, this.crashSmokeFx);
             }

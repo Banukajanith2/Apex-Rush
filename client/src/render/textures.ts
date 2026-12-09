@@ -702,3 +702,17 @@ export function nitroBottleTexture(): THREE.CanvasTexture {
   g.fillText('NITROUS OXIDE · APEX RUSH', lx + 12, ly + lh - 6);
   return finish(c, true, false);
 }
+
+let smokeAtlas: THREE.Texture | null = null;
+/**
+ * Smoke puffs: a 2x2 atlas (`public/img/fx/smoke.webp`) made from four smoke sprites of Kenney's Particle Pack
+ * (CC0), converted from brightness-on-black to white puffs whose alpha is the density (see CREDITS.md).
+ * Particles pick a tile and spin slowly, so no two puffs look alike. Loaded once per page.
+ */
+export function smokeAtlasTexture(): THREE.Texture {
+  if (!smokeAtlas) {
+    smokeAtlas = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}img/fx/smoke.webp`);
+    smokeAtlas.colorSpace = THREE.SRGBColorSpace;
+  }
+  return smokeAtlas;
+}
