@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createSample, hasSurface, sampleTrack, ROAD_KERB, TrackFlag, type Track, type TrackSample } from '@apex/shared';
-import { onGround, roadIsWet, type SkyStyle, type ThemeStyle } from './themes';
+import { onGround, padColor, roadIsWet, type SkyStyle, type ThemeStyle } from './themes';
 import { inTyreRun, tyreWallRuns } from './tyreWalls';
 import { roadPhoto, worldDetail } from './photoDetail';
 import { buildKickers } from './kickers';
@@ -273,7 +273,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   disposables.push(boostTex);
   const boostMat = new THREE.MeshBasicMaterial({
     map: boostTex,
-    color: new THREE.Color(theme.pad).multiplyScalar(2.4),
+    color: new THREE.Color(padColor(sky)).multiplyScalar(2.4),
     transparent: true,
     toneMapped: false,
     depthWrite: false,

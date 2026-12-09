@@ -14,8 +14,6 @@ export interface ThemeStyle {
   steel: number;
   /** Architectural accent light (LED strips under the rail, gantry boards). */
   led: number;
-  /** Boost pad chevrons: a saturated colour of its own per map (Downtown's pale LED colour read as a pale slab). */
-  pad: number;
   /** Rumble strip colours. */
   rumbleA: number;
   rumbleB: number;
@@ -71,7 +69,6 @@ export const THEMES: Record<ThemeId, ThemeStyle> = {
     concrete: 0xb9b6ae,
     steel: 0x8d939b,
     led: 0x9fdcff,
-    pad: 0x3dff8a,
     rumbleA: 0xb8302a,
     rumbleB: 0xe6e3dc,
     hazard: 'cone',
@@ -85,7 +82,6 @@ export const THEMES: Record<ThemeId, ThemeStyle> = {
     concrete: 0x75767a,
     steel: 0x5e646c,
     led: 0x39d2ff,
-    pad: 0x39d2ff,
     rumbleA: 0x1e2024,
     rumbleB: 0xd9d6cc,
     hazard: 'block',
@@ -99,7 +95,6 @@ export const THEMES: Record<ThemeId, ThemeStyle> = {
     concrete: 0xc4ad95,
     steel: 0x8a8076,
     led: 0xffb05a,
-    pad: 0xff6a1a,
     rumbleA: 0xb33a26,
     rumbleB: 0xeee3d0,
     hazard: 'barrel',
@@ -113,7 +108,6 @@ export const THEMES: Record<ThemeId, ThemeStyle> = {
     concrete: 0xb4afa6,
     steel: 0x23272b,
     led: 0xffcf8a,
-    pad: 0xff2e88,
     rumbleA: 0xb8302a,
     rumbleB: 0xe6e3dc,
     hazard: 'cone',
@@ -197,4 +191,9 @@ export function sunDirection(sky: SkyStyle): [number, number, number] {
   const el = ((sky.sky?.elevation ?? 40) * Math.PI) / 180;
   const az = ((sky.sky?.azimuth ?? 210) * Math.PI) / 180;
   return [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)];
+}
+
+/** Boost pads and kicker LEDs on every map (user, 2026-12-10): orange by day and at dusk, cyan at night. */
+export function padColor(sky: SkyStyle): number {
+  return sky.sky ? 0xff6a1a : 0x39d2ff;
 }
