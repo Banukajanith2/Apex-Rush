@@ -11,8 +11,10 @@ export const TIME_TRIAL_SEED = 7;
 /**
  * Bumped when a physics or track change makes old recordings replay off their line. 2: cars steer freely in loops
  * (Neon). 3: barrels moved out of the coin and bottle lines (all tracks but Downtown, where none moved). 2026-12-09.
+ * 4: wall hits cost speed by angle and speed and the car swings round over time (2026-12-09): a lap that never
+ * touched a wall replays the same, so older ghosts are checked with `ghostReplays` instead of being dropped.
  */
-export const GHOST_PHYSICS = 3;
+export const GHOST_PHYSICS = 4;
 
 /** A recorded lap: the state at the lap start plus the input stream. Replayed through stepCar. */
 export interface GhostData {
@@ -133,6 +135,25 @@ export class GhostPlayer {
     if (!this.car.falling) collectBottles(this.car, this.track, this.bottles, this.stats);
     this.i++;
   }
+}
+
+/**
+ * Whether a recorded lap still replays as a full lap with today's physics: the replay crosses the line on its
+ * last frame, not before and not short of it (a physics change that touched the lap sends it off its line).
+ */
+export function ghostReplays(data: GhostData, track: Track): boolean {
+  const p = new GhostPlayer(data, track);
+  const L = track.length;
+  let prev = p.distance;
+  while (!p.done) {
+    p.tick();
+    if (p.car.falling) return false;
+    const d = p.distance;
+    if (!p.done && d >= L) return false; // finished early
+    if (p.done) return prev < L && d >= L - 0.05;
+    prev = d;
+  }
+  return false;
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

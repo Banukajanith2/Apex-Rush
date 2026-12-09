@@ -9,7 +9,7 @@ import type { PeerId, Transport } from './transport.js';
  * places the grid itself, so mixed versions would start 14 m apart) and Sunset as a canyon, 7 barrels out of the
  * coin and bottle lines (every client places them itself).
  */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 export const MAX_PLAYERS = 3;
 /** A guest that has not heard from a host by then reports the room as not found. */
 export const JOIN_TIMEOUT_MS = 26_000;

@@ -21,7 +21,7 @@ export interface TrackDef {
   theme: ThemeId;
   defaultTime: TimeOfDay;
   layout: Layout;
-  /** Buildings line the road: the barriers can't be cleared, a steep fast hit scrapes like any other. */
+  /** Buildings line the road (street scenery: kerbs, pavements, a tunnel). Barriers hold on every track. */
   solidWalls?: boolean;
 }
 

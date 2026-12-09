@@ -5,7 +5,7 @@ import { SIM_DT } from './constants.js';
 import { createInput, decodeFrame, encodeFrame, quantizeInput } from './input.js';
 import { LocalRaceSession, type RaceConfig } from './race.js';
 import { BotDriver } from './bot.js';
-import { GhostPlayer, GhostRecorder, fromBase64, toBase64 } from './ghost.js';
+import { GhostPlayer, GhostRecorder, fromBase64, ghostReplays, toBase64 } from './ghost.js';
 import { RacerProgress, driveTick } from './progress.js';
 import { buildTrack, createSample, sampleTrack } from './track/track.js';
 import { NEON, SKYLINE, SUNSET } from './tracks/index.js';
@@ -59,19 +59,38 @@ describe('car step', () => {
     expect(Math.abs(c.d)).toBeLessThan(9);
   });
 
-  it('goes over the rail on a steep, fast hit', () => {
+  it('never goes over the barrier: a steep, fast hit crashes into it and loses most of the speed', () => {
     const c = createCarState();
     placeCar(c, 20, 0, 40);
     c.yawOffset = 0.6;
     const inp = createInput();
     inp.throttle = 1;
-    let fell = false;
+    let crash = false;
+    let after = Infinity;
     for (let i = 0; i < 60; i++) {
       stepCar(c, inp, sky, carStats('rookie'), SIM_DT);
-      if (c.events & CarEvent.FELL) fell = true;
+      expect(c.falling).toBe(false);
+      if (c.events & CarEvent.CRASH && !crash) { crash = true; after = c.v; }
     }
-    expect(fell).toBe(true);
-    expect(c.falling).toBe(true);
+    expect(crash).toBe(true);
+    expect(after).toBeLessThan(40 * 0.5);
+  });
+
+  it('nearly stops on a square hit at full speed, keeps its speed on a glancing touch', () => {
+    const hit = (yaw: number, v: number) => {
+      const c = createCarState();
+      placeCar(c, 20, 0, v);
+      c.yawOffset = yaw;
+      const inp = createInput();
+      let before = c.v;
+      for (let i = 0; i < 600 && !(c.events & CarEvent.WALL); i++) { before = c.v; stepCar(c, inp, sky, carStats('apex'), SIM_DT); }
+      expect(c.events & CarEvent.WALL).toBeTruthy();
+      return c.v / before;
+    };
+    expect(hit(1.3, 45)).toBeLessThan(0.06);
+    expect(hit(0.08, 45)).toBeGreaterThan(0.85);
+    // The same 30 deg hit costs a bigger share at full speed than at low speed.
+    expect(hit(0.52, 45)).toBeLessThan(hit(0.52, 12) - 0.1);
   });
 
   it('keeps its heading with no input: no steering assist', () => {
@@ -94,22 +113,23 @@ describe('car step', () => {
   });
 
   it('respawns where it fell, standing still', () => {
+    // Rolling into a gap too slowly to clear it.
+    const sun = buildTrack(SUNSET);
+    const g = sun.gaps[0]!;
     const c = createCarState();
-    placeCar(c, 600, 0, 40);
-    c.yawOffset = 0.7;
+    placeCar(c, g.s0 - 3, 0, 6);
     const inp = createInput();
-    inp.throttle = 1;
-    const progress = new RacerProgress(sky);
+    const progress = new RacerProgress(sun);
     progress.init(c.s);
     let fellAt = -1;
     let respawned = false;
     for (let i = 0; i < 60 * 4 && !respawned; i++) {
-      const res = driveTick(c, progress, inp, sky, carStats('rookie'), SIM_DT);
+      const res = driveTick(c, progress, inp, sun, carStats('rookie'), SIM_DT);
       if (c.falling && fellAt < 0) fellAt = c.fallS;
       if (res === 1) respawned = true;
     }
     expect(respawned).toBe(true);
-    expect(Math.abs(c.s - fellAt)).toBeLessThan(60);
+    expect(Math.abs(c.s - fellAt)).toBeLessThan(150); // moved back before the gap's kicker run-up
     expect(c.d).toBeCloseTo(0, 1);
   });
 
@@ -411,6 +431,11 @@ describe('ghost', () => {
     expect(player.car.s).toBeCloseTo(end.s, 6);
     expect(player.car.d).toBeCloseTo(end.d, 6);
     expect(player.car.v).toBeCloseTo(end.v, 6);
+    // Still a full lap under today's physics; a lap whose inputs no longer drive it round is caught.
+    expect(ghostReplays(lap2!, s.track)).toBe(true);
+    const bytes = fromBase64(lap2!.frames);
+    for (let i = 0; i < bytes.length; i += 2) bytes[i] = 0; // no throttle anywhere
+    expect(ghostReplays({ ...lap2!, frames: toBase64(bytes) }, s.track)).toBe(false);
   });
 });
 

@@ -173,6 +173,7 @@ export class RaceScreen {
       deps.audio.hornAt(dist, right.dot(to.normalize()) * 0.8);
     };
     this.effects = new Effects(rc.world.scene, rc.camera, rc.views, s.racers, deps.trailColor);
+    this.effects.setLight({ day: 1, dusk: 0.6, night: 0.3 }[s.config.timeOfDay] ?? 1);
     this.effects.setDensity(deps.renderer.profile.particles);
     const isTT = setup.config.mode === 'timetrial';
     this.hud = new Hud(s, {

@@ -91,10 +91,6 @@ export const PASS_COOLDOWN = 4;
 /** Speedometer scale: m/s to the displayed km/h (arcade exaggeration). */
 export const SPEEDO_SCALE = 4.4;
 
-/** Hitting a wall steeper than this heading (sin of angle) above OVER_RAIL_SPEED sends the car over the rail. */
-export const OVER_RAIL_ANGLE = 0.3;
-export const OVER_RAIL_SPEED = 24;
-
 // Side routes and catch-up items (nitro in seconds of boost; tank units depend on the car).
 /** One nitro bottle (side kickers, inside of tight bends, gap-kicker edges). */
 export const BOTTLE_NITRO = 0.6;

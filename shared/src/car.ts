@@ -20,6 +20,11 @@ export const CarEvent = {
   BUMP: 2048,
   /** Pulled out of a slipstream: the slingshot started. */
   SLINGSHOT: 4096,
+  /** A hard hit (wall, barrier, roadblock): most of the speed is gone. eventStrength = speed into it (m/s). */
+  CRASH: 8192,
+  /** Where the last wall contact was: on the right side (+d), else the left; HIT_FRONT = nose first (roadblock). */
+  HIT_RIGHT: 16384,
+  HIT_FRONT: 32768,
 } as const;
 
 export const TrickKind = { NONE: 0, SPIN: 1, ROLL: 2 } as const;
@@ -82,6 +87,9 @@ export interface CarState {
   slingshot: number;
   /** Strength of the current draft and slingshot, 0-1: smaller for a car faster than the one it follows. */
   towPower: number;
+  /** After a wall hit the car swings round to this heading (yawOffset) over `swingTime` seconds, not in one tick. */
+  swingTo: number;
+  swingTime: number;
   /** Events raised during the last step (CarEvent bits). */
   events: number;
   /** Magnitude for the strongest event (impact speed, air time...). */
@@ -95,7 +103,7 @@ export function createCarState(): CarState {
     airborne: false, airTime: 0, falling: false, fallTime: 0,
     boostTime: 0, slowTime: 0, hazardCooldown: 0,
     trick: 0, trickDir: 1, trickT: 0, pendingTricks: 0, tricksLanded: 0, trickHeld: false, resetHeld: false,
-    lastPad: -1, slip: 0, fallS: 0, blink: 0, steerVis: 0, latAcc: 0, draftTarget: 0, draftSpeed: 0, draftGap: 0, draftD: 0, draft: 0, draftPeak: 0, slingshot: 0, towPower: 1, events: 0, eventStrength: 0,
+    lastPad: -1, slip: 0, fallS: 0, blink: 0, steerVis: 0, latAcc: 0, draftTarget: 0, draftSpeed: 0, draftGap: 0, draftD: 0, draft: 0, draftPeak: 0, slingshot: 0, towPower: 1, swingTo: 0, swingTime: 0, events: 0, eventStrength: 0,
   };
 }
 
@@ -125,6 +133,7 @@ export function placeCar(c: CarState, s: number, d: number, v = 0): void {
   c.lastPad = -1;
   c.nitroActive = false;
   c.slip = 0;
+  c.swingTime = 0;
 }
 
 /** Max heading change rate (rad/s) at speed v: tighter at low speed, wider at high speed. */
@@ -160,6 +169,46 @@ function endDrift(c: CarState): void {
   if (!c.drifting) return;
   c.nitro = Math.min(K.MAX_NITRO, c.nitro + K.DRIFT_NITRO_PER_S * Math.min(c.driftTime, 5));
   c.drifting = false;
+}
+
+/** Speed into a wall (m/s) from which a hit counts as a crash: big effects, a short stagger. */
+export const CRASH_IMPACT = 9;
+
+/**
+ * A car meets a wall (barrier, ramp flank, roadblock end) heading `into` it (sin of the angle, > 0 = towards it).
+ * The speed across the wall is lost, and the wall's friction takes a share of the speed along it that grows with
+ * the angle and the speed: a glancing touch keeps nearly everything, a 45 deg hit at full speed about a fifth, a
+ * square hit stops the car.
+ */
+function wallImpact(c: CarState, into: number, dt: number, side: number): void {
+  const a = Math.max(0, into);
+  const impact = c.v * a;
+  // Still swinging round from a hit: the nose may still point at the wall, but that hit was already paid for.
+  if (a > 0 && c.swingTime <= 0) {
+    // The share lost grows with the angle and with the speed: a slow nudge keeps most of it, the same angle
+    // at full speed crumples the car.
+    const harsh = 0.45 + 0.5 * Math.min(1, Math.abs(c.v) / 40);
+    const along = Math.sqrt(1 - Math.min(1, a * a));
+    c.v *= along * Math.max(0, 1 - a * harsh);
+    // The car turns away from the wall, less the harder the hit (a crumpled car doesn't rebound), and it takes
+    // time: the rear swings round over a few tenths of a second.
+    swing(c, -c.yawOffset * (impact > CRASH_IMPACT ? 0.15 : 0.3), Math.min(0.7, 0.15 + impact * 0.02));
+    if (impact > CRASH_IMPACT) {
+      c.slowTime = Math.max(c.slowTime, Math.min(1.2, 0.3 + impact * 0.03));
+      c.events |= CarEvent.CRASH;
+    }
+    c.eventStrength = Math.max(c.eventStrength, impact);
+  } else {
+    c.v *= 1 - 0.2 * dt; // rubbing along it
+  }
+  c.events |= CarEvent.WALL | (side > 0 ? CarEvent.HIT_RIGHT : 0);
+  if (c.drifting && impact > 5) endDrift(c);
+}
+
+/** Turn the car to heading `to` (yawOffset) over `time` seconds, easing out. */
+function swing(c: CarState, to: number, time: number): void {
+  c.swingTo = to;
+  c.swingTime = time;
 }
 
 export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats, dt: number): CarState {
@@ -258,6 +307,12 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
     // A loop's sideways shift (so its exit clears its entry) is not a bend to steer through: the car follows it.
     const roadRate = inLoopNow && !c.airborne ? 0 : (S.curvR * c.v) / denom;
     c.yawOffset += (yawRate - roadRate) * dt;
+    if (c.swingTime > 0) {
+      // Swinging round after a wall hit: ease towards the new heading (the driver's steering still adds on top).
+      const k = Math.min(1, dt / c.swingTime) * 1.6;
+      c.yawOffset += (c.swingTo - c.yawOffset) * Math.min(1, k);
+      c.swingTime = Math.max(0, c.swingTime - dt);
+    }
     c.yawOffset = clamp(c.yawOffset, -1.3, 1.3);
   }
   // Loops steer like any road (change lanes, overtake); only the minimum speed below keeps a car going round.
@@ -274,25 +329,17 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
   c.s = wrapS(c.s + ((c.v * Math.cos(c.yawOffset)) / denom) * dt, L);
   sampleTrack(track, c.s, S);
 
-  // ---- Edges: scrape along the wall, or go over the rail when hit steep and fast ----
+  // ---- Edges: the barrier always holds. The hit costs speed by its angle: a glancing touch scrapes along,
+  // a steep hit loses most of it, head-on stops the car. Only barrier-free edges (OPEN_EDGE) drop a car off. ----
   const halfW = S.width / 2 - K.CAR_HALF_WIDTH;
   if (!c.falling && Math.abs(c.d) > halfW) {
     const side = Math.sign(c.d);
     const into = side * Math.sin(c.yawOffset); // > 0 when heading into the wall
-    // A loop's rails always hold (going over one upside down would drop the car out of the sky).
-    const overRail = !track.solidWalls && !inLoopNow && !c.airborne && into > K.OVER_RAIL_ANGLE && c.v > K.OVER_RAIL_SPEED;
-    if ((S.flags & TrackFlag.OPEN_EDGE && !c.airborne) || overRail) {
-      startFall(c, overRail ? 3.5 : 0);
+    if (S.flags & TrackFlag.OPEN_EDGE && !c.airborne) {
+      startFall(c, 0);
     } else if (!c.airborne || c.y < 1.5) {
-      const impact = c.v * Math.max(0, into);
       c.d = side * halfW;
-      const loss = Math.min(0.35, Math.max(0, into) * 1.1) / stats.mass;
-      c.v *= 1 - loss - 0.2 * dt;
-      // Bounce off: heading reflects away from the wall.
-      if (into > 0) c.yawOffset = -c.yawOffset * 0.3;
-      c.events |= CarEvent.WALL;
-      c.eventStrength = Math.max(c.eventStrength, impact);
-      if (c.drifting && impact > 5) endDrift(c);
+      wallImpact(c, into, dt, side);
     }
   }
 
@@ -302,14 +349,9 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
     if (!Number.isNaN(edge)) {
       const push = Math.sign(edge - c.d) || -1; // the way the car is pushed back out
       const into = -push * Math.sin(c.yawOffset); // > 0 when heading into the flank
-      const impact = c.v * Math.max(0, into);
       c.d = edge;
       c.vd = 0;
-      c.v *= 1 - Math.min(0.35, Math.max(0, into) * 1.1) / stats.mass;
-      if (into > 0) c.yawOffset = -c.yawOffset * 0.3;
-      c.events |= CarEvent.WALL;
-      c.eventStrength = Math.max(c.eventStrength, impact);
-      if (c.drifting && impact > 5) endDrift(c);
+      wallImpact(c, into, dt, -push);
     }
   }
 
@@ -452,12 +494,15 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
         const impact = Math.abs(c.v * Math.cos(c.yawOffset));
         c.s = wrapS(b.s - reach, L);
         if (impact > 8) {
-          c.v *= 0.18 * Math.min(1.4, stats.mass);
-          c.yawOffset = open * Math.max(0.3, Math.abs(c.yawOffset) * 0.5);
-          c.slowTime = Math.max(c.slowTime, 0.6);
+          // Concrete doesn't give: the harder the hit, the less is left (a full-speed hit stops the car).
+          c.v *= Math.max(0, 0.32 - impact * 0.011);
+          c.events |= CarEvent.CRASH | CarEvent.HIT_FRONT;
+          swing(c, open * Math.max(0.3, Math.abs(c.yawOffset) * 0.5), 0.45);
+          c.slowTime = Math.max(c.slowTime, Math.min(1.2, 0.3 + impact * 0.03));
           c.eventStrength = Math.max(c.eventStrength, impact);
         } else {
-          if (open * c.yawOffset < 0.3) c.yawOffset = open * 0.3;
+          // Turn the nose towards the open side (gradually; a crash already set the car swinging round).
+          if (open * c.yawOffset < 0.3 && c.swingTime <= 0) swing(c, open * 0.3, 0.3);
           c.v = Math.min(c.v, 8);
           c.vd = c.v * Math.sin(c.yawOffset);
           c.d += c.vd * dt;
@@ -465,10 +510,8 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
       } else {
         // Alongside: pushed back out of the row's end like off a wall.
         const into = -open * Math.sin(c.yawOffset);
-        c.eventStrength = Math.max(c.eventStrength, c.v * Math.max(0, into));
         c.d = open < 0 ? b.d0 - K.CAR_HALF_WIDTH * 0.9 : b.d1 + K.CAR_HALF_WIDTH * 0.9;
-        c.v *= 1 - Math.min(0.35, Math.max(0, into) * 1.1) / stats.mass;
-        if (into > 0) c.yawOffset = -c.yawOffset * 0.3;
+        wallImpact(c, into, dt, -open);
       }
       if (c.eventStrength > 2) c.events |= CarEvent.WALL;
       endDrift(c);

@@ -128,6 +128,25 @@ export class CarView {
    * bounces on landings. Each axis is a damped spring (about 1.5 Hz, a little overshoot), so the body settles
    * like it sits on springs instead of snapping to an angle. The body pivots about a roll centre 0.35 m up.
    */
+  /**
+   * A wall hit kicks the springs. The body's momentum carries on towards the wall after the tyres and the side
+   * stop, so the car rolls onto the hit side (it squats, the far side lifts) and dives onto its nose, then rebounds
+   * through the same damped springs. `side` is +1 for a wall on the right, -1 on the left; `front` = nose first.
+   * `strength` is the speed into the wall (m/s).
+   */
+  wallJolt(side: number, front: boolean, strength: number): void {
+    const sp = this.susp;
+    const k = Math.min(1, strength / 28);
+    if (front) {
+      sp.pitchV -= 1.9 * k; // nose down, tail up
+      sp.rollV += (Math.random() - 0.5) * 0.4 * k;
+    } else {
+      sp.rollV -= side * 2.1 * k; // the hit side goes down (negative roll lowers the right side)
+      sp.pitchV -= 1.0 * k; // the car also brakes hard against the wall
+    }
+    sp.heaveV -= 0.5 * k;
+  }
+
   private suspension(st: CarState, dt: number): void {
     const sp = this.susp;
     const body = this.model.body;
@@ -155,6 +174,8 @@ export class CarView {
       sp.heave += sp.heaveV * h;
     }
     sp.heave = THREE.MathUtils.clamp(sp.heave, -0.08, 0.05);
+    sp.roll = THREE.MathUtils.clamp(sp.roll, -0.2, 0.2);
+    sp.pitch = THREE.MathUtils.clamp(sp.pitch, -0.16, 0.1);
     const rc = 0.35;
     body.rotation.set(sp.pitch, 0, sp.roll);
     body.position.set(rc * Math.sin(sp.roll), sp.heave + rc * (2 - Math.cos(sp.roll) - Math.cos(sp.pitch)), -rc * Math.sin(sp.pitch));

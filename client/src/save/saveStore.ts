@@ -1,4 +1,4 @@
-import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, TIME_TRIAL_SEED, GHOST_PHYSICS, SOLO_GRID_BACK, cleanProfile, countStars, earnedTitles, levelOf, newProfile, type Profile, cleanStats, cleanUpgrades, cleanNitro, cleanVinyl, cleanWheels, isFactoryWheels, type WheelSetup, vinylRank, vinylsFor, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
+import { buildTrack, getTrackDef, ghostReplays, CAMPAIGN_LENGTH, CARS, EMPTY_STATS, TIME_TRIAL_SEED, GHOST_PHYSICS, SOLO_GRID_BACK, cleanProfile, countStars, earnedTitles, levelOf, newProfile, type Profile, cleanStats, cleanUpgrades, cleanNitro, cleanVinyl, cleanWheels, isFactoryWheels, type WheelSetup, vinylRank, vinylsFor, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
 import type { Quality } from '../render/renderer';
 import { cleanLog, emptyLog, type MpLog } from '../net/matchLog';
 import type { CameraMode } from '../render/chaseCamera';
@@ -186,7 +186,14 @@ export function migrate(raw: Record<string, unknown>): SaveData {
     if (g.progress.unwrapped < 0 && g.progress.unwrapped > -SOLO_GRID_BACK + 1) continue;
     // Recorded before free steering in loops or before the barrels left the pickup lines: the replay would leave its
     // line or hit a moved barrel. Downtown changed in neither.
-    if (track !== 'downtown' && (g.physics ?? 1) < GHOST_PHYSICS) continue;
+    if (track !== 'downtown' && (g.physics ?? 1) < 3) continue;
+    // Recorded before today's wall hits: kept if the lap still replays as a full lap (it never touched a wall).
+    if ((g.physics ?? 1) < GHOST_PHYSICS) {
+      if (!stillReplays(track, g)) continue;
+      out.ghosts[track] = { ...g, physics: GHOST_PHYSICS };
+      out.bestLaps[track] = best;
+      continue;
+    }
     out.ghosts[track] = g;
     out.bestLaps[track] = best;
   }
@@ -261,5 +268,15 @@ export class LocalStorageSaveStore implements SaveStore {
   reset(): SaveData {
     localStorage.removeItem(this.key);
     return defaultSave();
+  }
+}
+
+/** A time-trial ghost replayed on its time-trial track (see `startTimeTrial`: forward, hazards 0.3, seed 7). */
+function stillReplays(trackId: string, g: GhostData): boolean {
+  try {
+    const track = buildTrack(getTrackDef(trackId), { reversed: false, hazardDensity: 0.3, seed: TIME_TRIAL_SEED });
+    return ghostReplays(g, track);
+  } catch {
+    return false;
   }
 }
