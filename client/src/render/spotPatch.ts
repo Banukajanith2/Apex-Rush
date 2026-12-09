@@ -45,3 +45,9 @@ export function addSpotLine(m: THREE.Material, key: string, line: string, unifor
  * materials behave normally in races (where spot 0 is a headlight).
  */
 export const sunOnCar = { value: 1 };
+
+/**
+ * Guard for the 'headlights' lines: headlights are the only spots with decay 1 in a race, so other spots (decay 2,
+ * such as the Downtown start lights on the grid) keep their full strength on cars, coins and kickers.
+ */
+export const HEADLIGHT_ONLY = 'if ( spotLight.decay < 1.5 )';

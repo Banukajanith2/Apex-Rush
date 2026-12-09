@@ -155,12 +155,12 @@ export interface RaceSession {
   totalCoins(): number;
 }
 
-const GRID_SPACING = 9;
+export const GRID_SPACING = 9;
 /** Multiplayer: once the first player finishes, the others have this long before results are final. */
 export const MP_FINISH_GRACE = 30;
 /** Singleplayer: seconds after the player finishes before the results (cars still racing get estimated times). */
 export const FINISH_GRACE = 2.5;
-const GRID_LANES = [-4, 4, 0];
+export const GRID_LANES = [-4, 4, 0];
 /**
  * A car alone on the grid (time trial) starts this far before the line: at 6 m the chase camera sat under the start
  * gantry and cut off its LED board (user).

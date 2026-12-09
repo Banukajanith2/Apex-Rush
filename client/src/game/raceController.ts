@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { addSpotLine, sunOnCar } from '../render/spotPatch';
+import { addSpotLine, HEADLIGHT_ONLY, sunOnCar } from '../render/spotPatch';
 import { BotDriver, CARS, LocalRaceSession, SIM_DT, SLINGSHOT_TIME, createInput, type RaceConfig, type RaceEvent, type Racer } from '@apex/shared';
 import { buildWorld, type World } from '../render/world';
 import { CarView } from '../render/carView';
@@ -196,7 +196,7 @@ const HEADLIGHT_ON_CARS = 0.12;
  * bloomed into a glare block. The road and scenery keep the full light.
  */
 function dimHeadlightsOn(m: THREE.Material): void {
-  addSpotLine(m, 'headlights', `directLight.color *= ${HEADLIGHT_ON_CARS.toFixed(2)};`);
+  addSpotLine(m, 'headlights', `${HEADLIGHT_ONLY} directLight.color *= ${HEADLIGHT_ON_CARS.toFixed(2)};`);
 }
 
 /**
