@@ -8,6 +8,12 @@ import type { Track } from './track/track.js';
 /** Time trials always run on this seed (it places the hazards), so their ghosts replay on the same track. */
 export const TIME_TRIAL_SEED = 7;
 
+/**
+ * Bumped when a physics change makes old recordings replay off their line. 2: cars steer freely in loops
+ * (2026-12-09); only Neon has a loop, so older Neon ghosts are dropped on load.
+ */
+export const GHOST_PHYSICS = 2;
+
 /** A recorded lap: the state at the lap start plus the input stream. Replayed through stepCar. */
 export interface GhostData {
   version: 1;
@@ -17,6 +23,8 @@ export interface GhostData {
   upgrades?: CarUpgrades;
   color: number;
   seed: number;
+  /** GHOST_PHYSICS when recorded; missing = 1. */
+  physics?: number;
   /** Lap time in seconds (ticks * SIM_DT). */
   lapTime: number;
   start: CarState;
@@ -62,6 +70,7 @@ export class GhostRecorder {
       ...(upgrades ? { upgrades: { ...upgrades } } : {}),
       color,
       seed,
+      physics: GHOST_PHYSICS,
       lapTime: this.n * SIM_DT,
       start: { ...this.start },
       progress: { ...this.progress },

@@ -146,6 +146,40 @@ describe('car step', () => {
     expect(c.s).toBeGreaterThan(loop.s1);
   });
 
+  it('steers across the loop like any road: holds its lane hands-off, changes lane on input, never stalls', () => {
+    const neon = buildTrack(NEON);
+    const loop = neon.loops[0]!;
+    const run = (steer: number, brake: boolean): { minD: number; maxD: number; minV: number; wentOver: boolean } => {
+      const c = createCarState();
+      placeCar(c, loop.s0 - 20, 0, 40);
+      const inp = createInput();
+      const r = { minD: 0, maxD: 0, minV: Infinity, wentOver: false };
+      for (let i = 0; i < 60 * 8 && c.s < loop.s1; i++) {
+        const inside = c.s > loop.s0 + 5;
+        inp.steer = inside ? steer : 0;
+        inp.throttle = brake ? 0 : 1;
+        inp.brake = brake ? 1 : 0;
+        stepCar(c, inp, neon, carStats('rookie'), SIM_DT);
+        if (c.falling) r.wentOver = true;
+        if (!inside) continue;
+        r.minD = Math.min(r.minD, c.d);
+        r.maxD = Math.max(r.maxD, c.d);
+        r.minV = Math.min(r.minV, c.v);
+      }
+      return r;
+    };
+    const straight = run(0, false);
+    expect(Math.max(-straight.minD, straight.maxD)).toBeLessThan(0.1);
+    const right = run(1, false);
+    expect(right.maxD).toBeGreaterThan(5);
+    expect(right.wentOver).toBe(false);
+    const left = run(-1, false);
+    expect(left.minD).toBeLessThan(-5);
+    const braking = run(0.3, true);
+    expect(braking.minV).toBeGreaterThan(20);
+    expect(braking.maxD).toBeGreaterThan(2);
+  });
+
   it('falls into the gap when too slow and respawns at a checkpoint', () => {
     const sun = buildTrack(SUNSET);
     const g = sun.gaps[0]!;

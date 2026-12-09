@@ -255,17 +255,15 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
       rate *= 1.3;
     }
     yawRate = steerEff * rate * (c.v < 0 ? -1 : 1);
-    const roadRate = (S.curvR * c.v) / denom;
+    // A loop's sideways shift (so its exit clears its entry) is not a bend to steer through: the car follows it.
+    const roadRate = inLoopNow && !c.airborne ? 0 : (S.curvR * c.v) / denom;
     c.yawOffset += (yawRate - roadRate) * dt;
     c.yawOffset = clamp(c.yawOffset, -1.3, 1.3);
   }
-  if (inLoopNow && !c.airborne) {
-    // Loops are on rails (auto-assist): hold the line through them.
-    c.yawOffset *= 1 - Math.min(1, 6 * dt);
-  }
+  // Loops steer like any road (change lanes, overtake); only the minimum speed below keeps a car going round.
   c.latAcc = c.v * yawRate;
   const prevD = c.d;
-  if (!inLoopNow || c.airborne) c.d += c.v * Math.sin(c.yawOffset) * dt;
+  c.d += c.v * Math.sin(c.yawOffset) * dt;
   c.vd = (c.d - prevD) / dt;
   // Slip angle is visual only (drift pose).
   const slipTarget = c.drifting ? c.driftDir * 0.42 + input.steer * 0.1 : 0;
@@ -281,7 +279,8 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
   if (!c.falling && Math.abs(c.d) > halfW) {
     const side = Math.sign(c.d);
     const into = side * Math.sin(c.yawOffset); // > 0 when heading into the wall
-    const overRail = !track.solidWalls && !c.airborne && into > K.OVER_RAIL_ANGLE && c.v > K.OVER_RAIL_SPEED;
+    // A loop's rails always hold (going over one upside down would drop the car out of the sky).
+    const overRail = !track.solidWalls && !inLoopNow && !c.airborne && into > K.OVER_RAIL_ANGLE && c.v > K.OVER_RAIL_SPEED;
     if ((S.flags & TrackFlag.OPEN_EDGE && !c.airborne) || overRail) {
       startFall(c, overRail ? 3.5 : 0);
     } else if (!c.airborne || c.y < 1.5) {
