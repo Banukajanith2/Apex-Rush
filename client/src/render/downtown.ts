@@ -8,7 +8,6 @@ import {
   layer as layerIndex,
   cityMaterial,
   FACADES,
-  FACADES_N,
   releaseCityArrays,
   ROOF_LAYERS,
   ROOF_METRES,
@@ -32,6 +31,7 @@ import { decalMaterial, kerbMaterial, PAVE_TILE, KERB_TILE, pavementMaterial, TA
 import { haloTexture, softDotTexture } from './textures';
 import { dressWall, DRESS_DIST, DRESS_DIST_LOW, type DressBuilding, type DressWall } from './cityDress';
 import { envPackIfReady } from './envPack';
+import { DISTRICTS, districtAt, districtBlend, districtDesigns, type PaveKind } from './cityDistricts';
 
 /**
  * Downtown: a street circuit between buildings. Kerbs and pavements line the road, buildings stand shoulder to
@@ -52,6 +52,12 @@ const KERB_W = 0.3;
 const TUNNEL_H = 7.6;
 const TUNNEL_EXP = 0.75;
 const MEGA_OUT = 26;
+/** Heritage lantern (Poly Haven street_lamp_01, 3.87 m) scaled up for a street, and its glass box (scaled units). */
+const LANTERN_SCALE = 1.2;
+const LANTERN_GLASS_Y = 3.33;
+const LANTERN_GLASS_R = 0.178;
+const LANTERN_GLASS_W = 0.3;
+const LANTERN_GLASS_H = 0.34;
 const CELL = 180;
 const CULL_DIST = 760;
 
@@ -348,7 +354,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   // Kerbs and pavements
   // ---------------------------------------------------------------------------------------------
   {
-    const pave = { pos: [] as number[], uv: [] as number[], col: [] as number[], idx: [] as number[] };
+    type Strip = { pos: number[]; uv: number[]; col: number[]; idx: number[] };
     const kerb = { pos: [] as number[], uv: [] as number[], col: [] as number[], idx: [] as number[] };
     const step = 2;
     const n = Math.ceil(L / step);
@@ -362,7 +368,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     ];
     const paveSec = (hw: number, sw: number): [number, number, number, number] => [hw + KERB_W, KERB_H, hw + sw, KERB_H];
     // uvs in tiles of the scan's real size: u across (from the centre line), v along the street.
-    const strip = (gb: typeof pave, sec: (hw: number, sw: number) => [number, number, number, number], side: number, tile: number, shade: number): void => {
+    const strip = (gb: Strip, sec: (hw: number, sw: number) => [number, number, number, number], side: number, tile: number, shade: number): void => {
       let prev = -1;
       for (let i = 0; i <= n; i++) {
         const s = (i * L) / n;
@@ -383,11 +389,33 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         prev = i0;
       }
     };
+    // Pavements: each district lays its own paving (cityDistricts.ts); the kind changes at a slab joint on the border.
+    const paves = new Map<PaveKind, Strip>();
+    const paveStrip = (side: number): void => {
+      for (let i = 0; i < n; i++) {
+        const sa = (i * L) / n;
+        const sb = ((i + 1) * L) / n;
+        const kind = DISTRICTS[districtAt((sa + sb) / 2, L)]!.pave;
+        let gb = paves.get(kind);
+        if (!gb) paves.set(kind, (gb = { pos: [], uv: [], col: [], idx: [] }));
+        const i0 = gb.pos.length / 3;
+        for (const s of [sa, sb]) {
+          const f = flatFrame(track, s % L, S);
+          const [d0, y0, d1, y1] = paveSec(f.hw, sidewalkAt(s % L));
+          const a = f.p.clone().addScaledVector(f.r, side * d0).addScaledVector(UP, y0);
+          const b = f.p.clone().addScaledVector(f.r, side * d1).addScaledVector(UP, y1);
+          gb.pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
+          gb.uv.push((side * d0) / PAVE_TILE, s / PAVE_TILE, (side * d1) / PAVE_TILE, s / PAVE_TILE);
+          gb.col.push(1, 1, 1, 1, 1, 1);
+        }
+        gb.idx.push(i0, i0 + 1, i0 + 3, i0, i0 + 3, i0 + 2);
+      }
+    };
     for (const side of [1, -1]) {
       for (const [sec, shade] of kerbSecs) strip(kerb, sec, side, KERB_TILE, shade);
-      strip(pave, paveSec, side, PAVE_TILE, 1);
+      paveStrip(side);
     }
-    const mk = (gb: typeof pave): THREE.BufferGeometry => {
+    const mk = (gb: Strip): THREE.BufferGeometry => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(gb.pos, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(gb.uv, 2));
@@ -396,15 +424,20 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       g.computeVertexNormals();
       return g;
     };
-    const paveMat = pavementMaterial(sky);
+    for (const [kind, gb] of paves) {
+      const paveMat = pavementMaterial(sky, kind);
+      const pg = mk(gb);
+      const pm = new THREE.Mesh(pg, paveMat);
+      pm.receiveShadow = true;
+      scene.add(pm);
+      disp.push(paveMat, pg);
+    }
     const kerbMat = kerbMaterial(sky);
-    const pg = mk(pave);
     const kg = mk(kerb);
-    const pm = new THREE.Mesh(pg, paveMat);
     const km = new THREE.Mesh(kg, kerbMat);
-    pm.receiveShadow = km.receiveShadow = true;
-    scene.add(pm, km);
-    disp.push(paveMat, kerbMat, pg, kg);
+    km.receiveShadow = true;
+    scene.add(km);
+    disp.push(kerbMat, kg);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -419,30 +452,46 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     if (!c) cells.set(k, (c = { geo: new CityGeo(), cx: (i + 0.5) * CELL, cz: (j + 0.5) * CELL }));
     return c.geo;
   };
-  // Designs in a shuffled bag so neighbours differ and every design shows up around the lap.
-  let bag: number[] = [];
-  let last = -1;
-  const nextDesign = (): number => {
+  // Districts (cityDistricts.ts): each picks its designs from its own shuffled bag, so neighbours differ and every
+  // design of the district shows up; near a border the neighbour district's bag is used now and then.
+  const bags: number[][] = DISTRICTS.map(() => []);
+  const lasts: number[] = DISTRICTS.map(() => -1);
+  const nextDesign = (k: number): number => {
+    let bag = bags[k]!;
     if (!bag.length) {
-      bag = Array.from({ length: FACADES_N }, (_, i) => i);
+      bag = bags[k] = [...districtDesigns(k)];
       for (let i = bag.length - 1; i > 0; i--) {
         const j = rng.int(i + 1);
         [bag[i], bag[j]] = [bag[j]!, bag[i]!];
       }
-      if (bag[bag.length - 1] === last) bag.reverse();
+      if (bag[bag.length - 1] === lasts[k]) bag.reverse();
     }
-    last = bag.pop()!;
-    return last;
+    lasts[k] = bag.pop()!;
+    return lasts[k]!;
   };
-  const spec = (o: V3, n: V3, w: number, d: number, design: number, free: boolean): BoxSpec => {
+  // Nearest road distance s for a point (fill blocks take the district of the street they stand behind).
+  const nearestS = (x: number, z: number): number => {
+    let best = Infinity;
+    let bs = 0;
+    for (let i = 0; i < roadPts.length; i += 2) {
+      const dx = roadPts[i]! - x;
+      const dz = roadPts[i + 1]! - z;
+      const d = dx * dx + dz * dz;
+      if (d < best) {
+        best = d;
+        bs = (i / 2) * 8;
+      }
+    }
+    return bs;
+  };
+  const spec = (o: V3, n: V3, w: number, d: number, design: number, free: boolean, shops = 0.5): BoxSpec => {
     const f = FACADES[design]!;
-    // The shop design is picked per unit in the shader; the draw keeps the old random sequence (same city layout).
-    // About half the street buildings get a shop floor, decided by a position hash; the random draws stay as they
-    // were, so the city layout doesn't change.
+    // The shop design is picked per unit in the shader. The district's share of street buildings gets a shop floor,
+    // decided by a position hash.
     const shopOk = !free && !f.lobby && !f.dark;
     if (shopOk) rng.int(6);
-    const half = Math.abs(Math.floor(o.x * 0.37 + o.z * 0.61)) % 2 === 0;
-    const store = shopOk && half ? STORE0 : -1;
+    const pick = hash01(Math.floor(o.x * 3.7), Math.floor(o.z * 6.1));
+    const store = shopOk && pick < shops ? STORE0 : -1;
     const y0 = store >= 0 ? STORE_H : 0;
     const fl = Math.round(rng.range(f.floors[0], f.floors[1] + 0.99));
     return {
@@ -599,7 +648,8 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       // Neighbours overlap by 0.4 m (no gaps on bends): every other front stands 0.15 m back, else the two
       // coplanar fronts z-fight in the overlap (user: "between some buildings some areas look like glitching").
       if (k++ % 2) o.addScaledVector(n, 0.15);
-      const b = spec(o, n, w + 0.4, d, nextDesign(), false);
+      const dk = districtBlend(sc, L, hash01(Math.round(sc * 10), side + 7));
+      const b = spec(o, n, w + 0.4, d, nextDesign(dk), false, DISTRICTS[dk]!.shops);
       place(b);
       if (b.store >= 0) shopFront(b, side, sc, f);
       s += w;
@@ -632,7 +682,8 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         const a = rng.range(-0.25, 0.25) + (rng.chance(0.5) ? 0 : Math.PI / 2);
         const n = v3(Math.cos(a), 0, Math.sin(a));
         const o = v3(cx, 0, cz).addScaledVector(n, -d / 2);
-        place(spec(o, n, w, d, nextDesign(), true));
+        const ns = nearestS(cx, cz);
+        place(spec(o, n, w, d, nextDesign(districtBlend(ns, L, hash01(Math.round(cx), Math.round(cz)))), true));
       }
     }
   }
@@ -1143,15 +1194,52 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     disp.push(halo, g, m);
   }
 
-  // Modern street lights: both sides, staggered, every 30 m, the arm reaching out over the road. Heritage lanterns
-  // come back in the old-town district (step 8 of the Downtown overhaul).
+  // Modern street lights: both sides, staggered, every 30 m, the arm reaching out over the road. The old town has
+  // heritage lanterns instead (user: only there; cityDistricts.ts), closer together and lower.
   const glow: V3[] = [];
   const pools: THREE.Matrix4[] = [];
   const on = sky.lampsOn;
   const lensCol = on ? new THREE.Color(1.0, 0.88, 0.7).multiplyScalar(1.7) : new THREE.Color(0.5, 0.52, 0.55);
+  const heritage = (s: number): boolean => !!dressPack && DISTRICTS[districtAt(s, L)]!.heritage;
+  const lanternGlow: V3[] = [];
+  const lanternPools: THREE.Matrix4[] = [];
+  const lanternCol = new THREE.Color(1.0, 0.74, 0.42).multiplyScalar(1.5);
+  for (const side of [1, -1]) {
+    for (let s = side > 0 ? 6 : 17; s < L - 6; s += 22) {
+      if (!heritage(s) || !free(s, side, 1.5)) continue;
+      const toLine = loopDelta(0, s, L);
+      if (toLine > -70 && toLine < 30) continue;
+      take(s, side, 1.5);
+      const hw = hwAt(s);
+      const m = at(s, side * (hw + 0.6), KERB_H, 0, LANTERN_SCALE);
+      putF('lantern', m);
+      pass.push({ s, d: side * (hw + 0.6), size: 0 });
+      const c = v3(0, LANTERN_GLASS_Y, 0).applyMatrix4(m);
+      if (on) {
+        // The lit glass: a quad just outside each of the four panes.
+        for (let k = 0; k < 4; k++) {
+          const q = m.clone().multiply(new THREE.Matrix4().makeRotationY((k * Math.PI) / 2)).multiply(new THREE.Matrix4().makeTranslation(0, LANTERN_GLASS_Y, LANTERN_GLASS_R));
+          glowOf(c).quadZ(q, LANTERN_GLASS_W, LANTERN_GLASS_H, lanternCol);
+        }
+        lanternGlow.push(c);
+        lanternPools.push(at(s, side * (hw - 1.4), 0.03));
+      }
+    }
+  }
+  if (lanternGlow.length) {
+    const halo = haloTexture();
+    const g = new THREE.BufferGeometry().setFromPoints(lanternGlow);
+    const m = new THREE.PointsMaterial({ color: new THREE.Color(0xffc488).multiplyScalar(0.5), map: halo, size: 1.7, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    scene.add(new THREE.Points(g, m));
+    const pg = new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2);
+    const pm = new THREE.MeshBasicMaterial({ map: halo, color: new THREE.Color(0xffb870).multiplyScalar(0.38), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
+    const pi = instanced(pg, pm, lanternPools, false);
+    if (pi) pi.renderOrder = 1;
+    disp.push(halo, g, m, pm);
+  }
   for (const side of [1, -1]) {
     for (let s = side > 0 ? 8 : 23; s < L - 6; s += 30) {
-      if (!free(s, side, 2)) continue;
+      if (heritage(s) || !free(s, side, 2)) continue;
       // None by the start: the gantry and the towers light it (a warm street light there clashed, user).
       const toLine = loopDelta(0, s, L);
       if (toLine > -70 && toLine < 30) continue;

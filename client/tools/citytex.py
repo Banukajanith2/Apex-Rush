@@ -152,7 +152,8 @@ DRESS += [('dress-hydrant', 'fire_hydrant', 'fire_hydrant', 0),
           ('dress-pot', 'potted_plant_02', 'potted_plant_02_pot', 0),
           ('dress-cage', 'caged_hanging_light', 'caged_hanging_light', 0),
           ('dress-bulkhead', 'industrial_wall_lamp', 'industrial_wall_lamp', 0),
-          ('dress-bulkhead-glass', 'industrial_wall_lamp', 'industrial_wall_lamp_glass', 0)]
+          ('dress-bulkhead-glass', 'industrial_wall_lamp', 'industrial_wall_lamp_glass', 0),
+          ('dress-lantern', 'street_lamp_01', 'street_lamp_01', 0)]
 for name, id, base, blur in DRESS:
     t = os.path.join(SRC, 'ph', id, 'textures', base)
     if os.path.exists(t + '_arm_1k.jpg'):

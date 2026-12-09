@@ -144,12 +144,19 @@ export function loadEnvPack(name: PackName = 'env'): Promise<EnvPack> {
   return p;
 }
 
+/**
+ * Loading-bar weight of a file, in units of a typical texture (~150 KB). Only the big ones are listed: Downtown's
+ * facade grids are ~8.4 MB of its ~11 MB, and counted as one file each the bar stood still while they came in.
+ */
+const FILE_WEIGHT: Record<string, number> = { 'city/facade-c.jpg': 32, 'city/facade-m.jpg': 11, 'city/facade-n.jpg': 13 };
+export const fileWeight = (file: string): number => FILE_WEIGHT[file] ?? 1;
+
 /** Resolves once every file has arrived (starting the downloads that have not started yet). */
-export function envFilesReady(files: readonly string[], onEach?: () => void): Promise<void> {
+export function envFilesReady(files: readonly string[], onEach?: (file: string) => void): Promise<void> {
   return Promise.all(
     files.map((f) => {
       envTexture(f);
-      return arrived.get(f)!.then(() => onEach?.());
+      return arrived.get(f)!.then(() => onEach?.(f));
     }),
   ).then(() => undefined);
 }

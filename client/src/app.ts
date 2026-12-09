@@ -18,7 +18,7 @@ import {
   type TimeOfDay,
 } from '@apex/shared';
 import { GameRenderer } from './render/renderer';
-import { loadEnvPack, preloadEnv, trackAssets, envFilesReady } from './render/envPack';
+import { loadEnvPack, preloadEnv, trackAssets, envFilesReady, fileWeight } from './render/envPack';
 import { THEMES } from './render/themes';
 import { photoSkyFor } from './render/photoSky';
 import { loadingScreen, preloadLoadingShot, type LoadingScreen } from './ui/loadingScreen';
@@ -455,10 +455,11 @@ export class App implements M.MenuCtx, DevHost {
     const frame = (): Promise<void> => new Promise((res) => requestAnimationFrame(() => res()));
     const sky = photoSkyFor(scenery, setup.config.timeOfDay);
     const need = trackAssets(scenery, sky?.file ?? null);
-    const total = need.files.length + (need.pack ? 4 : 0);
+    // The bar counts files, the big ones by their size (fileWeight); between two arrivals it creeps towards what is
+    // still coming (files download side by side), so a big file never looks frozen.
+    const total = need.files.reduce((n, f) => n + fileWeight(f), 0) + (need.pack ? 4 : 0);
     let done = 0;
     let lastArrival = performance.now();
-    // The bar counts files; between two arrivals it creeps towards the next step so a big file never looks frozen.
     let shown = 0;
     const arrived = (n: number): void => {
       done += n;
@@ -467,7 +468,7 @@ export class App implements M.MenuCtx, DevHost {
     ld.progress(0, 'Loading the track');
     const assets = Promise.all([
       need.pack ? loadEnvPack(need.pack).then(() => arrived(4), () => undefined) : null,
-      envFilesReady(need.files, () => arrived(1)),
+      envFilesReady(need.files, (f) => arrived(fileWeight(f))),
     ]).then(() => true);
     // A dead download must not hold the race forever (what is missing pops in when it arrives), but a slow one that
     // still moves is waited for: the race starts anyway only after STALL ms without a file arriving.
@@ -479,8 +480,8 @@ export class App implements M.MenuCtx, DevHost {
           res(false);
         }
         const at = total ? done / total : 1;
-        const next = total ? Math.min(1, (done + 1) / total) : 1;
-        shown = Math.max(shown, at) + (next - Math.max(shown, at)) * 0.04;
+        const next = total ? Math.min(1, (done + Math.max(1, (total - done) * 0.85)) / total) : 1;
+        shown = Math.max(shown, at) + (next - Math.max(shown, at)) * 0.025;
         ld.progress(Math.min(shown, next) * 0.7, 'Loading the track');
       }, 200);
       void assets.then(() => clearInterval(t));

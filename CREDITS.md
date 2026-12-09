@@ -151,6 +151,8 @@ Baked by `client/tools/citytex.py` into `client/public/env/city/`.
   [Ribbed Concrete Wall](https://polyhaven.com/a/ribbed_concrete_wall) by Charlotte Baglioni (Poly Haven, CC0);
   [Tiles 036](https://ambientcg.com/view?id=Tiles036), [Leaking 012 A](https://ambientcg.com/view?id=Leaking012A) and
   [Concrete 034](https://ambientcg.com/view?id=Concrete034) (ambientCG, CC0).
+- Downtown old town: heritage lanterns from [Street Lamp 01](https://polyhaven.com/a/street_lamp_01) by Josh Dean
+  (Poly Haven, CC0; simplified by the same bake, the bulb dropped).
 - Street trees (trunks simplified and leaf-cluster pictures rendered from the scans by the same bake):
   [Tree Small 02](https://polyhaven.com/a/tree_small_02) by Rico Cilliers and
   [Jacaranda Tree](https://polyhaven.com/a/jacaranda_tree) by Rob Tuytel and Rico Cilliers (Poly Haven, CC0); the

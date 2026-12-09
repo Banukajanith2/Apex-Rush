@@ -48,6 +48,8 @@ const MESHES = [
   // Tunnel (step 7): the long caged luminaire for the ceiling row (hangs from its origin) and a bulkhead wall lamp.
   ['tunnel-lamp', 'caged_hanging_light', ['caged_hanging_light'], ['caged_hanging_light'], 900, false],
   ['bulkhead', 'industrial_wall_lamp', ['industrial_wall_lamp'], ['industrial_wall_lamp', 'industrial_wall_lamp_glass'], [140, 60], false],
+  // Old town (step 8): the heritage lantern on its post (the bulb is dropped: the game lights the glass at night).
+  ['lantern', 'street_lamp_01', ['street_lamp_01'], ['street_lamp_01', 'street_lamp_01_glass'], [900, 60], true],
 ];
 
 const browser = await chromium.launch({ args: ['--mute-audio', '--js-flags=--max-old-space-size=8192', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });

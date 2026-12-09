@@ -191,6 +191,8 @@ export function packLayers(): Record<string, number[]> {
     'tree-b-crown': [layer('tree-b-cut')],
     'tunnel-lamp': [layer('dress-cage')],
     bulkhead: [layer('dress-bulkhead'), layer('dress-bulkhead-glass')],
+    // The glass shares the lantern's texture (the scan maps both onto one image).
+    lantern: [layer('dress-lantern'), layer('dress-lantern')],
   };
 }
 

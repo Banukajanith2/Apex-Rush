@@ -15,6 +15,8 @@ const KERB_STONE = 1;
 
 export const CITY_STREET_TEXTURES = [
   'city/pave-c.jpg', 'city/pave-n.jpg', 'city/pave-r.jpg',
+  'city/pave2-c.jpg', 'city/pave2-n.jpg', 'city/pave2-r.jpg',
+  'city/pave3-c.jpg', 'city/pave3-n.jpg', 'city/pave3-r.jpg',
   'city/kerb-c.jpg', 'city/kerb-n.jpg', 'city/kerb-r.jpg',
   'city/tactile-c.jpg', 'city/tactile-n.jpg', 'city/tactile-r.jpg',
   'city/grate.png', 'city/manhole.png',
@@ -43,14 +45,17 @@ function addMacro(mat: THREE.MeshStandardMaterial, metresPerTile: number, size: 
 /** Night (no sky): the street has been rained on, a little glossier. */
 const wetNight = (sky: SkyStyle): boolean => sky.lampsOn && !sky.sky;
 
-export function pavementMaterial(sky: SkyStyle): THREE.MeshStandardMaterial {
+/** Tint per paving (the scans are light and clean: a little city grime; the red grid tiles toned down). */
+const PAVE_TINT: Record<string, number> = { pave: 0xd8d4cc, pave2: 0xc4bcb4, pave3: 0xd0ccc4 };
+
+/** Pavement of one kind (districts lay their own: cityDistricts.ts); every scan is 1.8 m square. */
+export function pavementMaterial(sky: SkyStyle, kind: 'pave' | 'pave2' | 'pave3' = 'pave'): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
-    map: envTexture('city/pave-c.jpg'),
-    normalMap: envTexture('city/pave-n.jpg'),
-    roughnessMap: envTexture('city/pave-r.jpg'),
+    map: envTexture(`city/${kind}-c.jpg`),
+    normalMap: envTexture(`city/${kind}-n.jpg`),
+    roughnessMap: envTexture(`city/${kind}-r.jpg`),
     roughness: wetNight(sky) ? 0.62 : 1,
-    // The scan is a light, clean concrete: a little city grime.
-    color: 0xd8d4cc,
+    color: PAVE_TINT[kind],
     side: THREE.DoubleSide,
     envMapIntensity: 0.5,
   });
