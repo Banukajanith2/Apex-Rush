@@ -342,11 +342,10 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
     if (S.flags & TrackFlag.OPEN_EDGE) {
       // No barrier here: the car leaves the track, driving or flying (a flying car keeps its arc).
       startFall(c, c.airborne ? c.vy : 0);
-    } else if (c.airborne && !holds && c.y > K.WALL_TOP && Math.abs(c.d) < S.width / 2) {
-      // Above the barrier top with its side over it: keep flying. Side kickers run to the wall and leave higher
-      // than the barrier, so going off at the first touch threw cars off that only brushed it (user).
     } else if (c.airborne && !holds && c.y > K.WALL_TOP) {
-      // The car's middle is past the barrier: it carries on over the edge and drops off the track.
+      // Mid-jump the barrier doesn't matter (user): above its top the car flies wherever it goes.
+    } else if (c.airborne && !holds && Math.abs(c.d) > S.width / 2) {
+      // Came down to the barrier's height with its middle outside it: off the track.
       startFall(c, c.vy);
     } else {
       c.d = side * halfW;

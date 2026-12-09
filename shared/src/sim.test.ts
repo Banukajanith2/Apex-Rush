@@ -104,6 +104,21 @@ describe('car step', () => {
       expect(brush.falling).toBe(false);
     }
     expect(brush.airborne).toBe(false);
+    // Mid-jump the barrier doesn't matter: a car out past it that comes back over the road before it is down to the
+    // barrier's height lands on the road.
+    const back = createCarState();
+    placeCar(back, 20, 0, 40);
+    back.d = 10.5;
+    back.yawOffset = -0.3;
+    back.airborne = true;
+    back.y = 3;
+    back.vy = 0;
+    for (let i = 0; i < 120; i++) {
+      stepCar(back, createInput(), sky, carStats('rookie'), SIM_DT);
+      expect(back.falling).toBe(false);
+    }
+    expect(back.airborne).toBe(false);
+    expect(Math.abs(back.d)).toBeLessThan(9);
     // Where there is no barrier (Sunset's open straight) even a low flying car goes off.
     const sunset = buildTrack(SUNSET);
     const c = createCarState();

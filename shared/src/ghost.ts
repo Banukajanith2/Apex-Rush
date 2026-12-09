@@ -14,7 +14,8 @@ export const TIME_TRIAL_SEED = 7;
  * 4: wall hits cost speed by angle and speed and the car swings round over time (2026-12-09): a lap that never
  * touched a wall replays the same, so older ghosts are checked with `ghostReplays` instead of being dropped.
  * 5: side kickers fill the outer lane, perfect landings pay nitro, a car flying over the barrier goes off (2026-12-09); checked the same way.
- * 6: a flying car goes off only once its middle is past the barrier, not at the first touch (2026-12-10); checked the same way.
+ * 6: a flying car ignores the barrier above its top and goes off only if it comes down to the barrier's height outside
+ *    it (2026-12-10); checked the same way.
  */
 export const GHOST_PHYSICS = 6;
 
