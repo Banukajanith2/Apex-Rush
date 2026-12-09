@@ -11,24 +11,26 @@ import type { Track, TrackSample } from './track.js';
  * Right half of the cross section, in the road frame (x right, y up); the left is mirrored:
  *  - the vault: x = A cos(t)^e, y = H sin(t)^e (t 0..pi/2), A = road half width + walkway;
  *  - without a ramp the drivable wall starts at the vault's foot (x = A, y = 0); the road ends at its kerb (hw);
- *  - a ramp is a berm growing out of the corner between floor and vault (user: smooth, like a banked wooden berm,
- *    not a block): its foot moves in from the vault's foot to one lane (TUBE_RAMP_W) in, and the curve from the foot
- *    (flat there, tangent to the floor) to the vault (tangent to it) joins the vault higher up, both by strength k,
- *    which eases 0 -> 1 -> 0 along the ramp. At k = 0 it is the plain corner, so the ramp has no edges at its ends.
- *    The client draws the tunnel's inner surface from this same profile, so ramp and vault are one surface.
+ *  - a ramp fills the whole outer lane (user, after a photo of a banked wooden berm): a deck from the lane line
+ *    (x = tubeLaneLine(hw), flat there on the road) banking up across the lane to the vault, which it meets along
+ *    the vault's own slope. Its strength k eases 0 -> 1 -> 0 along the ramp: the deck lies flat on the road at its
+ *    ends (no edges, the lane stays open) and joins the vault TUBE_JOIN m up in the middle. The deck is nearly
+ *    straight across (short handles), like the berm's planks.
  */
 export const TUBE_WALKWAY = 1.4;
 export const TUBE_VAULT_H = 7.6;
 export const TUBE_VAULT_EXP = 0.75;
 /** A support ramp is one lane wide. */
-export const TUBE_RAMP_W = 4.5;
-const TUBE_JOIN = 3.6;
+/** A support ramp fills the outer one of the road's three lanes, from the lane line (a third of the half width
+ * out: the road texture paints its lane lines at a third and two thirds of the width). */
+export const tubeLaneLine = (hw: number): number => hw / 3;
+const TUBE_JOIN = 4.6;
 /** A support ramp rises to full height over this many metres at each end. */
-export const TUBE_RAMP_EASE = 16;
+export const TUBE_RAMP_EASE = 20;
 /** The ride starts and ends this far inside its tunnel. */
 export const TUBE_INSET = 20;
 /** The walls become drivable over this many metres from each end of the ride (all the way up only in between). */
-export const TUBE_RAMP = 40;
+export const TUBE_RAMP = 25;
 
 const STEP = 0.1;
 const KQ = 40;
@@ -61,14 +63,14 @@ function table(hw: number, kq: number): Table {
     const join = TUBE_JOIN * (kq / KQ);
     // Vault angle at the join height: H sin(t)^e = join.
     t0 = Math.asin(Math.pow(join / TUBE_VAULT_H, 1 / TUBE_VAULT_EXP));
-    foot = A - TUBE_RAMP_W * (kq / KQ);
+    foot = tubeLaneLine(hw);
     const [jx, jy] = vaultAt(A, t0);
     const [ax, ay] = vaultAt(A, t0 + 1e-4);
     const tl = Math.hypot(ax - jx, ay - jy);
     const tx = (ax - jx) / tl, ty = (ay - jy) / tl;
     const chord = Math.hypot(jx - foot, jy);
     // Handle lengths near a circle's (0.55 of the chord) keep the curvature even: the car tilts at a steady rate.
-    const c0 = chord * 0.55, c1 = chord * 0.5;
+    const c0 = chord * 0.2, c1 = chord * 0.3;
     const p1x = foot + c0, p1y = 0;
     const p2x = jx - tx * c1, p2y = jy - ty * c1;
     for (let i = 0; i < 60; i++) {
@@ -106,7 +108,7 @@ function table(hw: number, kq: number): Table {
 }
 
 /** Where the floor ends and the drivable surface starts (|d|), for ramp strength k (< 0: no ramp). */
-export const tubeFoot = (hw: number, k: number): number => hw + TUBE_WALKWAY - TUBE_RAMP_W * Math.max(0, Math.min(1, k));
+export const tubeFoot = (hw: number, k: number): number => (k > 0 ? tubeLaneLine(hw) : hw + TUBE_WALKWAY);
 
 /** Ramp strength k (0..1, or < 0 for no ramp) as two neighbouring table steps and the blend between them: the
  * surface is interpolated between steps, so it changes smoothly along a ramp's rising ends. */
@@ -199,7 +201,7 @@ const _tp: TubePoint = { x: 0, y: 0, a: 0 };
 /** World position of (s, d, y) from a frame sampled at s, following the walls past the floor of a wall ride. */
 export function surfacePoint(track: Track, f: TrackSample, s: number, d: number, y: number, out: { x: number; y: number; z: number }): TubePoint {
   const hw = f.width / 2;
-  if (!(f.flags & 32 /* TrackFlag.TUBE */) || Math.abs(d) <= hw + TUBE_WALKWAY - TUBE_RAMP_W) {
+  if (!(f.flags & 32 /* TrackFlag.TUBE */) || Math.abs(d) <= tubeLaneLine(hw)) {
     _tp.x = d;
     _tp.y = 0;
     _tp.a = 0;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createSample, inRange, loopDelta, Rng, sampleTrack, TrackFlag, tubeFoot, tubeHalfLen, tubePoint, tubeRampK, type Track, type TrackSample, type TubePoint } from '@apex/shared';
+import { createSample, inRange, loopDelta, Rng, sampleTrack, TrackFlag, tubeFoot, tubeHalfLen, tubeJoin, tubePoint, tubeRampK, type Track, type TrackSample, type TubePoint } from '@apex/shared';
 import type { QualityProfile } from './renderer';
 import type { SkyStyle, ThemeStyle } from './themes';
 import {
@@ -53,6 +53,32 @@ const v3 = (x = 0, y = 0, z = 0): V3 => new THREE.Vector3(x, y, z);
 const UP = v3(0, 1, 0);
 const _tl = v3();
 const _tl2 = v3();
+
+/** Wall-ride ramp deck: smooth grey concrete with faint seams across it, amber lines along both edges (v runs from
+ * the lane line, 0, to the wall, 1). */
+function rampTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#7c7f84';
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2600; i++) {
+    const v = 100 + Math.random() * 70;
+    g.fillStyle = `rgba(${v},${v},${v + 3},0.3)`;
+    g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  g.fillStyle = 'rgba(40,42,46,0.35)';
+  for (let x = 0; x < 256; x += 64) g.fillRect(x, 0, 3, 256);
+  g.fillStyle = '#ffb21a';
+  g.fillRect(0, 238, 256, 14); // inner edge (canvas bottom = v 0)
+  g.fillRect(0, 4, 256, 8); // top edge, at the wall
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  return t;
+}
 
 
 /** Geometry for the atlas shader: position, normal, uv (in modules), tile and seed per vertex. */
@@ -541,8 +567,8 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     };
     const at = (f: { p: V3; r: V3 }, d: number, y: number): V3 => f.p.clone().addScaledVector(f.r, d).addScaledVector(UP, y);
     const steps = Math.ceil(len / 2);
-    // Inner surface from the shared wall-ride profile (track/tube.ts): the floor from the road edge, the vault, and
-    // where a support ramp is, the ramp growing out of the corner as part of the same surface (no seams to clip).
+    // Inner surface from the shared wall-ride profile (track/tube.ts), so cars riding the vault sit on what is drawn:
+    // the floor from the road edge, then the vault (support ramps are their own deck, built further down).
     // Each half is sampled by arc from its foot to the crown: index 0 the road edge, 1 the foot, NH + 1 the crown.
     const NH = 24;
     const tp: TubePoint = { x: 0, y: 0, a: 0 };
@@ -550,7 +576,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       const p: V3[] = [];
       const v: number[] = [];
       for (const side of [1, -1]) {
-        const k = tubeRampK(track, s, side);
+        const k = -1;
         const foot = tubeFoot(f.hw, k);
         const half = tubeHalfLen(f.hw, k);
         const pts: V3[] = [at(f, side * Math.min(f.hw, foot), 0)];
@@ -558,8 +584,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         for (let j = 0; j <= NH; j++) {
           const d = foot + (j / NH) * (half - foot);
           tubePoint(f.hw, k, side * d, tp);
-          // A ramp's foot lies on the road: lift it a touch so the road does not show through.
-          pts.push(at(f, tp.x, tp.y + (k > 0 && Math.abs(tp.x) < f.hw + 0.2 ? 0.02 : 0)));
+          pts.push(at(f, tp.x, tp.y));
           vs.push(Math.min(0.999, j / NH));
         }
         if (side < 0) {
@@ -686,31 +711,49 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       const n = u.clone().multiplyScalar(Math.cos(tp.a)).addScaledVector(r, -Math.sin(tp.a));
       return v3(S.px, S.py, S.pz).addScaledVector(r, tp.x).addScaledVector(u, tp.y).addScaledVector(n, lift);
     };
-    // Ramps: an amber line along the foot of each (where the berm leaves the floor).
-    const foot = { pos: [] as number[], idx: [] as number[] };
+    // Ramps: a concrete deck over the whole outer lane, from the lane line (flat on the road) banking up to the vault,
+    // with an amber line along its inner edge; the deck's ends lie flat on the road.
+    const N = 16;
+    const deck = { pos: [] as number[], uv: [] as number[], idx: [] as number[] };
     for (const w of track.wallRamps) {
       const span = loopDelta(w.s0, w.s1, L);
-      const n = Math.ceil(span);
-      for (let i = 0; i <= n; i++) {
-        const s = (w.s0 + (i * span) / n) % L;
+      const steps = Math.ceil(span);
+      for (let i = 0; i <= steps; i++) {
+        const s = (w.s0 + (i * span) / steps) % L;
         sampleTrack(track, s, S);
-        const k = Math.max(0, tubeRampK(track, s, w.side));
-        const d = tubeFoot(S.width / 2, k);
-        const a = onSurf(s, w.side * (d + 0.15), k, 0.02);
-        const b = onSurf(s, w.side * (d + 0.45), k, 0.02);
-        const i0 = foot.pos.length / 3;
-        foot.pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
-        if (i > 0) foot.idx.push(i0 - 2, i0 - 1, i0 + 1, i0 - 2, i0 + 1, i0);
+        const hw = S.width / 2;
+        const k = Math.max(1e-3, tubeRampK(track, s, w.side));
+        const foot = tubeFoot(hw, k);
+        const join = tubeJoin(hw, k);
+        const i0 = deck.pos.length / 3;
+        // The deck ends just short of where it merges into the vault (tangent there: the two would flicker against
+        // each other), and stands a few centimetres clear of the road and wall it lies along.
+        const top = Math.max(foot + 0.5, join - 0.35);
+        for (let j = 0; j <= N; j++) {
+          const e = foot + (j / N) * (top - foot);
+          const p = onSurf(s, w.side * e, k, 0.07);
+          deck.pos.push(p.x, p.y, p.z);
+          deck.uv.push(s / 8, j / N);
+        }
+        if (i > 0) {
+          const p0 = i0 - (N + 1);
+          for (let j = 0; j < N; j++) deck.idx.push(p0 + j, p0 + j + 1, i0 + j + 1, p0 + j, i0 + j + 1, i0 + j);
+        }
       }
     }
-    if (foot.pos.length) {
+    if (deck.pos.length) {
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(foot.pos, 3));
-      g.setIndex(foot.idx);
-      const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb21a).multiplyScalar(sky.lampsOn ? 1.6 : 0.9), toneMapped: false,
-        side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
-      scene.add(new THREE.Mesh(g, m));
-      disp.push(g, m);
+      g.setAttribute('position', new THREE.Float32BufferAttribute(deck.pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(deck.uv, 2));
+      g.setIndex(deck.idx);
+      g.computeVertexNormals();
+      const tex = rampTexture();
+      const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, side: THREE.DoubleSide, envMapIntensity: 0.35,
+        polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+      const mesh = new THREE.Mesh(g, m);
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      disp.push(g, m, tex);
     }
     // Light strips on the vault, half way up its arc, the length of the ride.
     const strip = { pos: [] as number[], idx: [] as number[] };

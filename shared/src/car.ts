@@ -2,7 +2,7 @@ import * as K from './constants.js';
 import type { CarStats } from './cars.js';
 import type { Input } from './input.js';
 import { clamp, loopDelta, wrapS } from './math.js';
-import { TUBE_RAMP_W, TUBE_WALKWAY, tubeHalfLen, tubeJoin, tubePoint, tubeRampK, tubeReach, type TubePoint } from './track/tube.js';
+import { TUBE_WALKWAY, tubeLaneLine, tubeHalfLen, tubeJoin, tubePoint, tubeRampK, tubeReach, type TubePoint } from './track/tube.js';
 import { createSample, hasSurface, rampFlank, ROADBLOCK, sampleTrack, surfaceHeight, TrackFlag, type Track } from './track/track.js';
 
 /** Bit flags raised by a step; consumers (audio, particles, camera) react to them. */
@@ -151,7 +151,7 @@ const S = createSample();
 const _tp: TubePoint = { x: 0, y: 0, a: 0 };
 /** Up a wall ride's vault (or a support ramp): where the car sits on the cross section, or null on the floor. */
 function wallPoint(track: Track, s: number, hw: number, d: number): TubePoint | null {
-  if (Math.abs(d) <= hw + TUBE_WALKWAY - TUBE_RAMP_W) return null;
+  if (Math.abs(d) <= tubeLaneLine(hw)) return null;
   tubePoint(hw, tubeRampK(track, s, d < 0 ? -1 : 1), d, _tp);
   return _tp.a === 0 ? null : _tp;
 }

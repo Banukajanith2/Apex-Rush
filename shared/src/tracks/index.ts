@@ -186,9 +186,9 @@ export const DOWNTOWN: TrackDef = {
     // ramp near the entrance curves up the right wall onto the vault, which a car can ride over the ceiling and down
     // the left side to a second ramp that brings it back onto the road. A coin line leads up from the first ramp.
     b.tunnelStart(true);
-    b.wallRamp(40, 40, 1).wallRamp(215, 40, -1);
+    b.wallRamp(30, 50, 1).wallRamp(210, 50, -1);
     b.coins(20, 60, -3);
-    b.coins(54, 26, 7, 12, 6);
+    b.coins(48, 32, 5.5, 11, 6);
     b.coins(86, 64, 13, 22, 9);
     b.curve(15, 300);
     b.chicane(25);
