@@ -81,6 +81,8 @@ export interface MenuCtx {
   /** Replace the whole save (net/account.ts: cloud copy, or a new game after signing out). */
   adoptSave(data: SaveData, redraw: boolean): void;
   racing(): boolean;
+  /** 0..1: how far the menu background is built (the title's loading bar waits for it). */
+  menuProgress: number;
 }
 
 export const TRACK_COLORS: Record<string, string> = { skyline: '#36a7ff', neon: '#ff2bd6', sunset: '#ff8a3d', downtown: '#e8c15a' };
@@ -356,8 +358,10 @@ function playIntro(ctx: MenuCtx, el: HTMLElement): void {
   el.style.setProperty('--load', '0');
   const tick = (): void => {
     if (!el.isConnected || ready) return;
-    const done = timedOut || (audioReady && fontsReady);
-    const target = done ? 1 : Math.min(0.97, ctx.audio.loadProgress * 0.92 + (fontsReady ? 0.08 : 0));
+    // The bar also covers the menu background (three scenes built one after another, with their track files).
+    const bg = ctx.menuProgress;
+    const done = timedOut || (audioReady && fontsReady && bg >= 1);
+    const target = done ? 1 : Math.min(0.97, ctx.audio.loadProgress * 0.55 + bg * 0.37 + (fontsReady ? 0.08 : 0));
     // Ease towards the real value so the bar moves smoothly even when everything is cached. Time-based: per frame,
     // a machine drawing the menu scene at 1-2 fps (no GPU) took minutes to fill a bar that had long loaded.
     const now = performance.now();

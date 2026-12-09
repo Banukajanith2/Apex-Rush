@@ -6,7 +6,6 @@ import {
   LEVELS,
   PAINTS,
   TIME_TRIAL_PB_BONUS,
-  TRACKS,
   botRacer,
   getTrackDef,
   levelRaceConfig,
@@ -48,6 +47,14 @@ import { addMatch, makeEntry } from './net/matchLog';
 type Mode = 'menu' | 'garage' | 'lobby' | 'race';
 
 /** Top-level game: owns renderer, input, audio, save and the current mode. */
+
+/** The menu background (user): these three, each with only the player's car, shown in turn. */
+const MENU_SCENES: { trackId: string; time: TimeOfDay }[] = [
+  { trackId: 'skyline', time: 'day' },
+  { trackId: 'neon', time: 'night' },
+  { trackId: 'sunset', time: 'dusk' },
+];
+const MENU_SCENE_TIME = 24;
 export class App implements M.MenuCtx, DevHost {
   readonly renderer: GameRenderer;
   readonly keyboard = new Keyboard();
@@ -61,9 +68,26 @@ export class App implements M.MenuCtx, DevHost {
   /** The loading screen while a race is being prepared (startRace), and a counter that cancels a stale load. */
   private loading: LoadingScreen | null = null;
   private loadToken = 0;
-  private attract: RaceController | null = null;
-  private attractTrack = 0;
-  private attractTimer = 0;
+  /** The loading screen while the menu background is built after a race (null otherwise). */
+  private menuLoading: LoadingScreen | null = null;
+  /**
+   * The menu background: one scene per MENU_SCENES entry, each with only the player's car, shown in turn. Built at
+   * the first load (the title's loading bar waits for them) and again behind a loading screen after a race; thrown
+   * away when a race starts, so the race has the memory.
+   */
+  private menuScenes: RaceController[] = [];
+  private menuIdx = 0;
+  private menuTimer = 0;
+  private menuFading = false;
+  private menuBuilding: Promise<void> | null = null;
+  private menuToken = 0;
+  /** The car shown in the menu scenes (lookKey), and a pending restyle after a garage change. */
+  private menuLook = '';
+  private restyleTimer = 0;
+  private firstMenu = true;
+  /** 0..1: how far the menu background is built (the title screen's loading bar includes it). */
+  menuProgress = 0;
+  private readonly bgFade = h('div', { class: 'bg-fade' });
   private garageScene: GarageScene | null = null;
   private lobbyScene: LobbyScene | null = null;
   private readonly screenLayer: HTMLElement;
@@ -90,6 +114,7 @@ export class App implements M.MenuCtx, DevHost {
 
   constructor(readonly canvas: HTMLCanvasElement, readonly ui: HTMLElement) {
     this.renderer = new GameRenderer(canvas);
+    canvas.after(this.bgFade);
     this.human = new HumanController(this.keyboard);
     // Terrain textures and the tree/rock pack (Skyline, ~6.5 MB) download in the background once the title screen's
     // own sounds are in: started together, they slowed the loading bar to a crawl on a slow line.
@@ -198,6 +223,11 @@ export class App implements M.MenuCtx, DevHost {
   persist(): void {
     account(this).touched();
     this.store.save(this.save);
+    // A new car, paint, design, wheels or nitro in the garage: the menu scenes follow while the garage is on screen.
+    if (this.menuScenes.length && this.mode === 'garage' && this.lookKey() !== this.menuLook) {
+      clearTimeout(this.restyleTimer);
+      this.restyleTimer = window.setTimeout(() => this.restyleMenuCar(), 250);
+    }
   }
 
   /** The cloud copy of a Google-linked save arrived, or signing out started a new game (net/account.ts). */
@@ -221,12 +251,27 @@ export class App implements M.MenuCtx, DevHost {
     if (this.mode === 'race') this.mode = 'menu';
     // The lobby stage stays behind the lobby's own screens (room, race settings); any other screen leaves it.
     if (this.mode === 'lobby' && !el.classList.contains('lobby-stage')) this.mode = 'menu';
-    this.ensureAttract();
+    // The menu background. At the first load it builds behind the title's loading bar; after a race (or a quality
+    // change) behind a loading screen: built right away it froze the game for ~1.5 s per scene (the build, then the
+    // first frame compiling its shaders; user). The lobby has its own stage and builds nothing.
+    let deferred = false;
+    if (this.menuScenes.length) {
+      if (this.lookKey() !== this.menuLook) this.restyleMenuCar();
+      this.restoreView();
+    } else if (!this.menuBuilding && !el.classList.contains('lobby-stage')) {
+      if (this.firstMenu) {
+        this.firstMenu = false;
+        void this.buildMenuScenes((p) => (this.menuProgress = p));
+      } else {
+        deferred = true;
+        this.loadMenuBackground();
+      }
+    }
     this.audio.playMenuMusic();
     this.overlay(null);
     this.swapScreen(el);
     this.screenBack = back ?? null;
-    this.nav.enabled = true;
+    this.nav.enabled = !deferred;
     requestAnimationFrame(() => this.nav.focusFirst());
   }
 
@@ -283,11 +328,10 @@ export class App implements M.MenuCtx, DevHost {
     this.audio.setVolume(st.volume, st.muted, st.musicVolume, st.sfxVolume);
     if (this.renderer.quality !== st.quality) {
       this.renderer.setQuality(st.quality);
-      // World geometry density depends on quality: rebuild the attract scene.
-      if (this.attract) {
-        this.attract.dispose();
-        this.attract = null;
-        if (this.mode === 'menu') this.ensureAttract();
+      // World geometry density depends on quality: rebuild the menu scenes (behind a loading screen).
+      if (this.menuScenes.length || this.menuBuilding) {
+        this.disposeMenuScenes();
+        if (this.mode === 'menu' || this.mode === 'garage') this.loadMenuBackground();
       }
       this.autoQuality.restart();
     }
@@ -327,7 +371,7 @@ export class App implements M.MenuCtx, DevHost {
   leaveGarage(): void {
     this.mode = 'menu';
     sunOnCar.value = 1;
-    if (this.attract) this.renderer.setView(this.attract.world.scene, this.attract.camera, this.attract.world.sky.grade, this.attract.world.sky);
+    this.restoreView();
   }
 
   private playerChoice(): PlayerChoice {
@@ -433,9 +477,12 @@ export class App implements M.MenuCtx, DevHost {
    * it. Online, the screen stays up until every player has loaded (the host holds the countdown, see raceNet.ts).
    */
   private startRace(setup: RaceSetup): void {
+    this.menuLoading?.remove();
+    this.menuLoading = null;
     this.endRace();
-    this.attract?.dispose();
-    this.attract = null;
+    this.disposeMenuScenes();
+    // A race before the first menu (dev URLs, invite links): the menu then builds behind the loading screen.
+    this.firstMenu = false;
     this.mode = 'race';
     this.screenLayer.replaceChildren();
     this.overlay(null);
@@ -742,37 +789,147 @@ export class App implements M.MenuCtx, DevHost {
 
   // ---- Attract mode (menu background) ------------------------------------------
 
-  private ensureAttract(): void {
-    if (this.attract) {
-      if (this.mode !== 'garage' && this.mode !== 'lobby') this.renderer.setView(this.attract.world.scene, this.attract.camera, this.attract.world.sky.grade, this.attract.world.sky);
-      return;
+  /** The menu scene on show (null while none is built). */
+  private get attract(): RaceController | null {
+    return this.menuScenes[this.menuIdx] ?? null;
+  }
+
+  /** Points the renderer at what the current mode shows (garage, lobby, or the menu scene). */
+  private restoreView(): void {
+    if (this.mode === 'garage' && this.garageScene) this.renderer.setView(this.garageScene.scene, this.garageScene.camera);
+    else if (this.mode === 'lobby' && this.lobbyScene) this.renderer.setView(this.lobbyScene.scene, this.lobbyScene.camera);
+    else if (this.mode !== 'race' && this.attract) {
+      const a = this.attract;
+      this.renderer.setView(a.world.scene, a.camera, a.world.sky.grade, a.world.sky);
     }
-    const unlocked = TRACKS.filter((t) => M.trackUnlocked(this.save, t.id));
-    const def = unlocked[this.attractTrack++ % unlocked.length]!;
+  }
+
+  private disposeMenuScenes(): void {
+    this.menuToken++;
+    clearTimeout(this.restyleTimer);
+    for (const rc of this.menuScenes) rc.dispose();
+    this.menuScenes = [];
+    this.menuIdx = 0;
+    this.menuBuilding = null;
+    this.bgFade.classList.remove('on');
+    this.menuFading = false;
+  }
+
+  /** What the menu scenes' car looks like: the selected car with its paint, design, wheels and nitro. */
+  private lookKey(): string {
+    const c = this.playerChoice();
+    return JSON.stringify([c.carId, c.color, c.vinyl, c.nitro, c.wheels]);
+  }
+
+  /** Puts the player's current car in every menu scene (a few ms each; the garage is on screen meanwhile). */
+  private restyleMenuCar(): void {
+    const c = this.playerChoice();
+    for (const rc of this.menuScenes) {
+      rc.restyleCar(0, this.factory, { carId: c.carId, color: c.color, vinyl: c.vinyl, nitro: c.nitro, wheels: c.wheels });
+      this.renderer.warmObject(rc.views[0]!.model.root, rc.world.scene, rc.camera);
+    }
+    this.menuLook = this.lookKey();
+  }
+
+  /**
+   * Builds the menu scenes one after another (each waits for its track's files first), compiling each one's shaders
+   * as it is built so its first frame doesn't stall. `progress` gets 0..1.
+   */
+  private buildMenuScenes(progress: (p: number) => void): Promise<void> {
+    if (this.menuBuilding) return this.menuBuilding;
+    const token = ++this.menuToken;
+    const live = (): boolean => token === this.menuToken && this.mode !== 'race';
+    const frame = (): Promise<void> => new Promise((res) => requestAnimationFrame(() => res()));
+    const n = MENU_SCENES.length;
+    progress(0);
+    const run = async (): Promise<void> => {
+      for (let k = 0; k < n; k++) {
+        const sc = MENU_SCENES[k]!;
+        const scenery = THEMES[getTrackDef(sc.trackId).theme].scenery;
+        const need = trackAssets(scenery, photoSkyFor(scenery, sc.time)?.file ?? null);
+        const files = Promise.all([need.pack ? loadEnvPack(need.pack).catch(() => undefined) : null, envFilesReady(need.files)]);
+        // A dead download must not hold the menu: what is missing pops in when it arrives.
+        await Promise.race([files, new Promise((res) => setTimeout(res, 20000))]);
+        await frame();
+        if (!live()) return;
+        const rc = this.buildMenuScene(sc);
+        progress((k + 0.6) / n);
+        await frame();
+        if (!live()) {
+          rc.dispose();
+          return;
+        }
+        this.renderer.setView(rc.world.scene, rc.camera, rc.world.sky.grade, rc.world.sky);
+        this.renderer.prewarm();
+        this.menuScenes.push(rc);
+        this.restoreView();
+        progress((k + 1) / n);
+        await frame();
+      }
+      this.menuLook = this.lookKey();
+    };
+    const p = run().finally(() => {
+      if (token === this.menuToken) this.menuBuilding = null;
+    });
+    this.menuBuilding = p;
+    return p;
+  }
+
+  private buildMenuScene(sc: { trackId: string; time: TimeOfDay }): RaceController {
+    const c = this.playerChoice();
     const cfg: RaceConfig = {
       mode: 'attract',
-      trackId: def.id,
+      trackId: sc.trackId,
       reversed: false,
       laps: 99,
-      timeOfDay: def.defaultTime,
+      timeOfDay: sc.time,
       hazardDensity: 0.3,
       seed: Date.now() & 0xffff,
       rubberBand: 0,
       coins: false,
-      racers: [
-        { id: 'a', name: 'A', carId: this.save.selectedCar, color: PAINTS[this.save.carColors[this.save.selectedCar] ?? 0]!.hex, kind: 'bot', skill: 0.8 },
-        { id: 'b', name: 'B', carId: 'phantom', color: 0x2d8cf0, kind: 'bot', skill: 0.75 },
-        { id: 'c', name: 'C', carId: 'drifter', color: 0xf5c518, kind: 'bot', skill: 0.7 },
-      ],
+      racers: [{ id: 'a', name: 'A', carId: c.carId, color: c.color, vinyl: c.vinyl, nitro: c.nitro, wheels: c.wheels, kind: 'bot', skill: 0.8 }],
     };
-    this.attract = new RaceController(cfg, this.renderer, this.factory, null, this.keyboard);
-    this.attract.chase.orbit = true;
-    this.attract.focus = 0;
-    this.attractTimer = 0;
+    const rc = new RaceController(cfg, this.renderer, this.factory, null, this.keyboard);
+    rc.chase.orbit = true;
+    rc.focus = 0;
     // Skip the countdown.
-    for (let i = 0; i < 230; i++) this.attract.session.tick();
-    if (this.mode === 'garage' && this.garageScene) this.renderer.setView(this.garageScene.scene, this.garageScene.camera);
-    if (this.mode === 'lobby' && this.lobbyScene) this.renderer.setView(this.lobbyScene.scene, this.lobbyScene.camera);
+    for (let i = 0; i < 230; i++) rc.session.tick();
+    this.restoreView();
+    return rc;
+  }
+
+  /** Back from a race: the menu scenes are built behind a loading screen (Retry/Restart never come here). */
+  private loadMenuBackground(): void {
+    if (this.menuLoading) return;
+    const ld = loadingScreen(document.getElementById('ui')!, 'Main menu', 'Back to the garage');
+    this.menuLoading = ld;
+    ld.root.classList.add('instant');
+    ld.progress(0, 'Loading the menu');
+    this.nav.enabled = false;
+    void (async () => {
+      // Let the card's text rise in before the builds block the page.
+      await new Promise((res) => setTimeout(res, 450));
+      await this.buildMenuScenes((p) => ld.progress(p * 0.98, p < 1 ? 'Loading the menu' : 'Ready'));
+      if (this.menuLoading !== ld) return;
+      ld.progress(1, 'Ready');
+      this.menuLoading = null;
+      if (this.mode !== 'race') this.nav.enabled = true;
+      await ld.close();
+    })();
+  }
+
+  /** Every MENU_SCENE_TIME seconds the menu fades to the next scene. */
+  private nextMenuScene(): void {
+    this.menuFading = true;
+    this.bgFade.classList.add('on');
+    window.setTimeout(() => {
+      this.menuFading = false;
+      if (!this.menuScenes.length) return;
+      this.menuIdx = (this.menuIdx + 1) % this.menuScenes.length;
+      this.menuTimer = 0;
+      this.restoreView();
+      this.bgFade.classList.remove('on');
+    }, 650);
   }
 
   /** Debug/testing: advance the current race by `seconds` of simulation without rendering. */
@@ -827,12 +984,8 @@ export class App implements M.MenuCtx, DevHost {
       this.lobbyScene.update(dt, this.time);
       this.renderer.render(dt);
     } else if (this.attract) {
-      this.attractTimer += dt;
-      // Swap the followed car now and then for variety.
-      if (this.attractTimer > 14) {
-        this.attractTimer = 0;
-        this.attract.focus = (this.attract.focus + 1) % this.attract.views.length;
-      }
+      this.menuTimer += dt;
+      if (this.menuTimer > MENU_SCENE_TIME && this.menuScenes.length > 1 && !this.menuFading) this.nextMenuScene();
       this.attract.frame(dt);
       if (this.save.settings.autoQuality) this.autoQuality.sample(rawMs, this.renderer.quality);
     }

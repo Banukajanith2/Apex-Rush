@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { addSpotLine, HEADLIGHT_ONLY, sunOnCar, sunOnCars } from '../render/spotPatch';
-import { BotDriver, CARS, LocalRaceSession, SIM_DT, SLINGSHOT_TIME, createInput, type RaceConfig, type RaceEvent, type Racer } from '@apex/shared';
+import { BotDriver, CARS, LocalRaceSession, SIM_DT, SLINGSHOT_TIME, createInput, type RaceConfig, type RaceEvent, type Racer, type RacerConfig } from '@apex/shared';
 import { buildWorld, type World } from '../render/world';
 import { CarView } from '../render/carView';
 import { ChaseCamera } from '../render/chaseCamera';
@@ -60,25 +60,42 @@ export class RaceController {
     this.world = buildWorld(this.session.track, config.timeOfDay, renderer.profile, renderer.renderer, config.coins, !!config.catchUp, fans);
     this.camera = new THREE.PerspectiveCamera(64, 16 / 9, 0.3, 6000);
     this.chase = new ChaseCamera(this.camera);
-    for (const r of this.session.racers) {
-      const model = factory.create(r.config.carId, r.config.color, r.config.vinyl ?? 0, r.config.nitro ?? 0, r.config.wheels);
-      const night = config.timeOfDay === 'night';
-      model.root.traverse((o) => {
-        if (!(o as THREE.Mesh).isMesh) return;
-        o.castShadow = renderer.profile.shadowSize > 0;
-        for (const m of ([] as THREE.Material[]).concat((o as THREE.Mesh).material)) {
-          if (night) dimHeadlightsOn(m);
-          addSpotLine(m, 'sunOnCars', 'directLight.color *= sunOnCars;', { sunOnCars }, true);
-        }
-      });
-      this.world.scene.add(model.root);
-      const view = new CarView(model, this.session.track);
-      view.groundAt = this.world.groundAt;
-      this.views.push(view);
-      if (config.timeOfDay === 'night' && (r.config.kind === 'human' || renderer.profile.shadowSize > 0)) addHeadlights(model.root);
-    }
+    for (const r of this.session.racers) this.views.push(this.carView(factory, r));
     this.focus = Math.max(0, this.session.localIndex);
     renderer.setView(this.world.scene, this.camera, this.world.sky.grade, this.world.sky);
+  }
+
+  /** Builds a racer's car model (night headlights, light patches) in this world. */
+  private carView(factory: CarFactory, r: Racer): CarView {
+    const night = this.session.config.timeOfDay === 'night';
+    const model = factory.create(r.config.carId, r.config.color, r.config.vinyl ?? 0, r.config.nitro ?? 0, r.config.wheels);
+    model.root.traverse((o) => {
+      if (!(o as THREE.Mesh).isMesh) return;
+      o.castShadow = this.renderer.profile.shadowSize > 0;
+      for (const m of ([] as THREE.Material[]).concat((o as THREE.Mesh).material)) {
+        if (night) dimHeadlightsOn(m);
+        addSpotLine(m, 'sunOnCars', 'directLight.color *= sunOnCars;', { sunOnCars }, true);
+      }
+    });
+    this.world.scene.add(model.root);
+    const view = new CarView(model, this.session.track);
+    view.groundAt = this.world.groundAt;
+    if (night && (r.config.kind === 'human' || this.renderer.profile.shadowSize > 0)) addHeadlights(model.root);
+    return view;
+  }
+
+  /**
+   * Swaps racer i's car model for another look (the menu background follows the player's car). Only the model
+   * changes: the racer keeps driving as before.
+   */
+  restyleCar(i: number, factory: CarFactory, look: Pick<RacerConfig, 'carId' | 'color' | 'vinyl' | 'nitro' | 'wheels'>): void {
+    const r = this.session.racers[i];
+    const old = this.views[i];
+    if (!r || !old) return;
+    Object.assign(r.config, look);
+    this.world.scene.remove(old.model.root);
+    old.model.dispose();
+    this.views[i] = this.carView(factory, r);
   }
 
   get local(): Racer | null {

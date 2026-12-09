@@ -365,6 +365,21 @@ export class GameRenderer {
     for (const o of culled) o.frustumCulled = true;
   }
 
+  /**
+   * Compiles one object's materials for `scene`'s lights (a car swapped into the menu background while another scene
+   * shows), into the composer's kind of target like prewarm(), so its first draw doesn't stall.
+   */
+  warmObject(obj: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera): void {
+    const r = this.renderer;
+    const rt = this.composer ? new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }) : null;
+    const prevTarget = r.getRenderTarget();
+    r.setRenderTarget(rt);
+    r.compile(obj, camera, scene);
+    r.setRenderTarget(prevTarget);
+    rt?.dispose();
+    for (const p of r.info.programs ?? []) (p as unknown as { getUniforms(): unknown }).getUniforms();
+  }
+
   render(dt: number): void {
     if (!this.scene || !this.camera) return;
     if (this.grade) {

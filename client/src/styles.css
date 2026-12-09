@@ -1652,6 +1652,11 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 /* ---------- Loading screen (between "Start race" and the countdown) ---------- */
 .loading-screen { position: fixed; inset: 0; z-index: 50; background: #07090b; overflow: hidden; pointer-events: auto; animation: ldIn 0.35s ease-out both; }
 .loading-screen.out { animation: ldOut 0.45s ease-in forwards; }
+/* Back to the menu: opaque at once (the build right after blocks the page, a half-faded card showed the menu through). */
+.loading-screen.instant { animation: none; }
+/* Menu background: a short fade to black between the three scenes (app.ts nextMenuScene). */
+.bg-fade { position: fixed; inset: 0; background: #05070a; opacity: 0; pointer-events: none; transition: opacity 0.6s ease; }
+.bg-fade.on { opacity: 1; }
 @keyframes ldIn { from { opacity: 0; } }
 @keyframes ldOut { to { opacity: 0; } }
 .ld-shot { position: absolute; inset: 0; background: center / cover no-repeat; animation: ldZoom 14s ease-out both; transform-origin: 60% 55%; }
