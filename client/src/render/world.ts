@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSample, ROADBLOCK, Rng, sampleTrack, type TimeOfDay, type Track, type TrackSample } from '@apex/shared';
 import { roadIsWet, SKIES, THEMES, type SkyStyle, type ThemeStyle } from './themes';
-import { createLighting, createSky, skyEnvironment, type Lighting } from './sky';
+import { createLighting, createSky, SHADOW_OPEN, SHADOW_STREET, skyEnvironment, type Lighting } from './sky';
 import { photoHorizon, photoSkyFor, photoSkyReady, withPhotoSun } from './photoSky';
 import { buildTrackVisual, type TrackVisual } from './trackMesh';
 import { coinTextures, nitroBottleTexture, roadblockTexture } from './textures';
@@ -104,7 +104,7 @@ export function buildWorld(
   scene.environmentIntensity = sky.envIntensity;
   disposables.push({ dispose: () => env.dispose() });
 
-  const lighting = createLighting(sky, scene, quality.shadowSize);
+  const lighting = createLighting(sky, scene, quality.shadowSize, theme.scenery === 'street' ? SHADOW_STREET : SHADOW_OPEN);
   const rng = new Rng(track.length * 1000 + track.theme.length);
 
   // Track bounds.

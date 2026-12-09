@@ -255,38 +255,90 @@ export interface Lighting {
   hemi: THREE.HemisphereLight;
   sun: THREE.DirectionalLight;
   sunOffset: THREE.Vector3;
-  follow(target: THREE.Vector3): void;
+  /** Moves the sun (and its shadow box) with the focused car; `forward` (the camera's view) shifts the box ahead. */
+  follow(target: THREE.Vector3, forward?: THREE.Vector3): void;
 }
 
-export function createLighting(style: SkyStyle, scene: THREE.Scene, shadowSize: number): Lighting {
+/**
+ * Sun shadow box per track: half its width (m), how far ahead of the car its centre sits, and the sun's distance.
+ * The box follows the car; where it ends, shadows end. Downtown's buildings throw long shadows across the whole street,
+ * so a short box drew a hard line ~30 m ahead with the road past it suddenly sunlit, a light band that travelled with
+ * the car (user, 2026-12-10). Streets get a long box reaching ~100 m ahead (towers stand up to ~150 m: the sun sits far
+ * enough back to keep them in it); the open tracks keep sharper shadows in a smaller box, shifted ahead too.
+ */
+export interface ShadowReach {
+  half: number;
+  ahead: number;
+  sunDist: number;
+}
+/**
+ * Shadows fade out over the outer part of the shadow box instead of stopping at its border, so where the box ends
+ * there is no line, just a soft fade (user, 2026-12-10). Patched once into three's shadow lookup (every getShadow
+ * variant ends with this return; shadowCoord is already divided there). Point-light shadows don't use it.
+ */
+const SHADOW_RETURN = 'return mix( 1.0, shadow, shadowIntensity );';
+if (THREE.ShaderChunk.shadowmap_pars_fragment.includes(SHADOW_RETURN)) {
+  THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replaceAll(
+    SHADOW_RETURN,
+    `vec2 shEdge = abs( shadowCoord.xy * 2.0 - 1.0 );
+			float shFade = smoothstep( 0.72, 0.98, max( shEdge.x, shEdge.y ) );
+			return mix( 1.0, shadow, shadowIntensity * ( 1.0 - shFade ) );`,
+  );
+} else console.warn('shadow edge fade: three shadow chunk changed, fade not applied');
+
+export const SHADOW_OPEN: ShadowReach = { half: 32, ahead: 10, sunDist: 80 };
+export const SHADOW_STREET: ShadowReach = { half: 62, ahead: 40, sunDist: 260 };
+
+export function createLighting(style: SkyStyle, scene: THREE.Scene, shadowSize: number, reach: ShadowReach = SHADOW_OPEN): Lighting {
   const hemi = new THREE.HemisphereLight(style.hemiSky, style.hemiGround, style.hemiIntensity);
   const sun = new THREE.DirectionalLight(style.sun, style.sunIntensity);
   const dir = new THREE.Vector3(...sunDirection(style));
   // Keep shadows readable when the sun is near the horizon, and lift a low sun's light above the chase camera's line:
   // at 0.25 its highlight on the car roof mirrored straight into the camera and bloomed into a glare ball (dusk).
   if (dir.y < 0.5) dir.y = 0.5;
-  const sunOffset = dir.normalize().multiplyScalar(80);
+  const sunOffset = dir.normalize().multiplyScalar(reach.sunDist);
   if (shadowSize > 0) {
     sun.castShadow = true;
     sun.shadow.mapSize.set(shadowSize, shadowSize);
     const cam = sun.shadow.camera;
-    cam.left = -30;
-    cam.right = 30;
-    cam.top = 30;
-    cam.bottom = -30;
+    cam.left = -reach.half;
+    cam.right = reach.half;
+    cam.top = reach.half;
+    cam.bottom = -reach.half;
     cam.near = 10;
-    cam.far = 200;
+    cam.far = reach.sunDist + 120;
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.04;
   }
   scene.add(hemi, sun, sun.target);
+  // Two axes across the light: the box centre snaps to whole shadow texels along them, so the shadow edges don't
+  // crawl as the box moves with the car.
+  const bu = new THREE.Vector3().crossVectors(dir, Math.abs(dir.y) > 0.99 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0)).normalize();
+  const bv = new THREE.Vector3().crossVectors(dir, bu).normalize();
+  const texel = shadowSize > 0 ? (2 * reach.half) / shadowSize : 0;
+  const c = new THREE.Vector3();
   return {
     hemi,
     sun,
     sunOffset,
-    follow(target: THREE.Vector3) {
-      sun.position.copy(target).add(sunOffset);
-      sun.target.position.copy(target);
+    follow(target: THREE.Vector3, forward?: THREE.Vector3) {
+      c.copy(target);
+      if (forward) {
+        const fx = forward.x;
+        const fz = forward.z;
+        const l = Math.hypot(fx, fz);
+        if (l > 1e-3) {
+          c.x += (fx / l) * reach.ahead;
+          c.z += (fz / l) * reach.ahead;
+        }
+      }
+      if (texel > 0) {
+        const a = c.dot(bu);
+        const b = c.dot(bv);
+        c.addScaledVector(bu, Math.round(a / texel) * texel - a).addScaledVector(bv, Math.round(b / texel) * texel - b);
+      }
+      sun.position.copy(c).add(sunOffset);
+      sun.target.position.copy(c);
     },
   };
 }

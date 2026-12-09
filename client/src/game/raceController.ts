@@ -21,6 +21,7 @@ export class RaceController {
   readonly session: LocalRaceSession;
   readonly world: World;
   readonly views: CarView[] = [];
+  private readonly viewDir = new THREE.Vector3();
   readonly camera: THREE.PerspectiveCamera;
   readonly chase: ChaseCamera;
   private acc = 0;
@@ -125,7 +126,7 @@ export class RaceController {
     const fv = this.views[this.focus]!;
     const fr = s.racers[this.focus]!;
     this.chase.update(fv, this.paused ? 0 : dt, fv.state.v, fr.car.nitroActive);
-    this.world.lighting.follow(fv.position);
+    this.world.lighting.follow(fv.position, this.camera.getWorldDirection(this.viewDir));
     // Start lights follow the countdown (3, 2, 1: one more red pair each; GO: green for 3 s, then dark).
     const ss = this.session;
     const n = Math.ceil(ss.countdown);
