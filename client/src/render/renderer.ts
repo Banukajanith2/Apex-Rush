@@ -177,7 +177,7 @@ export class GradeEffect extends Effect {
         ['sunUv', new THREE.Uniform(new THREE.Vector2())],
         ['sunAmt', new THREE.Uniform(0)],
         ['aspect', new THREE.Uniform(1)],
-        ['halation', new THREE.Uniform(0.8)],
+        ['halation', new THREE.Uniform(0.3)],
       ]),
     });
   }
@@ -221,7 +221,7 @@ export class GameRenderer {
   private sunDir: THREE.Vector3 | null = null;
   private haze: HazeEffect | null = null;
   /** How far the daytime haze goes at most (far mountains) and its brightness (linear luminance, fog colour's hue). */
-  hazeMax = 0.5;
+  hazeMax = 0.4;
   /** Builds the haze pass (it needs a depth texture). Off: no haze at all, for cost checks. */
   useHaze = true;
   hazeLevel = 0.25;
@@ -385,7 +385,7 @@ export class GameRenderer {
           (u.get('sunUv')!.value as THREE.Vector2).set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5);
         }
       }
-      u.get('sunAmt')!.value = amt;
+      u.get('sunAmt')!.value = amt * 0.8;
       if (this.haze) {
         const hu = this.haze.uniforms;
         const fog = this.scene.fog as THREE.FogExp2 | null;

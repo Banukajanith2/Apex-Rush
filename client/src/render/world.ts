@@ -6,6 +6,7 @@ import { createLighting, createSky, skyEnvironment, type Lighting } from './sky'
 import { photoHorizon, photoSkyFor, photoSkyReady, withPhotoSun } from './photoSky';
 import { buildTrackVisual, type TrackVisual } from './trackMesh';
 import { coinTextures, nitroBottleTexture, roadblockTexture } from './textures';
+import { addSpotLine } from './spotPatch';
 import { addBeacons, addGantries, addLamps, addMesas, addPiers, addPylons, addTowers, hazardModel, type PassBy } from './scenery';
 import type { QualityProfile } from './renderer';
 import { buildDowntown, type Downtown } from './downtown';
@@ -295,6 +296,9 @@ export function buildWorld(
   });
   const coinEdge = new THREE.MeshStandardMaterial({ map: coinTex.edge, color: 0xd9d2c4, metalness: 0.55, roughness: 0.55, emissive: new THREE.Color(0xff9a1a), emissiveIntensity: sky.lampsOn ? 0.12 : 0.03 });
   coinTex.edge.repeat.set(1, 1);
+  // The night headlight (spot lights) blew a coin straight ahead into a blurry gold disc through bloom (user): coins
+  // take a quarter of it; their own faint glow keeps them visible.
+  for (const m of [coinFace, coinEdge]) addSpotLine(m, 'headlights', 'directLight.color *= 0.25;');
   const coinMat = [coinEdge, coinFace, coinFace];
   disposables.push(coinTex.face, coinTex.bump, coinTex.edge, coinEdge);
   const coins = new THREE.InstancedMesh(coinGeo, coinMat, Math.max(1, track.coins.length));

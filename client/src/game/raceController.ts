@@ -204,7 +204,7 @@ function dimHeadlightsOn(m: THREE.Material): void {
  * short reach (it fades out after ~45 m), so night racing stays harder than day.
  */
 function addHeadlights(root: THREE.Object3D): void {
-  const light = new THREE.SpotLight(0xf2eee6, 300, 44, 0.42, 0.75, 1);
+  const light = new THREE.SpotLight(0xf2eee6, 150, 44, 0.42, 0.75, 1);
   // Cars face -z; the light sits at the nose, the target well ahead and down on the road.
   light.position.set(0, 0.75, -2.1);
   light.target.position.set(0, 0, -26);
