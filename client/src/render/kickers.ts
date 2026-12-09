@@ -312,7 +312,7 @@ export function buildKickers(track: Track, theme: ThemeStyle, sky: SkyStyle, gro
   // The ramp tilts up into the headlight beams a few metres ahead: take only part of them (spot lights = headlights).
   addSpotLine(deckMat, 'headlights', `${HEADLIGHT_ONLY} directLight.color *= 0.3;`);
   const frameMat = new THREE.MeshStandardMaterial({ map: frameC, normalMap: frameN, roughnessMap: frameR, metalness: 0.35, roughness: 1, envMapIntensity: 0.6, side: THREE.DoubleSide });
-  const led = new THREE.Color(theme.led);
+  const led = new THREE.Color(theme.pad); // same colour as the map's boost pads (user)
   const chevTex = chevronTexture();
   const chevMat = new THREE.MeshBasicMaterial({
     map: chevTex, color: led.clone().multiplyScalar(night ? 2.6 : 1.4), transparent: true, blending: THREE.AdditiveBlending,
