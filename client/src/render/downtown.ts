@@ -1030,9 +1030,9 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   // painted pools lit random patches; the whole start/finish area should read, cars included, but not glaring): a wide
   // soft beam from the gantry down the grid, one from the back of the gantry over the line, one from each tower on
   // the road beside it. No shadows. Off by day (grey lenses). `START_LUX` = light on the aimed point.
-  const START_LUX = 2.6;
+  const START_LUX = 2.1;
   const startGlow: V3[] = [];
-  const floodCol = sky.lampsOn ? new THREE.Color(1.0, 0.97, 0.9).multiplyScalar(1.5) : new THREE.Color(0.5, 0.52, 0.55);
+  const floodCol = sky.lampsOn ? new THREE.Color(1.0, 0.97, 0.9).multiplyScalar(0.9) : new THREE.Color(0.5, 0.52, 0.55);
   const pt = (s: number, d: number, y: number): V3 => v3().setFromMatrixPosition(at((s + L) % L, d, y));
   const lensAt = (m: THREE.Matrix4, w: number, h: number): void => {
     const lens = m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.056));
@@ -1041,10 +1041,10 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     startGlow.push(lp);
   };
   // Decay 2: the headlight dimming on car bodies skips these (`HEADLIGHT_ONLY`).
-  const spot = (from: V3, to: V3, lux: number, angle: number, extra = 10): void => {
+  const spot = (from: V3, to: V3, lux: number, angle: number, extra = 10, soft = 0.85): void => {
     if (!sky.lampsOn) return;
     const d = from.distanceTo(to);
-    const l = new THREE.SpotLight(0xfff3e2, lux * d * d, d + extra, angle, 0.85, 2);
+    const l = new THREE.SpotLight(0xfff3e2, lux * d * d, d + extra, angle, soft, 2);
     l.position.copy(from);
     l.target.position.copy(to);
     scene.add(l, l.target);
@@ -1062,7 +1062,9 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       }
     }
     spot(pt(-0.6, 0, 8.4), pt(-28, 0, 0), START_LUX, 0.5, 22);
-    spot(pt(0.6, 0, 8.4), pt(10, 0, 0), START_LUX * 0.9, 0.62, 12);
+    // The line itself: one beam per back floodlight, set 1.2 m ahead so the gantry's lower beam stays out of the cone
+    // (it burned white 1.6 m under a light over the beam).
+    for (const sx of [-1, 1]) spot(pt(1.2, sx * (ghw - 0.7), 8.35), pt(0, sx * ghw * 0.45, 0), START_LUX * 3, 0.5, 8, 0.5);
     const towerS = -GRID_FRONT - GRID_SPACING * 1.1;
     for (const [s0, side] of [[towerS, 1], [towerS, -1]] as const) {
       const s = (s0 + L) % L;
@@ -1084,7 +1086,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   if (sky.lampsOn && startGlow.length) {
     const halo = haloTexture();
     const g = new THREE.BufferGeometry().setFromPoints(startGlow);
-    const m = new THREE.PointsMaterial({ color: new THREE.Color(0xfff2dc).multiplyScalar(0.38), map: halo, size: 1.5, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    const m = new THREE.PointsMaterial({ color: new THREE.Color(0xfff2dc).multiplyScalar(0.28), map: halo, size: 1.4, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
     scene.add(new THREE.Points(g, m));
     disp.push(halo, g, m);
   }
