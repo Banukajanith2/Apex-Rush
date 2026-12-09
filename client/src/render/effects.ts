@@ -21,8 +21,8 @@ const BOOST = spec({ color: 0x52f2ff, life: 0.35, size0: 0.5, size1: 0.1, alpha:
 // Wall hits: white-hot and orange sparks, a short fire flash at the contact, concrete dust, flying debris.
 const FIRE_FLASH = spec({ color: 0xff8a30, life: 0.09, size0: 1.8, size1: 0.6, alpha: 0.9, drag: 12 });
 const FIRE_CORE = spec({ color: 0xfff2c8, life: 0.06, size0: 1.1, size1: 0.4, alpha: 1, drag: 12 });
-const WALL_DUST = spec({ color: 0xa8a296, life: 1.2, size0: 0.8, size1: 3.4, alpha: 0.34, gravity: -0.4, drag: 2.4 });
-const CRASH_SMOKE = spec({ color: 0xd0ced4, life: 1.3, size0: 0.8, size1: 3.6, alpha: 0.3, gravity: -1.2, drag: 2.2 });
+const WALL_DUST = spec({ color: 0xa8a296, life: 1.2, size0: 0.8, size1: 3.4, alpha: 0.29, gravity: -0.4, drag: 2.4 });
+const CRASH_SMOKE = spec({ color: 0xd0ced4, life: 1.3, size0: 0.8, size1: 3.6, alpha: 0.26, gravity: -1.2, drag: 2.2 });
 /** Bits of plastic, carbon, glass and trim (the car's own paint is added per car). */
 const DEBRIS_COLORS = [0x1a1b1e, 0x2c2e33, 0x4a4d52, 0x9fb7c4, 0x0e0f10];
 
@@ -117,7 +117,7 @@ export class Effects {
           this.marks.add(i * 2 + k, _w.copy(_v).addScaledVector(view.up, 0.015), _side, rubber);
           _w.copy(view.up).multiplyScalar(0.03);
           trail.add(_v.add(_w), _side, 0.18, st.drifting ? 1 : 0.5);
-          if (this.chance(0.6)) {
+          if (this.chance(0.5)) {
             this.smoke.emit(_v.x, _v.y + 0.2, _v.z, _back.x * 3 + (Math.random() - 0.5) * 2, 1 + Math.random(), _back.z * 3 + (Math.random() - 0.5) * 2, this.smokeFx[i]!);
           }
         } else {
