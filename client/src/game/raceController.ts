@@ -191,12 +191,14 @@ export class RaceController {
 
 const _fwd = new THREE.Vector3();
 const HEADLIGHT_ON_CARS = 0.12;
+/** Share of other spot lights (the Downtown start floodlights) on car bodies: at full strength the glossy paint flared. */
+const FLOOD_ON_CARS = 0.45;
 /**
  * Car bodies take only a share of the headlights (spot lights): a glossy car 10 m ahead caught the full beam and
  * bloomed into a glare block. The road and scenery keep the full light.
  */
 function dimHeadlightsOn(m: THREE.Material): void {
-  addSpotLine(m, 'headlights', `${HEADLIGHT_ONLY} directLight.color *= ${HEADLIGHT_ON_CARS.toFixed(2)};`);
+  addSpotLine(m, 'headlights', `${HEADLIGHT_ONLY} directLight.color *= ${HEADLIGHT_ON_CARS.toFixed(2)}; else directLight.color *= ${FLOOD_ON_CARS.toFixed(2)};`);
 }
 
 /**

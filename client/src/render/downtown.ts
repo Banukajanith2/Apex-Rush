@@ -1100,6 +1100,9 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   for (const side of [1, -1]) {
     for (let s = side > 0 ? 8 : 23; s < L - 6; s += 30) {
       if (!free(s, side, 2)) continue;
+      // None by the start: the gantry and the towers light it (a warm street light there clashed, user).
+      const toLine = loopDelta(0, s, L);
+      if (toLine > -70 && toLine < 30) continue;
       take(s, side, 2);
       const hw = hwAt(s);
       // Local +x points at the road.
