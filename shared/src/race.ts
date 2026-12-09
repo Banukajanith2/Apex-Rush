@@ -29,7 +29,7 @@ import { clamp, loopDelta, wrapS } from './math.js';
 import { RacerProgress, collectBottles, driveTick, DriveResult, pickupInReach, pickupNitro } from './progress.js';
 import { Rng } from './rng.js';
 import { getTrackDef } from './tracks/index.js';
-import { buildTrack, type TimeOfDay, type Track } from './track/track.js';
+import { buildTrack, createSample, laneLineD, sampleTrack, type TimeOfDay, type Track } from './track/track.js';
 
 export type NitroBonusKind = 'overtake' | 'closePass' | 'bump';
 
@@ -160,7 +160,17 @@ export const GRID_SPACING = 9;
 export const MP_FINISH_GRACE = 30;
 /** Singleplayer: seconds after the player finishes before the results (cars still racing get estimated times). */
 export const FINISH_GRACE = 2.5;
-export const GRID_LANES = [-4, 4, 0];
+/** Grid lanes per slot, as -1 / +1 / 0 = left / right / middle lane (centres from `gridLaneD`). */
+export const GRID_LANES = [-1, 1, 0];
+/**
+ * Sideways position of a grid slot: the middle of its painted lane. The lane centres are 2x the dashed lines'
+ * distance from the centre (5.5 m on the bridge tracks, 6 m on Downtown); a fixed 4 m put the side cars next to the
+ * dashed line (user).
+ */
+export function gridLaneD(track: Track, s: number, slot: number): number {
+  const w = sampleTrack(track, s, createSample()).width;
+  return GRID_LANES[slot % 3]! * 2 * laneLineD(w, !!track.solidWalls);
+}
 /**
  * A car alone on the grid (time trial) starts this far before the line: at 6 m the chase camera sat under the start
  * gantry and cut off its LED board (user).
@@ -204,7 +214,7 @@ export class LocalRaceSession implements RaceSession {
       const car = createCarState();
       const solo = config.racers.length === 1;
       const s = solo ? L - SOLO_GRID_BACK : L - GRID_FRONT - i * GRID_SPACING;
-      placeCar(car, s, solo ? 0 : GRID_LANES[i % 3]!, 0);
+      placeCar(car, s, solo ? 0 : gridLaneD(this.track, s, i), 0);
       // An empty tank at the start (user): the first gears are heard, not skipped with nitro.
       car.nitro = 0;
       const baseStats = carStats(rc.carId, !!config.balancedCars, rc.upgrades);
