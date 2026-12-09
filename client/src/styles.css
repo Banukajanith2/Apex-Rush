@@ -344,6 +344,12 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .mm-list .mm-item, .mm-top-right, .mm-foot { transition-property: opacity, transform, background, color, padding; }
 .main-menu.intro::before { opacity: 0; }
 .main-menu.intro .mm-veil { opacity: 1; }
+/* While the menu maps build behind it, the title sits on a solid gradient (the scene isn't drawn yet, or stutters
+   while it builds); once the bar is full and "Press any key" shows, it dissolves into the blurred scene. */
+.mm-veil::before { content: ''; position: absolute; inset: 0; opacity: 1; transition: opacity 1.6s ease;
+  background: radial-gradient(ellipse 70% 55% at 50% 42%, rgba(255, 178, 26, 0.09), transparent 70%),
+    radial-gradient(ellipse 120% 90% at 50% 40%, #1b2530 0%, #0e141b 55%, #05070a 100%); }
+.main-menu.ready .mm-veil::before, .main-menu:not(.intro) .mm-veil::before { opacity: 0; }
 .main-menu.intro .mm-brand { transform: translate(var(--ix, 0), var(--iy, 0)) scale(1.35); }
 .main-menu.intro:not(.placed) .mm-brand { opacity: 0; }
 .tagline { transition: opacity 0.6s ease 0.5s; }
