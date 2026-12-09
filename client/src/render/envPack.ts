@@ -1,5 +1,5 @@
 import { preloadCanyonSkies, preloadPhotoSkies } from './photoSky';
-import { DETAIL_TEXTURES, preloadDetail } from './photoDetail';
+import { DETAIL_TEXTURES, ROAD_TEXTURES, preloadDetail } from './photoDetail';
 import * as THREE from 'three';
 import { KICKER_TEXTURES } from './kickers';
 
@@ -145,8 +145,8 @@ export function envFilesReady(files: readonly string[], onEach?: () => void): Pr
  * the photo detail on the road and its photographed sky. Tracks without real ground need only their sky, if any.
  */
 export function trackAssets(scenery: string, photoSkyFile: string | null): { pack: PackName | null; files: string[] } {
-  // Every track has kickers.
-  const sky = [...(photoSkyFile ? [photoSkyFile] : []), ...KICKER_TEXTURES];
+  // Every track has kickers and the photo asphalt.
+  const sky = [...(photoSkyFile ? [photoSkyFile] : []), ...KICKER_TEXTURES, ...ROAD_TEXTURES];
   if (scenery === 'valley') return { pack: 'env', files: [...TERRAIN_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
   if (scenery === 'canyon') return { pack: 'canyon', files: [...CANYON_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
   return { pack: null, files: sky };

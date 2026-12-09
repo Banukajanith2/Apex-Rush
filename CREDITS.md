@@ -20,9 +20,8 @@ Files in `client/public/env/`, made by `client/tools/envbake.ts` (run with `node
   Coast Sand 01 by Rob Tuytel; Cliff Side by James Ray Cock, Jenelle van Heerden and Dario Barresi. Re-encoded at 1024 px.
 - Rock models from Poly Haven, CC0: Rock Moss Set 01 by Kless Gyzen and Rock Face 01 by Dario Barresi, simplified to a
   few hundred triangles each, with their 1k textures.
-- Road and concrete detail (`detail-*.jpg`) from Poly Haven, CC0: Asphalt Pit Lane and Rough Concrete by Dimitrios
-  Savva; Concrete Wall 008 by Dario Barresi and Charlotte Baglioni. Turned into grey detail maps plus their normal
-  maps (1024 px for the asphalt, 512 px for the concrete).
+- Concrete detail (`detail-*.jpg`) from Poly Haven, CC0: Rough Concrete by Dimitrios Savva; Concrete Wall 008 by
+  Dario Barresi and Charlotte Baglioni. Turned into grey detail maps (512 px).
 - Day and dusk skies (`sky-day.jpg`, `sky-dusk.jpg`) from Poly Haven HDRIs, CC0: Kloofendal 48d Partly Cloudy (Pure Sky)
   and Qwantani Sunset (Pure Sky) by Greg Zaal and Jarod Guest. The upper half (down to 8 deg under the horizon) is
   tone-scaled into an 8-bit jpg.
@@ -86,3 +85,9 @@ SOFTWARE.
 - Kicker ramps (`env/kicker/`): [Diamond Plate 008 C](https://ambientcg.com/view?id=DiamondPlate008C) (deck) and
   [Painted Metal 004](https://ambientcg.com/view?id=PaintedMetal004) (truss frame) from ambientCG, CC0 (public domain);
   resized to 512 px.
+
+## Road (all tracks)
+
+- Asphalt (`env/road/`): [Asphalt 031](https://ambientcg.com/view?id=Asphalt031) (colour, normal, roughness) and
+  [Asphalt 022](https://ambientcg.com/view?id=Asphalt022) (large worn patches, as a grey map) from ambientCG, CC0
+  (public domain).

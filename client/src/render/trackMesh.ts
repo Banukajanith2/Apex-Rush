@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createSample, hasSurface, sampleTrack, ROAD_KERB, TrackFlag, type Track, type TrackSample } from '@apex/shared';
 import { onGround, roadIsWet, type SkyStyle, type ThemeStyle } from './themes';
 import { inTyreRun, tyreWallRuns } from './tyreWalls';
-import { uvDetail, worldDetail } from './photoDetail';
+import { roadPhoto, worldDetail } from './photoDetail';
 import { buildKickers } from './kickers';
 import { checkerTexture, chevronTexture, concreteTexture, roadTextures, rumbleTexture } from './textures';
 
@@ -210,11 +210,10 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   const ledMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(theme.led).multiplyScalar(1 + 1.6 * ledOn), toneMapped: false });
   const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.95, side: THREE.DoubleSide, envMapIntensity: 0.3 });
   disposables.push(roadMat, rumbleMat, barrierMat, railMat, ledMat, deckMat);
+  // Real asphalt (CC0 photo set) on every track; the road uv spans the lanes across and 24 m along.
+  roadPhoto(roadMat, theme.asphalt, rows[0]!.f.width - 2 * edge, 24, wet);
   if (onGround(theme)) {
-    // Photo detail (CC0 scans): asphalt aggregate on the road (a 2 m scan; the road uv spans the lanes across and 24 m
-    // along), fine concrete on the barriers, cast concrete with form-tie holes on the deck.
-    const lanes = rows[0]!.f.width - 2 * RUMBLE_W;
-    uvDetail(roadMat, 'detail-asphalt', [lanes / 2, 24 / 2], 1.0, 0.8);
+    // Photo detail (CC0 scans): fine concrete on the barriers, cast concrete with form-tie holes on the deck.
     worldDetail(barrierMat, 'detail-concrete', 1.23, 1.6);
     worldDetail(deckMat, 'detail-castconcrete', 2.7, 1.2);
   }
