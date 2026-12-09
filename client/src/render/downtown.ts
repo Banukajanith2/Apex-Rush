@@ -417,6 +417,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   // Street frontage, both sides.
   for (const side of [1, -1]) {
     let s = rng.range(0, 8);
+    let k = 0;
     while (s < L - 4) {
       let w = rng.range(11, 28);
       // Stop at the tunnel block (it is built on its own) and continue after it.
@@ -454,6 +455,9 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         const bm = o.clone().addScaledVector(n, d);
         if (Math.min(index.dist(bl.x, bl.z), index.dist(br.x, br.z), index.dist(bm.x, bm.z)) >= D) break;
       }
+      // Neighbours overlap by 0.4 m (no gaps on bends): every other front stands 0.15 m back, else the two
+      // coplanar fronts z-fight in the overlap (user: "between some buildings some areas look like glitching").
+      if (k++ % 2) o.addScaledVector(n, 0.15);
       place(spec(o, n, w + 0.4, d, nextDesign(), false));
       s += w;
       if (rng.chance(0.06)) s += rng.range(2.5, 4); // an alley now and then
