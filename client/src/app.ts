@@ -55,6 +55,8 @@ const MENU_SCENES: { trackId: string; time: TimeOfDay }[] = [
   { trackId: 'sunset', time: 'dusk' },
 ];
 const MENU_SCENE_TIME = 24;
+/** How long the title's logo intro plays before the menu maps start building (styles.css `logoInL` .. `logoBarIn`). */
+const TITLE_LOGO_MS = 2600;
 export class App implements M.MenuCtx, DevHost {
   readonly renderer: GameRenderer;
   readonly keyboard = new Keyboard();
@@ -261,7 +263,7 @@ export class App implements M.MenuCtx, DevHost {
     } else if (!this.menuBuilding && !el.classList.contains('lobby-stage')) {
       if (this.firstMenu) {
         this.firstMenu = false;
-        void this.buildMenuScenes((p) => (this.menuProgress = p));
+        void this.buildMenuScenes((p) => (this.menuProgress = p), TITLE_LOGO_MS);
       } else {
         deferred = true;
         this.loadMenuBackground();
@@ -835,13 +837,16 @@ export class App implements M.MenuCtx, DevHost {
    * Builds the menu scenes one after another (each waits for its track's files first), compiling each one's shaders
    * as it is built so its first frame doesn't stall. `progress` gets 0..1.
    */
-  private buildMenuScenes(progress: (p: number) => void): Promise<void> {
+  private buildMenuScenes(progress: (p: number) => void, holdMs = 0): Promise<void> {
     if (this.menuBuilding) return this.menuBuilding;
     const token = ++this.menuToken;
     const live = (): boolean => token === this.menuToken && this.mode !== 'race';
     const frame = (): Promise<void> => new Promise((res) => requestAnimationFrame(() => res()));
     const n = MENU_SCENES.length;
     progress(0);
+    // Each build blocks the main thread for about a second; the title's logo animation (and its bar) run on that
+    // thread, so the first build waits until the logo has landed (downloads go on meanwhile).
+    const hold = new Promise((res) => setTimeout(res, holdMs));
     const run = async (): Promise<void> => {
       for (let k = 0; k < n; k++) {
         const sc = MENU_SCENES[k]!;
@@ -850,6 +855,7 @@ export class App implements M.MenuCtx, DevHost {
         const files = Promise.all([need.pack ? loadEnvPack(need.pack).catch(() => undefined) : null, envFilesReady(need.files)]);
         // A dead download must not hold the menu: what is missing pops in when it arrives.
         await Promise.race([files, new Promise((res) => setTimeout(res, 20000))]);
+        await hold;
         await frame();
         if (!live()) return;
         const rc = this.buildMenuScene(sc);
