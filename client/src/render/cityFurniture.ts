@@ -121,6 +121,27 @@ export function furniturePieces(): Record<string, Piece> {
   ];
   const benchFrame = piece(part('mat-paint', ...leg(-0.78), ...leg(0.78)));
 
+  // Tunnel (step 7). A 2 m cable tray section along z (open channel with two cables), a jet fan (galvanised drum
+  // along z on two hangers, dark grilles at the ends; hangs from its origin) and an emergency exit sign box (the
+  // lit face is a glow piece on its +z side).
+  const tray = piece(
+    part('mat-galv', box(0.3, 0.012, 2.0, 0, 0, 0), box(0.012, 0.08, 2.0, -0.15, 0, 0), box(0.012, 0.08, 2.0, 0.15, 0, 0)),
+    part('mat-paint', cyl(0.025, 0.025, 2.0, 6).rotateX(Math.PI / 2).translate(-0.06, 0.04, -1.0), cyl(0.02, 0.02, 2.0, 6).rotateX(Math.PI / 2).translate(0.06, 0.035, -1.0)),
+  );
+  const drum = (r: number, len: number, z: number): THREE.BufferGeometry => cyl(r, r, len, 16).rotateX(Math.PI / 2).translate(0, -0.6 - r, z - len / 2);
+  const jetfan = piece(
+    part('mat-galv', drum(0.5, 2.6, 0), drum(0.56, 0.5, 1.55), drum(0.56, 0.5, -1.55), box(0.06, 0.6, 0.06, 0, -0.6, 0.9), box(0.06, 0.6, 0.06, 0, -0.6, -0.9),
+      box(0.3, 0.04, 2.2, 0, -0.04, 0)),
+    // Grilles: dark discs just outside the collar ends (centred on the drum axis, 1.16 m down), each with a hub and
+    // four radial bars, so the ends read as fan grilles and not as the drum's galvanised caps.
+    part('mat-paint', ...[1, -1].flatMap((e) => [
+      cyl(0.53, 0.53, 0.02, 20).rotateX(Math.PI / 2).translate(0, -1.16, e > 0 ? 1.802 : -1.822),
+      cyl(0.12, 0.12, 0.06, 12).rotateX(Math.PI / 2).translate(0, -1.16, e > 0 ? 1.81 : -1.87),
+      ...[0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4].map((a) => new THREE.BoxGeometry(1.04, 0.035, 0.03).rotateZ(a).translate(0, -1.16, e * 1.84)),
+    ])),
+  );
+  const exitSign = piece(part('mat-paint', box(0.64, 0.32, 0.07, 0, -0.16, 0.035)));
+
   // Floodlight for the start gantry: a bracket from the beam and an LED head facing +z, tilted down (FLOOD_TILT).
   const flood = piece(
     part('mat-paint', box(0.06, 0.5, 0.06, 0, -0.5, 0.1), floodHead().clone().translate(0, -0.5, 0.25)),
@@ -146,6 +167,9 @@ export function furniturePieces(): Record<string, Piece> {
     'bench-frame': benchFrame,
     flood,
     tower,
+    tray,
+    jetfan,
+    'exit-sign': exitSign,
   };
   return cache;
 }
@@ -165,6 +189,8 @@ export function packLayers(): Record<string, number[]> {
     'tree-b-wood': [layer('tree-bark')],
     'tree-a-crown': [layer('tree-a-cut')],
     'tree-b-crown': [layer('tree-b-cut')],
+    'tunnel-lamp': [layer('dress-cage')],
+    bulkhead: [layer('dress-bulkhead'), layer('dress-bulkhead-glass')],
   };
 }
 

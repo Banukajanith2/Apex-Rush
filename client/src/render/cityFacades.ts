@@ -27,7 +27,6 @@ const GRID_COLS = (manifest as { cols: number }).cols;
 /** The old canvas tiles copied in after the baked layers (cityTextures.ts tile index). */
 const OLD = {
   'awning-0': 24, 'awning-1': 25,
-  'tunnel-wall': 28, 'concrete': 29, 'tunnel-ceil': 30,
 } as const;
 const OLD_NAMES = Object.keys(OLD) as (keyof typeof OLD)[];
 
@@ -143,9 +142,12 @@ export const STORES = SHOP_COUNT;
 export const STORE_W = SHOP_W;
 export const STORE_H = SHOP_H;
 export const AWNING0 = layer('awning-0');
-export const TILE_TUNNEL_WALL = layer('tunnel-wall');
-export const TILE_TUNNEL_CEIL = layer('tunnel-ceil');
-export const TILE_CONCRETE = layer('concrete');
+/** Tunnel layers (step 7): tile band (lo, hi), sprayed concrete, crown, portal frame (ribbed concrete). */
+export const TUN_TILE_LO = layer('tun-tile-lo');
+export const TUN_TILE_HI = layer('tun-tile-hi');
+export const TUN_SHOT = layer('tun-shot');
+export const TUN_CROWN = layer('tun-crown');
+export const TUN_PORTAL = layer('tun-portal');
 export const ROOF_LAYERS = [layer('roof-bitumen'), layer('roof-concrete')];
 export const ROOF_METRES = [layerMetres('roof-bitumen'), layerMetres('roof-concrete')];
 

@@ -149,7 +149,10 @@ DRESS += [('dress-hydrant', 'fire_hydrant', 'fire_hydrant', 0),
           ('dress-can-rust', 'metal_trash_can', 'metal_trash_can_rust', 0),
           ('dress-chair-flat', 'outdoor_table_chair_set_01', 'outdoor_table_chair_set_01_chair', 40),
           ('dress-table-flat', 'outdoor_table_chair_set_01', 'outdoor_table_chair_set_01_table', 40),
-          ('dress-pot', 'potted_plant_02', 'potted_plant_02_pot', 0)]
+          ('dress-pot', 'potted_plant_02', 'potted_plant_02_pot', 0),
+          ('dress-cage', 'caged_hanging_light', 'caged_hanging_light', 0),
+          ('dress-bulkhead', 'industrial_wall_lamp', 'industrial_wall_lamp', 0),
+          ('dress-bulkhead-glass', 'industrial_wall_lamp', 'industrial_wall_lamp_glass', 0)]
 for name, id, base, blur in DRESS:
     t = os.path.join(SRC, 'ph', id, 'textures', base)
     if os.path.exists(t + '_arm_1k.jpg'):
@@ -237,6 +240,102 @@ for name, colour, id, m in [('mat-paint', repaint('PaintedMetal012', (46, 49, 52
                             ('mat-corten', Image.open(acg('Rust009', 'Color')), 'Rust009', 1.5),
                             ('mat-concrete', Image.open(acg('Concrete034', 'Color')).convert('RGB').point(lambda v: int(v * 0.8)), 'Concrete034', 2.0)]:
     layers.append((name, colour, black, grey(acg(id, 'Roughness')), Image.open(acg(id, 'NormalGL')), [m, m], None))
+
+# Tunnel (step 7). The vault's quads get one layer each by height: a tile band in two layers (lo: the walkway to ~2 m,
+# road-spray grime at the foot; hi: ~2-3.4 m, a muted blue stripe and a dark trim at the top), sprayed concrete
+# above, a dark sooty crown, and ribbed concrete on the portal frames. Tiles: ambientCG Tiles036 (10 cm tiles, 2 per
+# layer width), grime streaks from Leaking012A.
+def tiles(size, h_m, w_m=2.0):
+    # Tiles036 repeated at 1 m, warmed a little (pure white glared under the lamps).
+    t = Image.open(acg('Tiles036', 'Color')).convert('RGB').resize((size // int(w_m), size // int(w_m)), Image.LANCZOS)
+    t = Image.merge('RGB', [ch.point(lambda v, k=k: int(v * k)) for ch, k in zip(t.split(), (0.88, 0.87, 0.82))])
+    out = Image.new('RGB', (size, size))
+    step_y = round(size / h_m)  # 1 m in pixels vertically
+    for x in range(0, size, t.size[0]):
+        for y in range(-step_y, size + step_y, step_y):
+            out.paste(t.resize((t.size[0], step_y)), (x, y))
+    return out
+
+
+def tiles_aux(kind, size, h_m, w_m=2.0):
+    t = (Image.open(acg('Tiles036', 'NormalGL')).convert('RGB') if kind == 'n' else grey(acg('Tiles036', 'Roughness')))
+    t = t.resize((size // int(w_m), size // int(w_m)), Image.LANCZOS)
+    out = Image.new(t.mode, (size, size))
+    step_y = round(size / h_m)
+    for x in range(0, size, t.size[0]):
+        for y in range(-step_y, size + step_y, step_y):
+            out.paste(t.resize((t.size[0], step_y)), (x, y))
+    return out
+
+
+def streaks(size, rows_m, w_m):
+    # Leaking012A: white with dark drips; as 0..1 darkness, tiled across the layer width.
+    lk = grey(acg('Leaking012A', 'Color')).resize((size // int(w_m), size), Image.LANCZOS)
+    out = Image.new('L', (size, size))
+    for x in range(0, size, lk.size[0]):
+        out.paste(lk, (x, 0))
+    return out.point(lambda v: 255 - v)
+
+
+def grime_band(col, rough, size, top, strength):
+    # Darker towards the bottom (v = 0 is the bottom row of the image's last line: the image is drawn top-down).
+    st = streaks(size, 1, 2)
+    px, rp, sp = col.load(), rough.load(), st.load()
+    for y in range(size):
+        v = 1 - y / (size - 1)  # 0 at the bottom
+        g = max(0.0, 1 - v / top) ** 1.6 * strength
+        for x in range(size):
+            k = g * (0.75 + 0.25 * sp[x, y] / 255) + 0.25 * sp[x, y] / 255 * max(0.0, 1 - v / (top * 2.2)) * strength
+            k = min(0.85, k)
+            r, gg, b = px[x, y]
+            # Road spray: brown-grey film.
+            px[x, y] = (int(r * (1 - k) + 46 * k), int(gg * (1 - k) + 42 * k), int(b * (1 - k) + 38 * k))
+            rp[x, y] = int(rp[x, y] * (1 - k) + 230 * k)
+
+
+TS = 512
+lo = tiles(TS, 2.0)
+lo_r = tiles_aux('r', TS, 2.0)
+grime_band(lo, lo_r, TS, 0.45, 0.8)
+# A dark skirting strip at the very foot (8 cm).
+for y in range(TS - round(TS * 0.04), TS):
+    for x in range(TS):
+        lo.putpixel((x, y), (34, 33, 31))
+layers.append(('tun-tile-lo', lo, black, lo_r, tiles_aux('n', TS, 2.0), [2, 2], None))
+hi = tiles(TS, 1.4)
+hi_r = tiles_aux('r', TS, 1.4)
+hn = tiles_aux('n', TS, 1.4)
+from PIL import ImageDraw
+dr = ImageDraw.Draw(hi)
+# v 0.78-0.86: a muted blue tile stripe; v 0.93-1: a dark painted trim (image rows count from the top).
+dr.rectangle((0, round(TS * 0.14), TS, round(TS * 0.22)), fill=(58, 84, 112))
+dr.rectangle((0, 0, TS, round(TS * 0.07)), fill=(40, 41, 42))
+ImageDraw.Draw(hn).rectangle((0, 0, TS, round(TS * 0.07)), fill=(128, 128, 255))
+layers.append(('tun-tile-hi', hi, black, hi_r, hn, [2, 2], None))
+shot = Image.open(acg('Concrete034', 'Color')).convert('RGB').resize((TS, TS)).point(lambda v: int(v * 0.62))
+sk = streaks(TS, 1, 1)
+shot = Image.composite(Image.new('RGB', (TS, TS), (40, 38, 36)), shot, sk.point(lambda v: int(v * 0.45)))
+layers.append(('tun-shot', shot, black, grey(acg('Concrete034', 'Roughness')), Image.open(acg('Concrete034', 'NormalGL')), [2.5, 2.5], None))
+# Crown: pale precast lining segments (so the roof never reads as a second road): warm light grey concrete, a
+# ring joint across the tunnel every 2.5 m (image x = along the road), a lengthwise joint, bolt pockets, light soot.
+crown = Image.open(acg('Concrete034', 'Color')).convert('RGB').resize((TS, TS))
+crown = Image.merge('RGB', [c.point(lambda v, k=k: int(min(255, v * k))) for c, k in zip(crown.split(), (0.95, 0.93, 0.88))])
+cs = streaks(TS, 2, 3)
+crown = Image.composite(Image.new('RGB', (TS, TS), (52, 50, 48)), crown, cs.point(lambda v: int(v * 0.28)))
+cr = grey(acg('Concrete034', 'Roughness')).point(lambda v: min(255, v + 25))
+cn = Image.open(acg('Concrete034', 'NormalGL')).convert('RGB').resize((TS, TS))
+cd, cnd = ImageDraw.Draw(crown), ImageDraw.Draw(cn)
+J = 5  # joint width in px (~2.5 cm)
+cd.rectangle((0, 0, J, TS), fill=(46, 45, 43)); cd.rectangle((J + 1, 0, J + 3, TS), fill=(150, 147, 140))
+cnd.rectangle((0, 0, J // 2, TS), fill=(60, 128, 230)); cnd.rectangle((J // 2 + 1, J, J + 1, TS), fill=(196, 128, 230))
+cd.rectangle((0, 0, TS, J - 2), fill=(52, 51, 49))
+for bx in (TS // 4, 3 * TS // 4):
+    for by in (TS // 2 - 9, TS // 2 + 9):
+        cd.rectangle((J + 6, by - 4, J + 18, by + 4), fill=(38, 37, 35))
+    cd.ellipse((bx - 6, TS // 2 - 6, bx + 6, TS // 2 + 6), fill=(70, 68, 64))
+layers.append(('tun-crown', crown, black, cr, cn, [2.5, 2.5], None))
+layers.append(('tun-portal', Image.open(ph('ribbed_concrete_wall', 'diff')).convert('RGB').point(lambda v: int(min(255, v * 1.25))), black, grey(ph('ribbed_concrete_wall', 'rough')), Image.open(ph('ribbed_concrete_wall', 'nor_gl')), [2, 2], None))
+
 
 def grid(images, size, mode):
     rows = (len(images) + COLS - 1) // COLS

@@ -45,6 +45,9 @@ const MESHES = [
     ['outdoor_table_chair_set_01_chair', 'outdoor_table_chair_set_01_table'], [1100, 450], true, [0.5, 0.5]],
   ['plant', 'potted_plant_02', ['potted_plant_02_pot', 'potted_plant_02_leaves'], ['potted_plant_02_pot', 'potted_plant_02_leaves'], [80, 380], false],
   ['plant-dirt', 'potted_plant_02', ['potted_plant_02_dirt'], ['potted_plant_02_pot'], 30, false, [0.5, 0.5]],
+  // Tunnel (step 7): the long caged luminaire for the ceiling row (hangs from its origin) and a bulkhead wall lamp.
+  ['tunnel-lamp', 'caged_hanging_light', ['caged_hanging_light'], ['caged_hanging_light'], 900, false],
+  ['bulkhead', 'industrial_wall_lamp', ['industrial_wall_lamp'], ['industrial_wall_lamp', 'industrial_wall_lamp_glass'], [140, 60], false],
 ];
 
 const browser = await chromium.launch({ args: ['--mute-audio', '--js-flags=--max-old-space-size=8192', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });

@@ -43,6 +43,7 @@ async function parseGltf(json: string, bin: string, files: Record<string, string
     for (const m of g.materials ?? []) {
       delete m['normalTexture'];
       delete m['occlusionTexture'];
+      delete m['emissiveTexture'];
       const pbr = m['pbrMetallicRoughness'] as Record<string, unknown> | undefined;
       if (pbr) {
         delete pbr['baseColorTexture'];

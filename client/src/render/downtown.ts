@@ -17,9 +17,11 @@ import {
   STORE_W,
   STORES,
   themeKit,
-  TILE_CONCRETE,
-  TILE_TUNNEL_CEIL,
-  TILE_TUNNEL_WALL,
+  TUN_CROWN,
+  TUN_PORTAL,
+  TUN_SHOT,
+  TUN_TILE_HI,
+  TUN_TILE_LO,
   TUNNEL_THEME,
   shopUnit,
 } from './cityFacades';
@@ -638,8 +640,10 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   // ---------------------------------------------------------------------------------------------
   // The tunnel: a block over the road with portals, a vaulted tube inside, ceiling lights
   // ---------------------------------------------------------------------------------------------
-  const lightMats: THREE.Matrix4[] = [];
   const tunnelGlow: V3[] = [];
+  const tunnelLens = sky.lampsOn ? new THREE.Color(1.0, 0.78, 0.42).multiplyScalar(1.6) : new THREE.Color(0.55, 0.55, 0.52);
+  const bulkLens = new THREE.Color(1.0, 0.86, 0.6).multiplyScalar(sky.lampsOn ? 1.2 : 0.8);
+  const exitGreen = new THREE.Color(0.1, 0.95, 0.35).multiplyScalar(1.1);
   const tunnelPools: THREE.Matrix4[] = [];
   const tunnelGeo = new CityGeo();
   for (const t of tunnels) {
@@ -667,9 +671,20 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         const pf = prev.f;
         const pA = pf.hw + SIDEWALK_TUNNEL;
         const pW = pf.hw + SIDEWALK + MEGA_OUT;
-        const u0 = prev.s / 4;
-        const u1 = (prev.s + len / steps) / 4;
-        // Vault, facing in.
+        // Vault, facing in. Bands by height (the same on both sides): tiles from the walkway to ~2 m (grime at the
+        // foot), tiles to ~3.4 m (blue stripe, dark trim), sprayed concrete, then a dark crown. Tiles are mapped by
+        // height inside their band, concrete by arc length from the walkway (uv in layer widths, i.e. metres / m).
+        const yk = (kk: number): number => arch(A, TUNNEL_H, kk)[1];
+        const arcTo = (kk: number): number => {
+          const j = Math.min(kk, K - kk);
+          let a = 0;
+          for (let i = 0; i < j; i++) {
+            const [x0, h0] = arch(A, TUNNEL_H, i);
+            const [x1, h1] = arch(A, TUNNEL_H, i + 1);
+            a += Math.hypot(x1 - x0, h1 - h0);
+          }
+          return a;
+        };
         for (let k = 0; k < K; k++) {
           const [d0, y0] = arch(pA, TUNNEL_H, k);
           const [d1, y1] = arch(pA, TUNNEL_H, k + 1);
@@ -678,8 +693,12 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
           const ctr = at(f, 0, TUNNEL_H * 0.4);
           const q = [at(pf, d0, y0), at(pf, d1, y1), at(f, e1, z1), at(f, e0, z0)];
           const mid = q[0]!.clone().add(q[2]!).multiplyScalar(0.5);
-          const vv = (kk: number): number => Math.min(0.999, (kk <= K / 2 ? kk : K - kk) / (K / 2));
-          const tile = k >= K / 2 - 3 && k < K / 2 + 3 ? TILE_TUNNEL_CEIL : TILE_TUNNEL_WALL;
+          const band = Math.min(k, K - 1 - k);
+          const [tile, m] = band === 0 ? [TUN_TILE_LO, 2] : band === 1 ? [TUN_TILE_HI, 2] : band < 6 ? [TUN_SHOT, 2.5] : [TUN_CROWN, 2.5];
+          const vv = (kk: number): number =>
+            band === 0 ? Math.min(0.999, yk(kk) / yk(1)) : band === 1 ? Math.min(0.999, (yk(kk) - yk(1)) / (yk(2) - yk(1))) : arcTo(kk) / m;
+          const u0 = prev.s / m;
+          const u1 = (prev.s + len / steps) / m;
           g4(tunnelGeo, q, [[u0, vv(k)], [u0, vv(k + 1)], [u1, vv(k + 1)], [u1, vv(k)]], tile, ctr.sub(mid));
         }
         // Outer side walls and roof of the block.
@@ -695,14 +714,53 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
           tunnelGeo.kit = NO_KIT;
         }
       }
-      // Ceiling lights: one row down the middle, a fitting every 12 m (user: few, spaced apart), each with a soft
-      // yellow pool on the road below.
+      // Ceiling lights: one row down the middle, a caged linear luminaire every 12 m (user: few, spaced apart),
+      // always there, lit at dusk and night with a soft yellow pool on the road below each.
+      const base = new THREE.Matrix4().makeBasis(f.r, UP, f.t.clone().negate());
       if (i % 6 === 3 && i < steps) {
-        const [d, y] = arch(A - 0.15, TUNNEL_H - 0.15, K / 2);
-        const m = new THREE.Matrix4().makeBasis(f.r, UP, f.t.clone().negate()).setPosition(at(f, d, y));
-        lightMats.push(m);
-        tunnelGlow.push(at(f, d, y - 0.12));
+        const [d, y] = arch(A - 0.05, TUNNEL_H - 0.05, K / 2);
+        const m = base.clone().multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2)).setPosition(at(f, d, y));
+        putF('tunnel-lamp', m);
+        const lens = m.clone().multiply(new THREE.Matrix4().makeTranslation(0, -0.7, 0));
+        glowOf(at(f, d, y)).quadXZ(lens, 0.95, 0.12, tunnelLens, true);
+        tunnelGlow.push(at(f, d, y - 0.74));
         tunnelPools.push(new THREE.Matrix4().makeTranslation(at(f, d, 0.035)));
+      }
+      if (i < steps) {
+        // The vault wall at height h on one side: the point and the matrix facing into the tunnel (+z inward).
+        const wallAt = (side: number, h: number, out = 0): THREE.Matrix4 => {
+          const th = Math.asin(Math.pow(Math.min(1, h / TUNNEL_H), 1 / TUNNEL_EXP));
+          const d = side * (A * Math.pow(Math.cos(th), TUNNEL_EXP) - out);
+          const inward = f.r.clone().multiplyScalar(-side);
+          const x = UP.clone().cross(inward);
+          return new THREE.Matrix4().makeBasis(x, UP, inward).setPosition(at(f, d, h));
+        };
+        // Cable trays along both walls at 4.6 m, continuous.
+        for (const side of [1, -1]) putF('tray', base.clone().setPosition(at(f, side * (A * Math.pow(Math.cos(Math.asin(Math.pow(4.6 / TUNNEL_H, 1 / TUNNEL_EXP))), TUNNEL_EXP) - 0.2), 4.6)));
+        // Bulkhead lamps every 24 m, staggered (always lit, dim: emergency lighting).
+        const j = i % 12;
+        if (j === 0 || j === 6) {
+          const side = j === 0 ? 1 : -1;
+          const m = wallAt(side, 2.7, 0.02);
+          putF('bulkhead', m);
+          glowOf(at(f, 0, 2.7)).quadZ(m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.135)), 0.16, 0.3, bulkLens);
+        }
+        // Emergency exit signs every 50 m on alternate sides, at 2.3 m, lit green day and night.
+        if (i % 25 === 12) {
+          const side = (i / 25) % 2 < 1 ? 1 : -1;
+          const m = wallAt(side, 2.3, 0.02);
+          putF('exit-sign', m);
+          glowOf(at(f, 0, 2.3)).quadZ(m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.074)), 0.58, 0.26, exitGreen);
+        }
+        // Jet fan pairs at a third and two thirds of the way through, hung either side of the crown.
+        if (i === Math.round(steps / 3) || i === Math.round((2 * steps) / 3)) {
+          for (const side of [1, -1]) {
+            const d = side * 2.3;
+            const th = Math.acos(Math.pow(Math.abs(d) / A, 1 / TUNNEL_EXP));
+            const top = TUNNEL_H * Math.pow(Math.sin(th), TUNNEL_EXP) - 0.05;
+            putF('jetfan', base.clone().setPosition(at(f, d, top)));
+          }
+        }
       }
       prev = { f, s: (i / steps) * len };
     }
@@ -744,14 +802,14 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         const [g0, h0] = arch(A + 1.1, TUNNEL_H + 1.0, k);
         const [g1, h1] = arch(A + 1.1, TUNNEL_H + 1.0, k + 1);
         const Q = (d: number, y: number, o: number): V3 => at(f, d, y).addScaledVector(out, o);
-        const len01 = Math.hypot(d1 - d0, y1 - y0) / 4;
-        const uvq = [[0, 0], [len01, 0], [len01, 0.28], [0, 0.28]];
-        g4(tunnelGeo, [Q(d0, y0, 0.5), Q(d1, y1, 0.5), Q(g1, h1, 0.5), Q(g0, h0, 0.5)], uvq, TILE_CONCRETE, out);
+        const len01 = Math.hypot(d1 - d0, y1 - y0) / 2;
+        const uvq = [[0, 0], [len01, 0], [len01, 0.55], [0, 0.55]];
+        g4(tunnelGeo, [Q(d0, y0, 0.5), Q(d1, y1, 0.5), Q(g1, h1, 0.5), Q(g0, h0, 0.5)], uvq, TUN_PORTAL, out);
         const centre = at(f, 0, TUNNEL_H * 0.4);
         const mid = Q((d0 + d1) / 2, (y0 + y1) / 2, 0.25);
-        g4(tunnelGeo, [Q(d0, y0, 0), Q(d1, y1, 0), Q(d1, y1, 0.5), Q(d0, y0, 0.5)], uvq, TILE_CONCRETE, centre.clone().sub(mid));
+        g4(tunnelGeo, [Q(d0, y0, 0), Q(d1, y1, 0), Q(d1, y1, 0.5), Q(d0, y0, 0.5)], uvq, TUN_PORTAL, centre.clone().sub(mid));
         const mid2 = Q((g0 + g1) / 2, (h0 + h1) / 2, 0.25);
-        g4(tunnelGeo, [Q(g0, h0, 0), Q(g1, h1, 0), Q(g1, h1, 0.5), Q(g0, h0, 0.5)], uvq, TILE_CONCRETE, mid2.sub(centre));
+        g4(tunnelGeo, [Q(g0, h0, 0), Q(g1, h1, 0), Q(g1, h1, 0.5), Q(g0, h0, 0.5)], uvq, TUN_PORTAL, mid2.sub(centre));
       }
     }
   }
@@ -802,16 +860,9 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     scene.add(m);
     disp.push(g);
   }
-  // Tunnel ceiling lamps only at dusk and night (user): by day the tunnel has none.
-  if (lightMats.length && sky.lampsOn) {
-    const geo = new THREE.BoxGeometry(0.5, 0.1, 2.4);
-    // Warm yellow tunnel lamps (sodium-like), not white floodlights: the fittings, a small glow each, and soft
-    // pools of yellow light on the road below.
-    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc04a).multiplyScalar(1.9), toneMapped: false });
-    const inst = new THREE.InstancedMesh(geo, mat, lightMats.length);
-    lightMats.forEach((m, i) => inst.setMatrixAt(i, m));
-    scene.add(inst);
-    disp.push(geo, mat);
+  // Tunnel lamps lit at dusk and night only: a small glow each and soft pools of yellow light on the road below
+  // (the fittings are furniture, always there).
+  if (tunnelGlow.length && sky.lampsOn) {
     const dot = softDotTexture();
     const gg = new THREE.BufferGeometry().setFromPoints(tunnelGlow);
     const gm = new THREE.PointsMaterial({ color: new THREE.Color(0xffb236).multiplyScalar(0.9), map: dot, size: 2.4, transparent: true,
