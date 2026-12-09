@@ -26,7 +26,7 @@ const GRID_COLS = (manifest as { cols: number }).cols;
 /** The old canvas tiles copied in after the baked layers (cityTextures.ts tile index). */
 const OLD = {
   'store-0': 18, 'store-1': 19, 'store-2': 20, 'store-3': 21, 'store-4': 22, 'store-5': 23,
-  'awning-0': 24, 'awning-1': 25, 'roof-1': 27,
+  'awning-0': 24, 'awning-1': 25,
   'tunnel-wall': 28, 'concrete': 29, 'tunnel-ceil': 30,
 } as const;
 const OLD_NAMES = Object.keys(OLD) as (keyof typeof OLD)[];
@@ -118,7 +118,6 @@ export const AWNING0 = layer('awning-0');
 export const TILE_TUNNEL_WALL = layer('tunnel-wall');
 export const TILE_TUNNEL_CEIL = layer('tunnel-ceil');
 export const TILE_CONCRETE = layer('concrete');
-export const TILE_TUNNEL_ROOF = layer('roof-1');
 export const ROOF_LAYERS = [layer('roof-bitumen'), layer('roof-concrete')];
 export const ROOF_METRES = [layerMetres('roof-bitumen'), layerMetres('roof-concrete')];
 

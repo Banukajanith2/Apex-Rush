@@ -20,7 +20,6 @@ import {
   themeKit,
   TILE_CONCRETE,
   TILE_TUNNEL_CEIL,
-  TILE_TUNNEL_ROOF,
   TILE_TUNNEL_WALL,
   TUNNEL_THEME,
 } from './cityFacades';
@@ -134,17 +133,23 @@ interface BoxSpec {
   /** Storefront tile, or -1 (the facade starts at the ground). */
   store: number;
   seed: number;
-  back: boolean;
   awning: number;
   cornice: boolean;
 }
+
+/** Whether a wall at `centre` facing `out` (unit, horizontal) has any road in front of it within view. */
+type Seen = (centre: V3, out: V3) => boolean;
 
 /** First texture layer of a theme. */
 const layerOf = (f: (typeof FACADES)[number]): number => FACADE_LAYERS[FACADES.indexOf(f)]!;
 const FACADE_LAYERS = FACADES.map((f) => layerIndex(f.layer));
 
-/** Front, left, right, top (and back for free-standing blocks); storefront band, cornice and awning on the front. */
-function addBox(g: CityGeo, b: BoxSpec): void {
+/**
+ * The walls the driver can see (a wall whose plane has no road in front of it is never seen), storefront bands, and
+ * the cornice and awning on the front. No roofs: from the road (flat, ~3 m eye height) nobody sees them, and shadows
+ * on the street come from the walls.
+ */
+function addBox(g: CityGeo, b: BoxSpec, seen: Seen): void {
   const f = FACADES[b.design]!;
   const vr = v3(-b.n.z, 0, b.n.x);
   const FL = b.o.clone().addScaledVector(vr, -b.w / 2);
@@ -160,6 +165,8 @@ function addBox(g: CityGeo, b: BoxSpec): void {
   const u0 = f.kind === 'office' ? (b.seed % bays) / bays : 0;
   const tile = layerOf(f);
   const wall = (a: V3, c: V3, len: number): void => {
+    const out = v3(a.z - c.z, 0, c.x - a.x).normalize();
+    if (!seen(a.clone().add(c).multiplyScalar(0.5), out)) return;
     const nu = Math.max(1, Math.round((len / f.mw) * bays)) / bays;
     g.kit = themeKit(f);
     g.quad([up(a, y0), up(c, y0), up(c, b.h), up(a, b.h)], [[u0, 0], [u0 + nu, 0], [u0 + nu, tv], [u0, tv]], tile, b.seed);
@@ -172,11 +179,9 @@ function addBox(g: CityGeo, b: BoxSpec): void {
   wall(FL, FR, b.w);
   wall(FR, BR, b.d);
   wall(BL, FL, b.d);
-  if (b.back) wall(BR, BL, b.w);
-  const rk = b.h > 60 ? 1 : b.seed % 2;
-  const rm = ROOF_METRES[rk]!;
-  g.quad([up(FL, b.h), up(FR, b.h), up(BR, b.h), up(BL, b.h)], [[0, 0], [b.w / rm, 0], [b.w / rm, b.d / rm], [0, b.d / rm]], ROOF_LAYERS[rk]!, b.seed);
-  if (b.cornice) {
+  wall(BR, BL, b.w);
+  const front = seen(b.o.clone(), b.n.clone().negate());
+  if (b.cornice && front) {
     // Stone ledge 0.6 m out from the top of the front.
     const out = b.n.clone().multiplyScalar(-0.6);
     const a = up(FL, b.h - 0.8).addScaledVector(vr, -0.3);
@@ -188,9 +193,8 @@ function addBox(g: CityGeo, b: BoxSpec): void {
     const cl = ROOF_LAYERS[1]!;
     g.quad([a2, c2, up(c2, 0.8), up(a2, 0.8)], [[0, 0], [L, 0], [L, 0.8 / cm], [0, 0.8 / cm]], cl, b.seed, b.n.clone().negate());
     g.quad([a, c, c2, a2], [[0, 0], [L, 0], [L, 0.6 / cm], [0, 0.6 / cm]], cl, b.seed, v3(0, -1, 0));
-    g.quad([up(a2, 0.8), up(c2, 0.8), up(c, 0.8), up(a, 0.8)], [[0, 0], [L, 0], [L, 0.6 / cm], [0, 0.6 / cm]], cl, b.seed, UP);
   }
-  if (b.awning >= 0 && b.store >= 0) {
+  if (b.awning >= 0 && b.store >= 0 && front) {
     // Striped canvas sloping out over the pavement.
     const inset = b.w * 0.08;
     const wl = up(FL, STORE_H - 0.3).addScaledVector(vr, inset).addScaledVector(b.n, -0.05);
@@ -262,6 +266,20 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   const rng = new Rng(Math.round(track.length) * 31 + 5);
   const L = track.length;
   const index = new TrackIndex(track);
+  // Road points every 8 m for the "can a driver see this wall" test (CULL_DIST: farther walls are fogged out).
+  const roadPts: number[] = [];
+  for (let s = 0; s < L; s += 8) {
+    sampleTrack(track, s, S);
+    roadPts.push(S.px, S.pz);
+  }
+  const seen: Seen = (c, out) => {
+    for (let i = 0; i < roadPts.length; i += 2) {
+      const dx = roadPts[i]! - c.x;
+      const dz = roadPts[i + 1]! - c.z;
+      if (dx * out.x + dz * out.z > 1 && dx * dx + dz * dz < CULL_DIST * CULL_DIST) return true;
+    }
+    return false;
+  };
   const tunnels = track.tunnels;
   const inTunnel = (s: number, margin = 0): boolean => inRange(track, tunnels, s, margin);
   // Pavement width along the track: narrow walkways inside the tunnel, eased over 8 m at each end.
@@ -380,20 +398,19 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       design,
       store,
       seed: rng.int(64),
-      back: free,
       awning: store >= 0 && rng.chance(0.35) ? AWNING0 + rng.int(2) : -1,
       cornice: !!f.cornice,
     };
   };
   const place = (b: BoxSpec): void => {
     const g = cellOf(b.o.x + b.n.x * b.d * 0.5, b.o.z + b.n.z * b.d * 0.5);
-    addBox(g, b);
+    addBox(g, b, seen);
     const f = FACADES[b.design]!;
     // Set-back crown on some towers.
     if (b.h > 55 && rng.chance(0.45) && b.w > 14 && b.d > 14) {
       const o2 = b.o.clone().addScaledVector(b.n, 3).addScaledVector(UP, b.h);
       const h2 = Math.round(rng.range(2, 6)) * f.mh;
-      addBox(g, { ...b, o: o2, w: b.w - 6, d: b.d - 6, h: h2, store: -1, awning: -1, cornice: false });
+      addBox(g, { ...b, o: o2, w: b.w - 6, d: b.d - 6, h: h2, store: -1, awning: -1, cornice: false }, seen);
     }
   };
 
@@ -522,15 +539,11 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
           const nu0 = prev.s / fd.mw;
           const nu1 = (prev.s + len / steps) / fd.mw;
           const fl = H / fd.mh;
+          if (!seen(a.clone().add(b).multiplyScalar(0.5), f.r.clone().multiplyScalar(side))) continue;
           tunnelGeo.kit = themeKit(fd);
           g4(tunnelGeo, [a, b, b.clone().setY(b.y + H), a.clone().setY(a.y + H)], [[nu0, 0], [nu1, 0], [nu1, fl], [nu0, fl]], design, f.r.clone().multiplyScalar(side));
           tunnelGeo.kit = NO_KIT;
         }
-        const r0 = at(pf, -pW, H);
-        const r1 = at(pf, pW, H);
-        const r2 = at(f, W, H);
-        const r3 = at(f, -W, H);
-        g4(tunnelGeo, [r0, r1, r2, r3], [[0, prev.s / 8], [pW / 4, prev.s / 8], [W / 4, (prev.s + 2) / 8], [0, (prev.s + 2) / 8]], TILE_TUNNEL_ROOF, UP);
       }
       // Ceiling lights: one row down the middle, a fitting every 12 m (user: few, spaced apart), each with a soft
       // yellow pool on the road below.
