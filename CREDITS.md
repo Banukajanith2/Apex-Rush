@@ -3,7 +3,7 @@
 Apex Rush is a personal, non-commercial project.
 
 ## Music
-- `client/public/audio/music/race-01.mp3` … `race-15.mp3`: race tracks from [Pixabay](https://pixabay.com/music/),
+- `client/public/audio/music/race-01.mp3` … `race-16.mp3`: race tracks from [Pixabay](https://pixabay.com/music/),
   used under the Pixabay Content License (free to use, no attribution required). The files were renamed and are otherwise unchanged.
 - `client/public/audio/music/menu-theme.mp3`: menu, opening and garage theme, supplied by the project owner.
 
