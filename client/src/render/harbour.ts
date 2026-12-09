@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { createSample, Rng, sampleTrack, type Track } from '@apex/shared';
 import type { SkyStyle } from './themes';
 import type { QualityProfile } from './renderer';
-import { canvas, finish, softDotTexture } from './textures';
+import { canvas, finish, haloTexture } from './textures';
 import { TrackField } from './terrain';
 import { addWetStreaks, WATER_STREAKS, type WetLight } from './wetStreaks';
 import { addBeacons, addTowers } from './scenery';
@@ -733,7 +733,7 @@ export function buildHarbour(
   let redGlow: THREE.Points | null = null;
   let streaks: ReturnType<typeof addWetStreaks> | null = null;
   if (night) {
-    const dot = softDotTexture();
+    const dot = haloTexture();
     disp.push(dot);
     const glow = (pts: THREE.Vector3[], color: THREE.Color, size: number): THREE.Points | null => {
       if (!pts.length) return null;
@@ -749,13 +749,13 @@ export function buildHarbour(
     };
     const warmCol = new THREE.Color(0xffc27a).multiplyScalar(2.2);
     const whiteCol = new THREE.Color(0xf2f4ff).multiplyScalar(2.4);
-    glow(lightsWarm, warmCol, 7);
-    glow(lightsWhite.map((l) => l.p), whiteCol, 6);
-    redGlow = glow(lightsRed, new THREE.Color(0xff2a1a).multiplyScalar(3), 6);
+    glow(lightsWarm, warmCol, 10);
+    glow(lightsWhite.map((l) => l.p), whiteCol, 9);
+    redGlow = glow(lightsRed, new THREE.Color(0xff2a1a).multiplyScalar(3), 9);
     // Pools of light on the quay under the masts and the crane floodlights.
     const poolPts = [...lightsWarm.filter((p) => landXZ(p.x, p.z)), ...lightsWhite.filter((l) => l.pool && landXZ(l.p.x, l.p.z)).map((l) => l.p)];
     if (poolPts.length) {
-      const pg = new THREE.PlaneGeometry(46, 46).rotateX(-Math.PI / 2);
+      const pg = new THREE.PlaneGeometry(56, 56).rotateX(-Math.PI / 2);
       const pm = new THREE.MeshBasicMaterial({ map: dot, color: new THREE.Color(0xffc98a).multiplyScalar(0.42), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
       const pools = new THREE.InstancedMesh(pg, pm, poolPts.length);
       const m = new THREE.Matrix4();

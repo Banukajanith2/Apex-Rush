@@ -28,7 +28,7 @@ import { REAL_SHOPS, SHOP_COUNT } from './cityShops';
 import { FLOOD_TILT, furniturePieces, FURN_DIST, FURN_DIST_LOW, GlowGeo, LIGHT_ARM, LIGHT_H, packLayers, TOWER_H, TOWER_HEADS, TOWER_TILT } from './cityFurniture';
 import { addTowers, type PassBy } from './scenery';
 import { decalMaterial, kerbMaterial, PAVE_TILE, KERB_TILE, pavementMaterial, TACTILE_TILE, tactileMaterial } from './cityStreet';
-import { haloTexture, softDotTexture } from './textures';
+import { haloTexture } from './textures';
 import { dressWall, DRESS_DIST, DRESS_DIST_LOW, type DressBuilding, type DressWall } from './cityDress';
 import { envPackIfReady } from './envPack';
 import { DISTRICTS, districtAt, districtBlend, districtDesigns, type PaveKind } from './cityDistricts';
@@ -914,12 +914,12 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   // Tunnel lamps lit at dusk and night only: a small glow each and soft pools of yellow light on the road below
   // (the fittings are furniture, always there).
   if (tunnelGlow.length && sky.lampsOn) {
-    const dot = softDotTexture();
+    const dot = haloTexture();
     const gg = new THREE.BufferGeometry().setFromPoints(tunnelGlow);
-    const gm = new THREE.PointsMaterial({ color: new THREE.Color(0xffb236).multiplyScalar(0.9), map: dot, size: 2.4, transparent: true,
+    const gm = new THREE.PointsMaterial({ color: new THREE.Color(0xffb236).multiplyScalar(0.9), map: dot, size: 3.4, transparent: true,
       depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
     scene.add(new THREE.Points(gg, gm));
-    const pg = new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2);
+    const pg = new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2);
     const pm = new THREE.MeshBasicMaterial({ map: dot, color: new THREE.Color(0xffc455).multiplyScalar(0.24), transparent: true,
       depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
     const pi = new THREE.InstancedMesh(pg, pm, tunnelPools.length);
