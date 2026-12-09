@@ -2,6 +2,7 @@ import { preloadCanyonSkies, preloadPhotoSkies } from './photoSky';
 import { DETAIL_TEXTURES, ROAD_TEXTURES, preloadDetail } from './photoDetail';
 import * as THREE from 'three';
 import { KICKER_TEXTURES } from './kickers';
+import { CITY_STREET_TEXTURES } from './cityStreet';
 
 /**
  * Baked environment meshes (trees, rocks): one binary blob plus a manifest, written by tools/envbake.ts.
@@ -37,7 +38,7 @@ const loader = new THREE.TextureLoader();
 
 /**
  * A texture from public/env/, loaded once per page and shared by every race (never disposed with a world).
- * Colour maps are sRGB; `-n` normal maps stay linear. Repeat-wrapped with mipmaps and anisotropy.
+ * Colour maps are sRGB; `-n` normal and `-r` roughness maps stay linear. Repeat-wrapped with mipmaps and anisotropy.
  */
 export function envTexture(file: string): THREE.Texture {
   let t = textures.get(file);
@@ -47,7 +48,8 @@ export function envTexture(file: string): THREE.Texture {
     t = loader.load(envUrl(file), () => done(), undefined, () => done());
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 8;
-    if (!/-n\.\w+$/.test(file)) t.colorSpace = THREE.SRGBColorSpace;
+    // Normal (-n) and roughness (-r) maps are data, not colour.
+    if (!/-[nr]\.\w+$/.test(file)) t.colorSpace = THREE.SRGBColorSpace;
     textures.set(file, t);
   }
   return t;
@@ -72,6 +74,7 @@ export function preloadEnv(): void {
     void loadEnvPack('canyon').catch(() => undefined);
     for (const f of CANYON_TEXTURES) envTexture(f);
     preloadCanyonSkies();
+    for (const f of cityTextures()) envTexture(f);
   };
   void loadEnvPack().then(canyon, canyon);
   for (const f of TERRAIN_TEXTURES) envTexture(f);
@@ -95,6 +98,11 @@ export const CANYON_TEXTURES = [
   ...CANYON_PROPS.flatMap((p) => [`canyon/${p}.jpg`, `canyon/${p}-n.jpg`]),
   'canyon/plants.webp',
 ];
+
+/** Downtown's photo materials (public/env/city/). A function: cityStreet.ts imports this module (no load-time use). */
+export function cityTextures(): string[] {
+  return [...CITY_STREET_TEXTURES];
+}
 
 /** Loads a pack's manifest + blob once per page. */
 export function loadEnvPack(name: PackName = 'env'): Promise<EnvPack> {
@@ -149,5 +157,6 @@ export function trackAssets(scenery: string, photoSkyFile: string | null): { pac
   const sky = [...(photoSkyFile ? [photoSkyFile] : []), ...KICKER_TEXTURES, ...ROAD_TEXTURES];
   if (scenery === 'valley') return { pack: 'env', files: [...TERRAIN_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
   if (scenery === 'canyon') return { pack: 'canyon', files: [...CANYON_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
+  if (scenery === 'street') return { pack: null, files: [...cityTextures(), ...sky] };
   return { pack: null, files: sky };
 }

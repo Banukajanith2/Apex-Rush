@@ -91,3 +91,14 @@ SOFTWARE.
 - Asphalt (`env/road/`): [Asphalt 031](https://ambientcg.com/view?id=Asphalt031) (colour, normal, roughness) and
   [Asphalt 022](https://ambientcg.com/view?id=Asphalt022) (large worn patches, as a grey map) from ambientCG, CC0
   (public domain).
+
+## Downtown (city streets)
+
+Baked by `client/tools/citytex.py` into `client/public/env/city/`.
+- Pavements: [Concrete Pavement 02](https://polyhaven.com/a/concrete_pavement_02) by Charlotte Baglioni;
+  [Square Concrete Pavers](https://polyhaven.com/a/square_concrete_pavers) and
+  [Patterned Concrete Pavers](https://polyhaven.com/a/patterned_concrete_pavers) by Amal Kumar; from Poly Haven, CC0
+  (public domain).
+- Kerbs, tactile paving, drain grates and manhole covers: [Concrete 034](https://ambientcg.com/view?id=Concrete034),
+  [Tactile Paving 003](https://ambientcg.com/view?id=TactilePaving003), [Grate 002](https://ambientcg.com/view?id=Grate002)
+  and [Manhole Cover 011](https://ambientcg.com/view?id=ManholeCover011) from ambientCG, CC0 (public domain).

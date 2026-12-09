@@ -8,8 +8,6 @@ import {
   cityAtlas,
   FACADES,
   FACADES_N,
-  kerbTexture,
-  pavementTexture,
   releaseCityAtlas,
   ROOF0,
   SIGN_KINDS,
@@ -24,6 +22,7 @@ import {
   TILE_TUNNEL_WALL,
 } from './cityTextures';
 import { addTowers, type PassBy } from './scenery';
+import { decalMaterial, kerbMaterial, PAVE_TILE, KERB_TILE, pavementMaterial, TACTILE_TILE, tactileMaterial } from './cityStreet';
 import { softDotTexture } from './textures';
 
 /**
@@ -322,19 +321,21 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   // Kerbs and pavements
   // ---------------------------------------------------------------------------------------------
   {
-    const pave = { pos: [] as number[], uv: [] as number[], idx: [] as number[] };
-    const kerb = { pos: [] as number[], uv: [] as number[], idx: [] as number[] };
+    const pave = { pos: [] as number[], uv: [] as number[], col: [] as number[], idx: [] as number[] };
+    const kerb = { pos: [] as number[], uv: [] as number[], col: [] as number[], idx: [] as number[] };
     const step = 2;
     const n = Math.ceil(L / step);
     // Cross sections (d0, y0) -> (d1, y1) for the right side; mirrored for the left.
-    const kerbSecs: ((hw: number, sw: number) => [number, number, number, number])[] = [
-      (hw) => [hw - 0.45, 0.006, hw, 0.006], // gutter
-      (hw) => [hw, 0, hw, KERB_H], // kerb face
-      (hw) => [hw, KERB_H, hw + KERB_W, KERB_H], // kerb top
-      (hw, sw) => [hw + sw, KERB_H, hw + sw, -0.4], // outer edge (seen in gaps between buildings)
+    // Each with its shade: the gutter collects dirt, the kerb face less, the cut edge is in shadow.
+    const kerbSecs: [(hw: number, sw: number) => [number, number, number, number], number][] = [
+      [(hw) => [hw - 0.45, 0.006, hw, 0.006], 0.5], // gutter
+      [(hw) => [hw, 0, hw, KERB_H], 0.78], // kerb face
+      [(hw) => [hw, KERB_H, hw + KERB_W, KERB_H], 1], // kerb top
+      [(hw, sw) => [hw + sw, KERB_H, hw + sw, -0.4], 0.7], // outer edge (seen in gaps between buildings)
     ];
     const paveSec = (hw: number, sw: number): [number, number, number, number] => [hw + KERB_W, KERB_H, hw + sw, KERB_H];
-    const strip = (gb: typeof pave, sec: (hw: number, sw: number) => [number, number, number, number], side: number, uScale: number, vScale: number, metricU: boolean): void => {
+    // uvs in tiles of the scan's real size: u across (from the centre line), v along the street.
+    const strip = (gb: typeof pave, sec: (hw: number, sw: number) => [number, number, number, number], side: number, tile: number, shade: number): void => {
       let prev = -1;
       for (let i = 0; i <= n; i++) {
         const s = (i * L) / n;
@@ -343,39 +344,40 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         const [d0, y0, d1, y1] = sec(f.hw, sw);
         const a = f.p.clone().addScaledVector(f.r, side * d0).addScaledVector(UP, y0);
         const b = f.p.clone().addScaledVector(f.r, side * d1).addScaledVector(UP, y1);
-        const v = s / vScale;
+        const v = s / tile;
         const i0 = gb.pos.length / 3;
         gb.pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
-        const u0 = metricU ? (side * d0) / uScale : 0;
-        const u1 = metricU ? (side * d1) / uScale : 1;
+        // Vertical pieces (kerb face, cut edge) take their height as u.
+        const u0 = (side * d0 + y0) / tile;
+        const u1 = (side * d1 + y1) / tile;
         gb.uv.push(u0, v, u1, v);
+        gb.col.push(shade, shade, shade, shade, shade, shade);
         if (prev >= 0) gb.idx.push(prev, prev + 1, i0 + 1, prev, i0 + 1, i0);
         prev = i0;
       }
     };
     for (const side of [1, -1]) {
-      for (const sec of kerbSecs) strip(kerb, sec, side, 1, 4, false);
-      strip(pave, paveSec, side, 4.8, 4.8, true);
+      for (const [sec, shade] of kerbSecs) strip(kerb, sec, side, KERB_TILE, shade);
+      strip(pave, paveSec, side, PAVE_TILE, 1);
     }
     const mk = (gb: typeof pave): THREE.BufferGeometry => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(gb.pos, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(gb.uv, 2));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(gb.col, 3));
       g.setIndex(gb.idx);
       g.computeVertexNormals();
       return g;
     };
-    const paveTex = pavementTexture();
-    const kerbTex = kerbTexture();
-    const paveMat = new THREE.MeshStandardMaterial({ map: paveTex, roughness: sky.lampsOn && !sky.sky ? 0.55 : 0.9, side: THREE.DoubleSide, envMapIntensity: 0.5 });
-    const kerbMat = new THREE.MeshStandardMaterial({ map: kerbTex, roughness: 0.75, side: THREE.DoubleSide, envMapIntensity: 0.5 });
+    const paveMat = pavementMaterial(sky);
+    const kerbMat = kerbMaterial(sky);
     const pg = mk(pave);
     const kg = mk(kerb);
     const pm = new THREE.Mesh(pg, paveMat);
     const km = new THREE.Mesh(kg, kerbMat);
     pm.receiveShadow = km.receiveShadow = true;
     scene.add(pm, km);
-    disp.push(paveTex, kerbTex, paveMat, kerbMat, pg, kg);
+    disp.push(paveMat, kerbMat, pg, kg);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -796,6 +798,84 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       scene.add(mesh);
       disp.push(g, m);
     }
+  }
+
+  // Street surface details: tactile paving at the crossings, drain grates in the gutters, manhole covers on the road.
+  {
+    // Tactile paving: a 0.9 m strip at the kerb, as wide as the zebra, on both pavements.
+    const tac = { pos: [] as number[], uv: [] as number[], idx: [] as number[] };
+    for (const c of crossings) {
+      for (const side of [1, -1]) {
+        const i0 = tac.pos.length / 3;
+        for (const [ds, dd] of [[-1.6, 0], [-1.6, 0.9], [1.6, 0.9], [1.6, 0]] as const) {
+          const f = flatFrame(track, c + ds, S);
+          const d = f.hw + KERB_W + 0.05 + dd;
+          const p = f.p.clone().addScaledVector(f.r, side * d).addScaledVector(UP, KERB_H + 0.004);
+          tac.pos.push(p.x, p.y, p.z);
+          tac.uv.push(dd / TACTILE_TILE, ds / TACTILE_TILE);
+        }
+        tac.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
+      }
+    }
+    if (tac.idx.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(tac.pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(tac.uv, 2));
+      g.setIndex(tac.idx);
+      g.computeVertexNormals();
+      // The normal map needs tangents that agree with the uvs; up-facing either way round.
+      const nor = g.getAttribute('normal') as THREE.BufferAttribute;
+      for (let i = 0; i < nor.count; i++) nor.setXYZ(i, 0, 1, 0);
+      const m = tactileMaterial(sky);
+      m.side = THREE.DoubleSide;
+      const mesh = new THREE.Mesh(g, m);
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      disp.push(g, m);
+    }
+
+    const nearCrossing = (s: number, r: number): boolean => crossings.some((c) => Math.abs(loopDelta(c, s, L)) < r);
+    const onFeature = (s: number, r: number): boolean => {
+      for (let o = -r; o <= r; o += 1) {
+        sampleTrack(track, (s + o + L) % L, S);
+        if (S.flags & (TrackFlag.GAP | TrackFlag.RAMP | TrackFlag.LOOP)) return true;
+      }
+      if (track.jumps.some((j) => Math.abs(loopDelta(j.s, s, L)) < j.length + r + 4)) return true;
+      if (track.roadblocks.some((b) => Math.abs(loopDelta(b.s, s, L)) < r + 4)) return true;
+      if (track.boosts.some((b) => Math.abs(loopDelta(b.s, s, L)) < r + 6)) return true;
+      return Math.abs(loopDelta(0, s, L)) < 20;
+    };
+    const flat = (s: number, d: number, y: number, yaw: number): THREE.Matrix4 => {
+      const f = flatFrame(track, s, S);
+      const m = new THREE.Matrix4().makeBasis(f.r, UP, f.t.clone().negate());
+      if (yaw) m.multiply(m4.makeRotationY(yaw));
+      return m.setPosition(f.p.clone().addScaledVector(f.r, d).addScaledVector(UP, y));
+    };
+    // Drain grates in the gutter every 30-45 m on each side.
+    const grates: THREE.Matrix4[] = [];
+    for (const side of [1, -1]) {
+      for (let s = rng.range(6, 30); s < L - 6; s += rng.range(30, 45)) {
+        if (nearCrossing(s, 5) || onFeature(s, 1)) continue;
+        grates.push(flat(s, side * (hwAt(s) - 0.24), 0.012, 0));
+      }
+    }
+    // Manhole covers in the lanes, now and then.
+    const holes: THREE.Matrix4[] = [];
+    for (let s = rng.range(40, 120); s < L - 20; s += rng.range(90, 190)) {
+      if (nearCrossing(s, 6) || onFeature(s, 2)) continue;
+      const hw = hwAt(s);
+      const lane = (rng.int(3) - 1) * (hw * 2 - 1.4) / 3;
+      holes.push(flat(s, lane + rng.range(-0.8, 0.8), 0.016, rng.range(-0.15, 0.15)));
+    }
+    // Sizes match the cropped scans (grate 1.57:1, long side along the kerb; cover nearly square).
+    const grateGeo = new THREE.PlaneGeometry(0.66, 0.42).rotateX(-Math.PI / 2).rotateY(Math.PI / 2);
+    const holeGeo = new THREE.PlaneGeometry(0.76, 0.78).rotateX(-Math.PI / 2);
+    const grateMat = decalMaterial('city/grate.png', 0.5, 0.6);
+    const holeMat = decalMaterial('city/manhole.png', 0.4, 0.6);
+    // The cover's concrete infill is lighter than the asphalt around it: tone it into the road.
+    holeMat.color.setScalar(0.62);
+    disp.push(grateMat, holeMat);
+    for (const inst of [instanced(grateGeo, grateMat, grates, false), instanced(holeGeo, holeMat, holes, false)]) if (inst) inst.castShadow = false;
   }
 
   // Lanterns: both sides, staggered, every 30 m.

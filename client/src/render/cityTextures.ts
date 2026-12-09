@@ -625,53 +625,6 @@ export function releaseCityAtlas(): void {
   }
 }
 
-/** Pavement slabs (1.2 m squares; one tile = 4.8 m square) with joints, stains and a few cracked slabs. */
-export function pavementTexture(): THREE.CanvasTexture {
-  const S = 256;
-  const [c, g] = canvas(S, S);
-  const rnd = prng(77);
-  g.fillStyle = '#77797b';
-  g.fillRect(0, 0, S, S);
-  const n = 4;
-  const cell = S / n;
-  for (let y = 0; y < n; y++) {
-    for (let x = 0; x < n; x++) {
-      const v = 108 + Math.floor(rnd() * 22);
-      g.fillStyle = `rgb(${v},${v + 1},${v + 3})`;
-      g.fillRect(x * cell + 1.5, y * cell + 1.5, cell - 3, cell - 3);
-      if (rnd() < 0.15) {
-        g.strokeStyle = 'rgba(40,40,40,0.5)';
-        g.lineWidth = 1;
-        g.beginPath();
-        g.moveTo(x * cell + rnd() * cell, y * cell);
-        g.lineTo(x * cell + rnd() * cell, (y + 1) * cell);
-        g.stroke();
-      }
-    }
-  }
-  for (let i = 0; i < 14; i++) {
-    g.fillStyle = `rgba(30,30,28,${0.05 + rnd() * 0.08})`;
-    g.beginPath();
-    g.ellipse(rnd() * S, rnd() * S, 4 + rnd() * 14, 3 + rnd() * 10, rnd() * 3, 0, Math.PI * 2);
-    g.fill();
-  }
-  grain(g, S, S, 0.12, 78, [32, 8]);
-  return finish(c);
-}
-
-/** Granite kerb stone (u across, v along; one tile = 4 m). */
-export function kerbTexture(): THREE.CanvasTexture {
-  const [c, g] = canvas(64, 256);
-  g.fillStyle = '#a7a7a3';
-  g.fillRect(0, 0, 64, 256);
-  for (let y = 0; y < 256; y += 64) {
-    g.fillStyle = 'rgba(0,0,0,0.4)';
-    g.fillRect(0, y, 64, 2);
-  }
-  grain(g, 64, 256, 0.18, 79, [16, 4]);
-  return finish(c);
-}
-
 /** Road signs, 4 x 2 tiles of 128 px with alpha around the shape; `back` draws the plain grey backs. */
 export const SIGN_KINDS = 8;
 export function signAtlas(back: boolean): THREE.CanvasTexture {
