@@ -11,9 +11,11 @@ import type { Track, TrackSample } from './track.js';
  * Right half of the cross section, in the road frame (x right, y up); the left is mirrored:
  *  - the vault: x = A cos(t)^e, y = H sin(t)^e (t 0..pi/2), A = road half width + walkway;
  *  - without a ramp the drivable wall starts at the vault's foot (x = A, y = 0); the road ends at its kerb (hw);
- *  - at a ramp the floor runs to the ramp's foot, one lane in from the vault (x = A - RAMP_W), and a curve (cubic,
- *    flat at the foot, along the vault where it joins) rises onto the vault at a height that grows from the ramp's
- *    ends (a low wedge over the walkway) to TUBE_JOIN in its middle.
+ *  - a ramp is a berm growing out of the corner between floor and vault (user: smooth, like a banked wooden berm,
+ *    not a block): its foot moves in from the vault's foot to one lane (TUBE_RAMP_W) in, and the curve from the foot
+ *    (flat there, tangent to the floor) to the vault (tangent to it) joins the vault higher up, both by strength k,
+ *    which eases 0 -> 1 -> 0 along the ramp. At k = 0 it is the plain corner, so the ramp has no edges at its ends.
+ *    The client draws the tunnel's inner surface from this same profile, so ramp and vault are one surface.
  */
 export const TUBE_WALKWAY = 1.4;
 export const TUBE_VAULT_H = 7.6;
@@ -21,9 +23,8 @@ export const TUBE_VAULT_EXP = 0.75;
 /** A support ramp is one lane wide. */
 export const TUBE_RAMP_W = 4.5;
 const TUBE_JOIN = 3.6;
-const TUBE_JOIN_MIN = 0.25;
 /** A support ramp rises to full height over this many metres at each end. */
-export const TUBE_RAMP_EASE = 20;
+export const TUBE_RAMP_EASE = 16;
 /** The ride starts and ends this far inside its tunnel. */
 export const TUBE_INSET = 20;
 /** The walls become drivable over this many metres from each end of the ride (all the way up only in between). */
@@ -56,11 +57,11 @@ function table(hw: number, kq: number): Table {
   let t0 = 0;
   let foot = A;
   let rampPts = 0;
-  if (kq >= 0) {
-    const join = TUBE_JOIN_MIN + (TUBE_JOIN - TUBE_JOIN_MIN) * (kq / KQ);
+  if (kq > 0) {
+    const join = TUBE_JOIN * (kq / KQ);
     // Vault angle at the join height: H sin(t)^e = join.
     t0 = Math.asin(Math.pow(join / TUBE_VAULT_H, 1 / TUBE_VAULT_EXP));
-    foot = A - TUBE_RAMP_W;
+    foot = A - TUBE_RAMP_W * (kq / KQ);
     const [jx, jy] = vaultAt(A, t0);
     const [ax, ay] = vaultAt(A, t0 + 1e-4);
     const tl = Math.hypot(ax - jx, ay - jy);
@@ -105,7 +106,7 @@ function table(hw: number, kq: number): Table {
 }
 
 /** Where the floor ends and the drivable surface starts (|d|), for ramp strength k (< 0: no ramp). */
-export const tubeFoot = (hw: number, k: number): number => (k < 0 ? hw + TUBE_WALKWAY : hw + TUBE_WALKWAY - TUBE_RAMP_W);
+export const tubeFoot = (hw: number, k: number): number => hw + TUBE_WALKWAY - TUBE_RAMP_W * Math.max(0, Math.min(1, k));
 
 /** Ramp strength k (0..1, or < 0 for no ramp) as two neighbouring table steps and the blend between them: the
  * surface is interpolated between steps, so it changes smoothly along a ramp's rising ends. */

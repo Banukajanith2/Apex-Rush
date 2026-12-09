@@ -60,7 +60,8 @@ export class BotDriver {
     if (track.wallRamps.length && S.flags & TrackFlag.TUBE) {
       for (const ahead of [0, 25, 50]) {
         for (const side of [1, -1]) {
-          if (tubeRampK(track, car.s + ahead, side) >= 0) halfW = Math.min(halfW, tubeFoot(S.width / 2, 0) - CAR_HALF_WIDTH - 0.6);
+          const k = tubeRampK(track, car.s + ahead, side);
+          if (k > 0) halfW = Math.min(halfW, tubeFoot(S.width / 2, k) - CAR_HALF_WIDTH - 0.6);
         }
       }
     }

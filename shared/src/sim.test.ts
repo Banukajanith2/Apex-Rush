@@ -210,13 +210,13 @@ describe('car step', () => {
         return r;
       };
       // From the ramp a firm steer takes the car up the wall, over the crown (d wraps) and down the other side.
-      const over = run(ramp.s0 + 12, 0.75, ramp.side);
+      const over = run(ramp.s0 + 2, 0.75, ramp.side);
       expect(over.rolled).toBe(true);
       expect(over.minD).toBeLessThan(-hw - 3);
       expect(over.fell).toBe(false);
       expect(over.minWallV).toBeGreaterThan(21);
       // A light touch on the ramp climbs a little way and gravity brings it back to the road.
-      const dab = run(ramp.s0 + 12, 0.3, ramp.side);
+      const dab = run(ramp.s0 + 2, 0.3, ramp.side);
       expect(dab.rolled).toBe(false);
       expect(dab.maxD).toBeGreaterThan(hw - 4);
       expect(Math.abs(dab.endD)).toBeLessThan(hw);
