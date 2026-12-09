@@ -577,7 +577,13 @@ function clearPickupLines(track: Track): void {
 export const ROADBLOCK = { block: 3.0, depth: 0.8, height: 1.0, gap: 3.2, stagger: 40 } as const;
 
 /** Side kicker: a short, narrow ramp against the wall on a straight. */
-export const SIDE_KICKER = { length: 16, height: 1.8, width: 4.4 } as const;
+export const SIDE_KICKER = { length: 16, height: 1.8 } as const;
+/** Width of the kerb (rumble strip) on each road edge; the painted lanes lie between them. Street tracks have none. */
+export const ROAD_KERB = 0.7;
+/** Distance of the outer dashed lane line from the centre: three equal lanes between the kerbs. */
+export function laneLineD(width: number, street: boolean): number {
+  return (width - 2 * (street ? 0 : ROAD_KERB)) / 6;
+}
 /** Nominal take-off speed used to lay pickups along kicker arcs. */
 const ARC_SPEED = 38;
 
@@ -628,7 +634,9 @@ function placeSideRoutes(track: Track, hazards: Hazard[], roadblocks: boolean, c
       const lip = s + K.length;
       sampleTrack(track, lip, S);
       const w = S.width / 2;
-      const j: Jump = { s: lip, length: K.length, height: K.height, d0: side > 0 ? w - K.width : -w, d1: side > 0 ? w : -w + K.width };
+      // The ramp fills the outer lane: from the dashed lane line over the kerb to the barrier.
+      const lane = laneLineD(S.width, track.solidWalls);
+      const j: Jump = { s: lip, length: K.length, height: K.height, d0: side > 0 ? lane : -w, d1: side > 0 ? w : -lane };
       track.jumps.push(j);
       used.push({ s0: s, s1: s + K.length + flight + 30 });
       const dc = (j.d0! + j.d1!) / 2;

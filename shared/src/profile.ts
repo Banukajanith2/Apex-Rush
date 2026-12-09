@@ -19,6 +19,10 @@ export interface RaceFeats {
   slingshots: number;
   nitroTime: number;
   coins: number;
+  /** Seconds in the air off kickers and crests (not falling). */
+  airTime?: number;
+  /** Straight, clean landings after real air (CarEvent.LAND_PERFECT). */
+  perfectLandings?: number;
   /** Campaign rival beaten (its name), if any. */
   rivalBeaten: string | null;
   personalBest: boolean;
@@ -36,6 +40,8 @@ export interface Career {
   slingshots: number;
   nitroTime: number;
   coins: number;
+  airTime: number;
+  perfectLandings: number;
   /** Time trial personal bests set. */
   bests: number;
   /** Campaign rivals beaten at least once (names). */
@@ -59,7 +65,7 @@ export const AVATAR_COUNT = 5;
 export const AVATAR_ACCOUNT = AVATAR_COUNT;
 
 export const EMPTY_CAREER: Career = {
-  races: 0, wins: 0, podiums: 0, driftTime: 0, drifts: 0, overtakes: 0, closePasses: 0, tricks: 0, slingshots: 0, nitroTime: 0, coins: 0, bests: 0, rivals: [],
+  races: 0, wins: 0, podiums: 0, driftTime: 0, drifts: 0, overtakes: 0, closePasses: 0, tricks: 0, slingshots: 0, nitroTime: 0, coins: 0, airTime: 0, perfectLandings: 0, bests: 0, rivals: [],
 };
 
 export const MAX_LEVEL = 60;
@@ -105,6 +111,7 @@ export function raceXp(f: RaceFeats): XpPart[] {
   add('Drifting', f.driftTime * 4 + f.drifts * 5);
   add('Overtakes', f.overtakes * 15 + f.closePasses * 10);
   add('Tricks', f.tricks * 25);
+  add('Air time', (f.airTime ?? 0) * 8 + (f.perfectLandings ?? 0) * 15);
   add('Slingshots', f.slingshots * 10);
   add('Coins', f.coins * 2);
   if (f.rivalBeaten) add(`${f.rivalBeaten} defeated`, 150);
@@ -127,6 +134,8 @@ export function addFeats(c: Career, f: RaceFeats): Career {
     slingshots: c.slingshots + f.slingshots,
     nitroTime: c.nitroTime + f.nitroTime,
     coins: c.coins + f.coins,
+    airTime: c.airTime + (f.airTime ?? 0),
+    perfectLandings: c.perfectLandings + (f.perfectLandings ?? 0),
     bests: c.bests + (f.personalBest && f.mode === 'timetrial' ? 1 : 0),
     rivals,
   };
@@ -164,6 +173,8 @@ export const TITLES: readonly TitleDef[] = [
   { id: 'paint-trader', name: 'Paint Trader', desc: 'Make 40 close passes', goal: 40, value: (t) => t.career.closePasses },
   { id: 'high-flyer', name: 'High Flyer', desc: 'Land 20 tricks', goal: 20, value: (t) => t.career.tricks },
   { id: 'sky-dancer', name: 'Sky Dancer', desc: 'Land 100 tricks', goal: 100, value: (t) => t.career.tricks },
+  { id: 'sky-pilot', name: 'Sky Pilot', desc: 'Spend 3 minutes in the air', goal: 180, value: (t) => t.career.airTime, minutes: true },
+  { id: 'touchdown', name: 'Touchdown', desc: 'Make 50 perfect landings', goal: 50, value: (t) => t.career.perfectLandings },
   { id: 'slipstream-ace', name: 'Slipstream Ace', desc: 'Fire 30 slingshots', goal: 30, value: (t) => t.career.slingshots },
   { id: 'nitro-junkie', name: 'Nitro Junkie', desc: 'Burn 10 minutes of nitro', goal: 600, value: (t) => t.career.nitroTime, minutes: true },
   { id: 'coin-hunter', name: 'Coin Hunter', desc: 'Collect 1500 coins on track', goal: 1500, value: (t) => t.career.coins },

@@ -25,6 +25,8 @@ export const CarEvent = {
   /** Where the last wall contact was: on the right side (+d), else the left; HIT_FRONT = nose first (roadblock). */
   HIT_RIGHT: 16384,
   HIT_FRONT: 32768,
+  /** A clean, straight landing after real air time: bonus nitro. eventStrength = air time (s). */
+  LAND_PERFECT: 65536,
 } as const;
 
 export const TrickKind = { NONE: 0, SPIN: 1, ROLL: 2 } as const;
@@ -330,14 +332,20 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
   sampleTrack(track, c.s, S);
 
   // ---- Edges: the barrier always holds. The hit costs speed by its angle: a glancing touch scrapes along,
-  // a steep hit loses most of it, head-on stops the car. Only barrier-free edges (OPEN_EDGE) drop a car off. ----
+  // a steep hit loses most of it, head-on stops the car. A car goes off where there is no barrier (OPEN_EDGE) or when
+  // it flies over the barrier's top; Downtown's buildings, tunnels and loops always hold. ----
   const halfW = S.width / 2 - K.CAR_HALF_WIDTH;
   if (!c.falling && Math.abs(c.d) > halfW) {
     const side = Math.sign(c.d);
     const into = side * Math.sin(c.yawOffset); // > 0 when heading into the wall
-    if (S.flags & TrackFlag.OPEN_EDGE && !c.airborne) {
-      startFall(c, 0);
-    } else if (!c.airborne || c.y < 1.5) {
+    const holds = track.solidWalls || (S.flags & (TrackFlag.TUNNEL | TrackFlag.LOOP)) !== 0;
+    if (S.flags & TrackFlag.OPEN_EDGE) {
+      // No barrier here: the car leaves the track, driving or flying (a flying car keeps its arc).
+      startFall(c, c.airborne ? c.vy : 0);
+    } else if (c.airborne && !holds && c.y > K.WALL_TOP) {
+      // Flying clear over the barrier: the car carries on over the edge and drops off the track.
+      startFall(c, c.vy);
+    } else {
       c.d = side * halfW;
       wallImpact(c, into, dt, side);
     }
@@ -530,6 +538,11 @@ function land(c: CarState, surface: number): void {
   if (!midTrick && aligned) {
     if (c.airTime > 0.45) c.boostTime = Math.max(c.boostTime, 0.6);
     c.events |= CarEvent.LAND_GOOD;
+    // Nose straight down the road after a proper flight: nitro, more for longer air.
+    if (c.airTime > K.PERFECT_LAND_AIR && Math.abs(c.yawOffset) < K.PERFECT_LAND_YAW) {
+      c.nitro += K.LAND_NITRO * Math.min(1, c.airTime / 1.4);
+      c.events |= CarEvent.LAND_PERFECT;
+    }
     if (c.pendingTricks > 0) {
       c.tricksLanded += c.pendingTricks;
       c.nitro += K.TRICK_NITRO * c.pendingTricks;

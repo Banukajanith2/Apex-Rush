@@ -25,11 +25,17 @@ export const AIR_NITRO_PER_S = 12;
 export const BOOST_PAD_NITRO = 8;
 export const COIN_NITRO = 3;
 export const TRICK_NITRO = 25;
+/** Perfect landing: at least this much air (s) and the nose within this heading of the road (rad): nitro up to LAND_NITRO. */
+export const PERFECT_LAND_AIR = 0.6;
+export const PERFECT_LAND_YAW = 0.12;
+export const LAND_NITRO = 14;
 export const TRICK_DURATION = 0.72;
 
 export const LOOP_MIN_SPEED_FACTOR = 1.25;
 export const RESPAWN_BLINK = 1.4;
 export const FALL_RESPAWN_TIME = 1.3;
+/** Top of the barrier and its rail (m over the road): a car flying higher than this over the edge goes off. */
+export const WALL_TOP = 1.4;
 
 export const COUNTDOWN_TIME = 3.6;
 export const LAUNCH_WINDOW = 0.45;

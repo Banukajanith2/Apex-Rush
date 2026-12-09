@@ -134,7 +134,7 @@ export function addRoadDetail(scene: THREE.Scene, track: Track, theme: ThemeStyl
 }
 
 /** Skid marks: two rubber streaks (a car's wheels) fading in and out along the length; stains: soft dark blots. */
-function decalTextures(): { skidTex: THREE.CanvasTexture; stainTex: THREE.CanvasTexture } {
+export function decalTextures(): { skidTex: THREE.CanvasTexture; stainTex: THREE.CanvasTexture } {
   const [c, g] = canvas(64, 256);
   const rnd = prng(31);
   g.clearRect(0, 0, 64, 256);

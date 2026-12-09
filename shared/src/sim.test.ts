@@ -76,6 +76,31 @@ describe('car step', () => {
     expect(after).toBeLessThan(40 * 0.5);
   });
 
+  it('flies off the track when airborne over the barrier top, hits the wall when lower', () => {
+    const fly = (y: number) => {
+      const c = createCarState();
+      placeCar(c, 20, 0, 40);
+      c.d = 5.5;
+      c.yawOffset = 0.5;
+      c.airborne = true;
+      c.y = y;
+      c.vy = 2;
+      for (let i = 0; i < 40 && !c.falling && !(c.events & CarEvent.WALL); i++) stepCar(c, createInput(), sky, carStats('rookie'), SIM_DT);
+      return c.falling;
+    };
+    expect(fly(2.2)).toBe(true);
+    expect(fly(0.4)).toBe(false);
+    // Where there is no barrier (Sunset's open straight) even a low flying car goes off.
+    const sunset = buildTrack(SUNSET);
+    const c = createCarState();
+    placeCar(c, 850, 4, 40);
+    c.yawOffset = 0.4;
+    c.airborne = true;
+    c.y = 0.4;
+    for (let i = 0; i < 40 && !c.falling; i++) stepCar(c, createInput(), sunset, carStats('rookie'), SIM_DT);
+    expect(c.falling).toBe(true);
+  });
+
   it('nearly stops on a square hit at full speed, keeps its speed on a glancing touch', () => {
     const hit = (yaw: number, v: number) => {
       const c = createCarState();

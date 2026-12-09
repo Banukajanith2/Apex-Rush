@@ -184,6 +184,20 @@ export class Effects {
           this.smoke.emit(view.position.x, view.position.y + 0.3, view.position.z, Math.cos(a) * 6, 1.5, Math.sin(a) * 6, DUST);
         }
         if (isFocus) chase.addShake(Math.min(0.9, 0.2 + strength * 0.04 + (ev & CarEvent.LAND_BAD ? 0.4 : 0)));
+        // A hard landing bottoms out the car: sparks from under the floor.
+        if (strength > 6) {
+          const floorY = view.position.y + 0.02;
+          for (let k = 0; k < Math.min(40, (strength - 4) * 4); k++) {
+            if (!this.chance(1)) continue;
+            const along = (Math.random() - 0.5) * 3;
+            const sx = (Math.random() - 0.5) * 1.6;
+            this.sparks.emit(
+              view.position.x + view.forward.x * along + _side.x * sx, view.position.y + 0.08, view.position.z + view.forward.z * along + _side.z * sx,
+              view.forward.x * st.v * 0.7 + (Math.random() - 0.5) * 5, 0.5 + Math.random() * 2.5, view.forward.z * st.v * 0.7 + (Math.random() - 0.5) * 5,
+              floorY, 0.3 + Math.random() * 0.4, 0.7 + Math.random() * 0.3,
+            );
+          }
+        }
       }
       if (ev & CarEvent.BOOST_PAD) {
         for (let k = 0; k < 24; k++) {

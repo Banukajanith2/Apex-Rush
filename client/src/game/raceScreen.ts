@@ -13,6 +13,7 @@ import {
   type LocalRaceSession,
   type RaceConfig,
   type RaceEvent,
+  type Racer,
 } from '@apex/shared';
 import { RaceController } from './raceController';
 import { Effects } from '../render/effects';
@@ -89,6 +90,8 @@ export interface RaceTally {
   closePasses: number;
   slingshots: number;
   nitroTime: number;
+  airTime: number;
+  perfectLandings: number;
 }
 
 export interface RaceDeps {
@@ -125,7 +128,12 @@ export class RaceScreen {
   private netTimer = 0;
   /** Nitro bottles picked up in a run (one toast counts them up). */
   private bottleRun = 0;
-  private readonly tally: RaceTally = { driftTime: 0, drifts: 0, overtakes: 0, closePasses: 0, slingshots: 0, nitroTime: 0 };
+  private readonly tally: RaceTally = { driftTime: 0, drifts: 0, overtakes: 0, closePasses: 0, slingshots: 0, nitroTime: 0, airTime: 0, perfectLandings: 0 };
+  /** The local car's current flight: where it took off (progress) and how long it has been up. */
+  private jumpFrom = 0;
+  private jumpAir = 0;
+  /** Big-jump slow motion (solo races only): seconds into it, < 0 when off. */
+  private warpT = -1;
   private bottleAt = -Infinity;
   private readonly tagLayer: HTMLElement | null = null;
   readonly effects: Effects;
@@ -480,7 +488,10 @@ export class RaceScreen {
         if (local.car.nitroActive) this.tally.nitroTime += dt;
         if (le & CarEvent.DRIFT_BOOST) this.tally.drifts++;
         if (le & CarEvent.SLINGSHOT) this.tally.slingshots++;
+        if (local.car.airborne && !local.car.falling) this.tally.airTime += dt;
+        if (le & CarEvent.LAND_PERFECT) this.tally.perfectLandings++;
       }
+      if (local && s.phase === 'racing') this.jumpFeel(local, this.frameEvents[s.localIndex] ?? 0, dt);
     }
     this.updateNameTags();
     this.updateNet(dt);
@@ -613,8 +624,44 @@ export class RaceScreen {
     this.hud.update(dt, local, fr, this.bestLap, ghostDelta);
   }
 
+  /**
+   * Kicker jumps: a whoosh, a wider lens and (solo races) a short slow motion at takeoff; on landing the distance
+   * flown, and the perfect-landing nitro.
+   */
+  private jumpFeel(local: Racer, ev: number, dt: number): void {
+    const car = local.car;
+    const rc = this.rc;
+    if (ev & CarEvent.TAKEOFF) {
+      this.jumpFrom = local.progress.unwrapped;
+      this.jumpAir = 0;
+      // A real launch off a ramp (not a car lifting off a crest).
+      if (car.vy > 5 && rc.focus === rc.session.localIndex) {
+        this.deps.audio.passBy(3, 0, car.v, 1);
+        rc.chase.punch(1.6);
+        if (!this.setup.net && !this.setup.session) this.warpT = 0;
+      }
+    }
+    if (car.airborne && !car.falling) this.jumpAir += dt;
+    if (ev & (CarEvent.LAND_GOOD | CarEvent.LAND_BAD) && this.jumpAir > 0.5 && !local.finished) {
+      const dist = Math.round(local.progress.unwrapped - this.jumpFrom);
+      if (ev & CarEvent.LAND_PERFECT) this.hud.toast(`PERFECT LANDING  ${dist} m  +NITRO`, 'good');
+      else if (ev & CarEvent.LAND_GOOD) this.hud.toast(`JUMP  ${dist} m`, 'good');
+      this.jumpAir = 0;
+    }
+  }
+
+  /** Slow-motion factor: eases to 45% just after takeoff and back to full speed over about a second (real time). */
+  private warp(realDt: number): number {
+    if (this.warpT < 0) return 1;
+    this.warpT += realDt;
+    const t = this.warpT;
+    const k = t < 0.12 ? t / 0.12 : t < 0.45 ? 1 : Math.max(0, 1 - (t - 0.45) / 0.65);
+    if (k <= 0 && t > 0.45) this.warpT = -1;
+    return 1 - 0.55 * k * k * (3 - 2 * k);
+  }
+
   frame(dt: number): void {
-    this.rc.frame(dt);
+    this.rc.frame(dt * this.warp(dt));
   }
 
   setPaused(p: boolean): void {

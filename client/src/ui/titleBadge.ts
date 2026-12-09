@@ -41,6 +41,8 @@ const STYLES: Record<string, TitleStyle> = {
   veteran: { rarity: 'rare', c1: '#52606e', c2: '#dfe8f0', icon: I.shield },
   'drift-king': { rarity: 'epic', c1: '#7c1dc9', c2: '#d99bff', icon: ICONS.crown },
   'sky-dancer': { rarity: 'epic', c1: '#0369a1', c2: '#8fe3ff', icon: I.wing },
+  'sky-pilot': { rarity: 'rare', c1: '#2563eb', c2: '#93c5fd', icon: I.wing },
+  touchdown: { rarity: 'epic', c1: '#b45309', c2: '#fcd34d', icon: I.wing },
   'nitro-junkie': { rarity: 'epic', c1: '#1d4ed8', c2: '#ffd23f', icon: ICONS.bolt },
   'podium-regular': { rarity: 'epic', c1: '#9a3412', c2: '#ffc07a', icon: I.podium },
   'rival-slayer': { rarity: 'epic', c1: '#9f1239', c2: '#ff8fa8', icon: ICONS.skull },

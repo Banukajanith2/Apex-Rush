@@ -83,3 +83,6 @@ SOFTWARE.
 
 - Smoke puffs (`img/fx/smoke.webp`): smoke_04, 05, 07 and 08 from the [Particle Pack](https://kenney.nl/assets/particle-pack)
   by Kenney (www.kenney.nl), CC0 (public domain); packed into one atlas with the brightness turned into alpha.
+- Kicker ramps (`env/kicker/`): [Diamond Plate 008 C](https://ambientcg.com/view?id=DiamondPlate008C) (deck) and
+  [Painted Metal 004](https://ambientcg.com/view?id=PaintedMetal004) (truss frame) from ambientCG, CC0 (public domain);
+  resized to 512 px.

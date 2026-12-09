@@ -13,8 +13,9 @@ export const TIME_TRIAL_SEED = 7;
  * (Neon). 3: barrels moved out of the coin and bottle lines (all tracks but Downtown, where none moved). 2026-12-09.
  * 4: wall hits cost speed by angle and speed and the car swings round over time (2026-12-09): a lap that never
  * touched a wall replays the same, so older ghosts are checked with `ghostReplays` instead of being dropped.
+ * 5: side kickers fill the outer lane, perfect landings pay nitro, a car flying over the barrier goes off (2026-12-09); checked the same way.
  */
-export const GHOST_PHYSICS = 4;
+export const GHOST_PHYSICS = 5;
 
 /** A recorded lap: the state at the lap start plus the input stream. Replayed through stepCar. */
 export interface GhostData {

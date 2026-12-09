@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { createSample, hasSurface, sampleTrack, surfaceHeight, TrackFlag, type Track, type TrackSample } from '@apex/shared';
+import { createSample, hasSurface, sampleTrack, ROAD_KERB, TrackFlag, type Track, type TrackSample } from '@apex/shared';
 import { onGround, roadIsWet, type SkyStyle, type ThemeStyle } from './themes';
 import { inTyreRun, tyreWallRuns } from './tyreWalls';
 import { uvDetail, worldDetail } from './photoDetail';
-import { addSpotLine } from './spotPatch';
+import { buildKickers } from './kickers';
 import { checkerTexture, chevronTexture, concreteTexture, roadTextures, rumbleTexture } from './textures';
 
-const RUMBLE_W = 0.7;
+const RUMBLE_W = ROAD_KERB;
 /** Barrier: top height, crest width. */
 const BAR_H = 0.9;
 const BAR_T = 0.5;
@@ -265,49 +265,8 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
     group.add(inst);
   }
 
-  // Kickers: steel ramps with LED chevrons.
-  const chev = chevronTexture(true);
-  disposables.push(chev);
-  const kickTop = new GeoBuilder();
-  const kickSide = new GeoBuilder();
-  for (const j of track.jumps) {
-    const kr: Row[] = [];
-    const steps = Math.ceil(j.length);
-    for (let i = 0; i <= steps; i++) {
-      const s = j.s - j.length + (i / steps) * j.length - 0.02;
-      kr.push({ s, f: sampleTrack(track, s, createSample()), open: false, solidNext: i < steps });
-    }
-    // Full-width kickers span the road; side kickers only their own strip against the wall.
-    const mid = j.d0 === undefined ? 0 : (j.d0 + j.d1!) / 2;
-    const h = (r: Row): number => surfaceHeight(track, r.s, mid) + 0.04;
-    const lo = (r: Row): number => Math.max(-(r.f.width / 2 - 0.05), j.d0 ?? -Infinity);
-    const hi = (r: Row): number => Math.min(r.f.width / 2 - 0.05, j.d1 ?? Infinity);
-    stripOpen(kickTop, kr, (r) => [lo(r), h(r), hi(r), h(r)], j.length / 2);
-    stripOpen(kickSide, kr, (r) => [lo(r), 0, lo(r), h(r)], 4);
-    stripOpen(kickSide, kr, (r) => [hi(r), h(r), hi(r), 0], 4);
-    const r = kr[kr.length - 1]!;
-    const f = r.f;
-    const a = lo(r);
-    const b = hi(r);
-    const hh = h(r);
-    const P = (d: number, y: number): number => kickSide.vert(f.px + f.rx * d + f.ux * y, f.py + f.ry * d + f.uy * y, f.pz + f.rz * d + f.uz * y, 0, 0);
-    kickSide.quad(P(a, hh), P(b, hh), P(b, 0), P(a, 0));
-  }
-  if (track.jumps.length) {
-    const glow = new THREE.Color(theme.led).multiplyScalar(0.6 + ledOn * 0.8);
-    // Dark, matte painted steel: shiny steel mirrored the bright sky and the headlights into a white slab.
-    const topMat = new THREE.MeshStandardMaterial({ color: 0x34383e, metalness: 0.3, roughness: 0.62, envMapIntensity: 0.45, emissive: glow, emissiveMap: chev, emissiveIntensity: 1 });
-    const sideMat = new THREE.MeshStandardMaterial({ color: 0x3c3f44, metalness: 0.6, roughness: 0.5, side: THREE.DoubleSide });
-    // The ramp tilts up into the headlight beams a few metres ahead: take only part of them (spot lights = headlights).
-    addSpotLine(topMat, 'headlights', 'directLight.color *= 0.3;');
-    disposables.push(topMat, sideMat);
-    const g1 = kickTop.build();
-    const g2 = kickSide.build();
-    disposables.push(g1, g2);
-    const m1 = new THREE.Mesh(g1, topMat);
-    m1.receiveShadow = true;
-    group.add(m1, new THREE.Mesh(g2, sideMat));
-  }
+  // Kickers: diamond-plate ramps on a steel truss, LED chevrons, warning boards, landing scuffs.
+  const kickers = buildKickers(track, theme, sky, group, disposables);
 
   // Boost strips.
   const boostTex = chevronTexture();
@@ -359,6 +318,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
     boostMaterial: boostMat,
     update(time: number) {
       boostTex.offset.y = -time * 2.2;
+      kickers.update(time);
     },
     dispose() {
       for (const d of disposables) d.dispose();

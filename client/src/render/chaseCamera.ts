@@ -52,7 +52,12 @@ export class ChaseCamera {
 
   constructor(readonly camera: THREE.PerspectiveCamera) {}
 
-  addShake(amount: number): void {
+  /** A lens punch (wider FOV that eases back), e.g. at a kicker launch; 1 = the nitro punch. */
+  punch(amount: number): void {
+    this.kick = Math.max(this.kick, amount);
+  }
+
+    addShake(amount: number): void {
     this.shake = Math.min(1.2, this.shake + amount);
   }
 
