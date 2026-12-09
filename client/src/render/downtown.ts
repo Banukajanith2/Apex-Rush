@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createSample, GRID_FRONT, GRID_LANES, GRID_SPACING, inRange, loopDelta, Rng, sampleTrack, TrackFlag, type Track, type TrackSample } from '@apex/shared';
+import { createSample, GRID_FRONT, GRID_SPACING, inRange, loopDelta, Rng, sampleTrack, TrackFlag, type Track, type TrackSample } from '@apex/shared';
 import type { QualityProfile } from './renderer';
 import type { SkyStyle, ThemeStyle } from './themes';
 import { SIGN_KINDS, signAtlas } from './cityTextures';
@@ -1026,10 +1026,11 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   }
 
   // Start area at night: LED floodlights under the start gantry's top beam and a mobile lighting tower on each side of
-  // the grid. User: light only the three front cars, slightly (painted pools lit random patches; wide spots lit the
-  // whole street). So three narrow, soft spot lights, one per grid slot: the gantry on the front car, each tower on
-  // a car beside it. No shadows. Off by day (grey lenses).
-  const START_LUX = 3.5;
+  // the grid, plus two floodlights on the back of the gantry facing the line. Real spot lights light the area (user:
+  // painted pools lit random patches; the whole start/finish area should read, cars included, but not glaring): a wide
+  // soft beam from the gantry down the grid, one from the back of the gantry over the line, one from each tower on
+  // the road beside it. No shadows. Off by day (grey lenses). `START_LUX` = light on the aimed point.
+  const START_LUX = 2.6;
   const startGlow: V3[] = [];
   const floodCol = sky.lampsOn ? new THREE.Color(1.0, 0.97, 0.9).multiplyScalar(1.5) : new THREE.Color(0.5, 0.52, 0.55);
   const pt = (s: number, d: number, y: number): V3 => v3().setFromMatrixPosition(at((s + L) % L, d, y));
@@ -1040,10 +1041,10 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     startGlow.push(lp);
   };
   // Decay 2: the headlight dimming on car bodies skips these (`HEADLIGHT_ONLY`).
-  const spot = (from: V3, to: V3, lux: number, angle: number): void => {
+  const spot = (from: V3, to: V3, lux: number, angle: number, extra = 10): void => {
     if (!sky.lampsOn) return;
     const d = from.distanceTo(to);
-    const l = new THREE.SpotLight(0xfff3e2, lux * d * d, d + 10, angle, 0.9, 2);
+    const l = new THREE.SpotLight(0xfff3e2, lux * d * d, d + extra, angle, 0.85, 2);
     l.position.copy(from);
     l.target.position.copy(to);
     scene.add(l, l.target);
@@ -1053,16 +1054,17 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     const xs = ghw - 1.6 > 5.2 ? [ghw - 0.7, ghw - 1.6] : [ghw - 0.7];
     for (const sx of [-1, 1]) {
       for (const x of xs) {
-        const m = at(0, sx * x, 8.2 + 0.65);
-        putF('flood', m);
-        lensAt(m.clone().multiply(new THREE.Matrix4().makeTranslation(0, -0.5, 0.25)).multiply(new THREE.Matrix4().makeRotationX(FLOOD_TILT)), 0.4, 0.26);
+        for (const yaw of [0, Math.PI]) {
+          const m = at(0, sx * x, 8.2 + 0.65, yaw);
+          putF('flood', m);
+          lensAt(m.clone().multiply(new THREE.Matrix4().makeTranslation(0, -0.5, 0.25)).multiply(new THREE.Matrix4().makeRotationX(FLOOD_TILT)), 0.4, 0.26);
+        }
       }
     }
-    // One soft beam on each of the first three grid slots: the gantry on the front car, each tower on a car beside it.
-    const car = (i: number): V3 => pt(-GRID_FRONT - i * GRID_SPACING, GRID_LANES[i]!, 0.5);
-    spot(pt(-0.6, GRID_LANES[0]! * 0.5, 8.4), car(0), START_LUX, 0.2);
+    spot(pt(-0.6, 0, 8.4), pt(-28, 0, 0), START_LUX, 0.5, 22);
+    spot(pt(0.6, 0, 8.4), pt(10, 0, 0), START_LUX * 0.9, 0.62, 12);
     const towerS = -GRID_FRONT - GRID_SPACING * 1.1;
-    for (const [s0, side, aim] of [[towerS, 1, 1], [towerS, -1, 2]] as const) {
+    for (const [s0, side] of [[towerS, 1], [towerS, -1]] as const) {
       const s = (s0 + L) % L;
       const hw = hwAt(s);
       const m = at(s, side * (hw + 2.3), KERB_H, side > 0 ? Math.PI : 0);
@@ -1076,7 +1078,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
           .multiply(new THREE.Matrix4().makeRotationX(FLOOD_TILT));
         lensAt(hm, 0.4, 0.26);
       }
-      spot(pt(s0, side * (hw + 2.1), KERB_H + TOWER_H), car(aim), START_LUX, 0.3);
+      spot(pt(s0, side * (hw + 2.1), KERB_H + TOWER_H), pt(s0 - 6, side * 1.5, 0), START_LUX * 0.8, 0.5, 6);
     }
   }
   if (sky.lampsOn && startGlow.length) {
