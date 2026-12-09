@@ -1127,9 +1127,11 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   // the grid, plus two floodlights on the back of the gantry facing the line. Real spot lights light the area (user:
   // painted pools lit random patches; the whole start/finish area should read, cars included, but not glaring): a wide
   // soft beam from the gantry down the grid, one from the back of the gantry over the line, one from each tower on
-  // the road beside it. No shadows. Off by day (grey lenses). `START_LUX` = light on the aimed point.
+  // the road beside it. No shadows. Off by day and at dusk (grey lenses). `START_LUX` = light on the aimed point.
+  // Night only (user, 2026-12-10: at dusk the street is still light enough; the floods stay as fittings, unlit).
+  const startLit = sky.lampsOn && !sky.sky;
   const START_LUX = 2.1;
-  const floodCol = sky.lampsOn ? new THREE.Color(1.0, 0.97, 0.9).multiplyScalar(0.9) : new THREE.Color(0.5, 0.52, 0.55);
+  const floodCol = startLit ? new THREE.Color(1.0, 0.97, 0.9).multiplyScalar(0.9) : new THREE.Color(0.5, 0.52, 0.55);
   const pt = (s: number, d: number, y: number): V3 => v3().setFromMatrixPosition(at((s + L) % L, d, y));
   const lensAt = (m: THREE.Matrix4, w: number, h: number): void => {
     const lens = m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.056));
@@ -1138,7 +1140,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   };
   // Decay 2: the headlight dimming on car bodies skips these (`HEADLIGHT_ONLY`).
   const spot = (from: V3, to: V3, lux: number, angle: number, extra = 10, soft = 0.85): void => {
-    if (!sky.lampsOn) return;
+    if (!startLit) return;
     const d = from.distanceTo(to);
     const l = new THREE.SpotLight(0xfff3e2, lux * d * d, d + extra, angle, soft, 2);
     l.position.copy(from);
