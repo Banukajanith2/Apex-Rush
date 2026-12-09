@@ -132,8 +132,6 @@ export class RaceScreen {
   /** The local car's current flight: where it took off (progress) and how long it has been up. */
   private jumpFrom = 0;
   private jumpAir = 0;
-  /** Big-jump slow motion (solo races only): seconds into it, < 0 when off. */
-  private warpT = -1;
   private bottleAt = -Infinity;
   private readonly tagLayer: HTMLElement | null = null;
   readonly effects: Effects;
@@ -625,8 +623,8 @@ export class RaceScreen {
   }
 
   /**
-   * Kicker jumps: a whoosh, a wider lens and (solo races) a short slow motion at takeoff; on landing the distance
-   * flown, and the perfect-landing nitro.
+   * Kicker jumps: a whoosh and a wider lens at takeoff (no slow motion: removed on every map, user 2026-12-10); on
+   * landing the distance flown, and the perfect-landing nitro.
    */
   private jumpFeel(local: Racer, ev: number, dt: number): void {
     const car = local.car;
@@ -638,7 +636,6 @@ export class RaceScreen {
       if (car.vy > 5 && rc.focus === rc.session.localIndex) {
         this.deps.audio.passBy(3, 0, car.v, 1);
         rc.chase.punch(1.6);
-        if (!this.setup.net && !this.setup.session) this.warpT = 0;
       }
     }
     if (car.airborne && !car.falling) this.jumpAir += dt;
@@ -650,18 +647,8 @@ export class RaceScreen {
     }
   }
 
-  /** Slow-motion factor: eases to 45% just after takeoff and back to full speed over about a second (real time). */
-  private warp(realDt: number): number {
-    if (this.warpT < 0) return 1;
-    this.warpT += realDt;
-    const t = this.warpT;
-    const k = t < 0.12 ? t / 0.12 : t < 0.45 ? 1 : Math.max(0, 1 - (t - 0.45) / 0.65);
-    if (k <= 0 && t > 0.45) this.warpT = -1;
-    return 1 - 0.55 * k * k * (3 - 2 * k);
-  }
-
   frame(dt: number): void {
-    this.rc.frame(dt * this.warp(dt));
+    this.rc.frame(dt);
   }
 
   setPaused(p: boolean): void {
