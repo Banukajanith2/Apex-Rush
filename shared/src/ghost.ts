@@ -17,7 +17,7 @@ export const TIME_TRIAL_SEED = 7;
  * 6: a flying car ignores the barrier above its top and goes off only if it comes down to the barrier's height outside
  *    it (2026-12-10); checked the same way.
  */
-export const GHOST_PHYSICS = 6;
+export const GHOST_PHYSICS = 7;
 
 /** A recorded lap: the state at the lap start plus the input stream. Replayed through stepCar. */
 export interface GhostData {

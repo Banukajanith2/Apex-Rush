@@ -273,7 +273,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   disposables.push(boostTex);
   const boostMat = new THREE.MeshBasicMaterial({
     map: boostTex,
-    color: new THREE.Color(theme.led).multiplyScalar(2.4),
+    color: new THREE.Color(theme.pad).multiplyScalar(2.4),
     transparent: true,
     toneMapped: false,
     depthWrite: false,

@@ -475,6 +475,7 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
     checkpoints,
     tutorial,
   };
+  fitBoostsToLanes(track);
   // 6) Side routes and pickups, placed on the finished frames in driving order (reversed layouts get their own).
   placeSideRoutes(track, hazardSpots, density > 0, chicanes);
   settlePickups(track);
@@ -602,6 +603,26 @@ export const ROAD_KERB = 0.7;
 /** Distance of the outer dashed lane line from the centre: three equal lanes between the kerbs. */
 export function laneLineD(width: number, street: boolean): number {
   return (width - 2 * (street ? 0 : ROAD_KERB)) / 6;
+}
+/**
+ * Boost pads fill whole lanes (user, 2026-12-10): a pad sits in the lane nearest its authored offset and runs from one
+ * lane line to the other (the outer lanes from the edge line to the dashed line); a pad authored wider than two lanes
+ * covers the whole road between the edge lines. Authored offsets and widths were rough (e.g. Downtown's pad hung off
+ * the road on the right, Neon's crossed a lane line).
+ */
+function fitBoostsToLanes(track: Track): void {
+  const S = createSample();
+  for (const b of track.boosts) {
+    sampleTrack(track, b.s, S);
+    const lane = laneLineD(S.width, !!track.solidWalls);
+    if (b.w > 4 * lane) {
+      b.d = 0;
+      b.w = 6 * lane;
+    } else {
+      b.d = Math.max(-1, Math.min(1, Math.round(b.d / (2 * lane)))) * 2 * lane;
+      b.w = 2 * lane;
+    }
+  }
 }
 /** Nominal take-off speed used to lay pickups along kicker arcs. */
 const ARC_SPEED = 38;
