@@ -3,6 +3,7 @@ import { DETAIL_TEXTURES, ROAD_TEXTURES, preloadDetail } from './photoDetail';
 import * as THREE from 'three';
 import { KICKER_TEXTURES } from './kickers';
 import { CITY_FACADE_TEXTURES } from './cityFacades';
+import { CITY_SHOP_TEXTURES } from './cityShops';
 import { CITY_STREET_TEXTURES } from './cityStreet';
 
 /**
@@ -102,7 +103,7 @@ export const CANYON_TEXTURES = [
 
 /** Downtown's photo materials (public/env/city/). A function: cityStreet.ts imports this module (no load-time use). */
 export function cityTextures(): string[] {
-  return [...CITY_STREET_TEXTURES, ...CITY_FACADE_TEXTURES];
+  return [...CITY_STREET_TEXTURES, ...CITY_FACADE_TEXTURES, ...CITY_SHOP_TEXTURES];
 }
 
 /** Loads a pack's manifest + blob once per page. */

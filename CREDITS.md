@@ -115,3 +115,15 @@ Baked by `client/tools/citytex.py` into `client/public/env/city/`.
   [Concrete Tile Facade](https://polyhaven.com/a/concrete_tile_facade), [Rectangular Facade Tiles](https://polyhaven.com/a/rectangular_facade_tiles)
   and [Exterior Wall Cladding 03](https://polyhaven.com/a/exterior_wall_cladding_03) by Charlotte Baglioni;
   [Corrugated Iron](https://polyhaven.com/a/corrugated_iron) by Jenelle van Heerden and Dimitrios Savva; all Poly Haven, CC0.
+- Shopfronts (painted at load time by `client/src/render/cityShops.ts`; interiors baked by `client/tools/roomtex.py`):
+  interior HDRIs [Comfy Café](https://polyhaven.com/a/comfy_cafe), [Decor Shop](https://polyhaven.com/a/decor_shop),
+  [Gym Entrance](https://polyhaven.com/a/gym_entrance) and [Unfinished Office](https://polyhaven.com/a/unfinished_office)
+  by Sergej Majboroda; [Warm Restaurant](https://polyhaven.com/a/warm_restaurant) and [Warm Bar](https://polyhaven.com/a/warm_bar)
+  by Greg Zaal and Jarod Guest; [Bush Restaurant](https://polyhaven.com/a/bush_restaurant) by Greg Zaal;
+  [Gear Store](https://polyhaven.com/a/gear_store) by Dimitrios Savva and Jarod Guest;
+  [Witsand Woolshop](https://polyhaven.com/a/witsand_woolshop) by Jenelle van Heerden;
+  [St. Fagans Interior](https://polyhaven.com/a/st_fagans_interior) by Morgan Evans; materials
+  [Granite Tile 04](https://polyhaven.com/a/granite_tile_04) by Amal Kumar and
+  [Painted Metal Shutter](https://polyhaven.com/a/painted_metal_shutter) by Dario Barresi, Rico Cilliers and Charlotte
+  Baglioni (Poly Haven, CC0); [Metal 032](https://ambientcg.com/view?id=Metal032), [Tiles 036](https://ambientcg.com/view?id=Tiles036)
+  and [Graffiti Set 001](https://ambientcg.com/view?id=GraffitiSet001) (ambientCG, CC0). Shop names are made up.

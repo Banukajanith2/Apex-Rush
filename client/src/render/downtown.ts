@@ -164,19 +164,26 @@ function addBox(g: CityGeo, b: BoxSpec, seen: Seen): void {
   const tv = (b.h - y0) / (f.kind === 'office' ? f.mw : f.mh);
   const u0 = f.kind === 'office' ? (b.seed % bays) / bays : 0;
   const tile = layerOf(f);
-  const wall = (a: V3, c: V3, len: number): void => {
+  const vs = f.kind === 'office' ? f.mw : f.mh;
+  // Shops only on the front; the sides run the facade down to the ground (same floor lines as the front).
+  const wall = (a: V3, c: V3, len: number, front = false): void => {
     const out = v3(a.z - c.z, 0, c.x - a.x).normalize();
     if (!seen(a.clone().add(c).multiplyScalar(0.5), out)) return;
     const nu = Math.max(1, Math.round((len / f.mw) * bays)) / bays;
+    const yb = front ? y0 : 0;
+    const vb = (yb - y0) / vs;
     g.kit = themeKit(f);
-    g.quad([up(a, y0), up(c, y0), up(c, b.h), up(a, b.h)], [[u0, 0], [u0 + nu, 0], [u0 + nu, tv], [u0, tv]], tile, b.seed);
+    g.quad([up(a, yb), up(c, yb), up(c, b.h), up(a, b.h)], [[u0, vb], [u0 + nu, vb], [u0 + nu, tv], [u0, tv]], tile, b.seed);
     g.kit = NO_KIT;
-    if (b.store >= 0) {
+    if (b.store >= 0 && front) {
       const ns = Math.max(1, Math.round(len / STORE_W));
+      // One shop per unit, picked per unit by the shader (variants = every shop design).
+      g.kit = [STORES, -1, 1];
       g.quad([a, c, up(c, y0), up(a, y0)], [[0, 0], [ns, 0], [ns, 0.999], [0, 0.999]], b.store, b.seed);
+      g.kit = NO_KIT;
     }
   };
-  wall(FL, FR, b.w);
+  wall(FL, FR, b.w, true);
   wall(FR, BR, b.d);
   wall(BL, FL, b.d);
   wall(BR, BL, b.w);
@@ -386,7 +393,13 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   };
   const spec = (o: V3, n: V3, w: number, d: number, design: number, free: boolean): BoxSpec => {
     const f = FACADES[design]!;
-    const store = !free && !f.lobby && !f.dark ? STORE0 + rng.int(STORES) : -1;
+    // The shop design is picked per unit in the shader; the draw keeps the old random sequence (same city layout).
+    // About half the street buildings get a shop floor, decided by a position hash; the random draws stay as they
+    // were, so the city layout doesn't change.
+    const shopOk = !free && !f.lobby && !f.dark;
+    if (shopOk) rng.int(6);
+    const half = Math.abs(Math.floor(o.x * 0.37 + o.z * 0.61)) % 2 === 0;
+    const store = shopOk && half ? STORE0 : -1;
     const y0 = store >= 0 ? STORE_H : 0;
     const fl = Math.round(rng.range(f.floors[0], f.floors[1] + 0.99));
     return {
@@ -398,7 +411,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       design,
       store,
       seed: rng.int(64),
-      awning: store >= 0 && rng.chance(0.35) ? AWNING0 + rng.int(2) : -1,
+      awning: shopOk && rng.chance(0.35) ? (store >= 0 ? AWNING0 : -100) + rng.int(2) : -1,
       cornice: !!f.cornice,
     };
   };
@@ -612,7 +625,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
 
   // One mesh per map cell (plus the tunnel block), all on the shared building material.
   // Colour layers at 512 px on Medium/High, 256 on Low (GPU memory on integrated graphics).
-  const cityMat = cityMaterial(sky, quality.scenery >= 0.8 ? 512 : 256);
+  const cityMat = cityMaterial(sky, quality.scenery >= 0.8 ? 512 : 256, quality.scenery >= 0.8);
   disp.push(cityMat, { dispose: releaseCityArrays });
   const chunks: { mesh: THREE.Mesh; cx: number; cz: number; r: number }[] = [];
   for (const c of cells.values()) {
@@ -884,7 +897,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     const on = sky.lampsOn;
     const glass = new THREE.MeshStandardMaterial({
       color: on ? 0xffffff : 0xcfd4d6,
-      emissive: on ? new THREE.Color(0xffc274).multiplyScalar(4) : new THREE.Color(0x000000),
+      emissive: on ? new THREE.Color(0xffc274).multiplyScalar(1.1) : new THREE.Color(0x000000),
       roughness: 0.15,
       metalness: 0.1,
       transparent: !on,
@@ -896,7 +909,9 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     if (on && glow.length) {
       const dot = softDotTexture();
       const g = new THREE.BufferGeometry().setFromPoints(glow);
-      const m = new THREE.PointsMaterial({ color: new THREE.Color(0xffc98a).multiplyScalar(1.4), map: dot, size: 2.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+      // A slight round halo over the lantern head (user: the 2.2 m bright one looked fake; then the box-shaped glass
+      // bloomed into a rectangle once the halo was small, so the glass glows less and the halo covers the head).
+      const m = new THREE.PointsMaterial({ color: new THREE.Color(0xffc98a).multiplyScalar(0.5), map: dot, size: 1.6, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
       scene.add(new THREE.Points(g, m));
       const pg = new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2);
       const pm = new THREE.MeshBasicMaterial({ map: dot, color: new THREE.Color(0xffc07a).multiplyScalar(0.32), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });

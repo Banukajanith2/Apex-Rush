@@ -3,6 +3,7 @@ import { envTexture } from './envPack';
 import { cityAtlas, releaseCityAtlas, ATLAS_COLS } from './cityTextures';
 import type { SkyStyle } from './themes';
 import manifest from './cityFacades.json';
+import { paintShops, REAL_SHOPS, roomArray, ROOM_D, SHOP_COUNT, SHOP_H, SHOP_ROOMS, SHOP_W } from './cityShops';
 
 /**
  * Downtown building materials from photo scans (CC0; baked by tools/citytex.py from ambientCG facades, Poly Haven's
@@ -25,13 +26,13 @@ const GRID_COLS = (manifest as { cols: number }).cols;
 
 /** The old canvas tiles copied in after the baked layers (cityTextures.ts tile index). */
 const OLD = {
-  'store-0': 18, 'store-1': 19, 'store-2': 20, 'store-3': 21, 'store-4': 22, 'store-5': 23,
   'awning-0': 24, 'awning-1': 25,
   'tunnel-wall': 28, 'concrete': 29, 'tunnel-ceil': 30,
 } as const;
 const OLD_NAMES = Object.keys(OLD) as (keyof typeof OLD)[];
 
-const NAMES = [...BAKED.map((l) => l.name), ...OLD_NAMES];
+const SHOP_NAMES = Array.from({ length: SHOP_COUNT }, (_, i) => `shop-${i}`);
+const NAMES = [...BAKED.map((l) => l.name), ...OLD_NAMES, ...SHOP_NAMES];
 export const LAYER_COUNT = NAMES.length;
 const index = new Map(NAMES.map((n, i) => [n, i]));
 
@@ -49,9 +50,10 @@ export function layerMetres(name: string): number {
 /** The kit layers (lit per window from the glass mask) and the office layers (their own lit-window map). */
 const KIT0 = BAKED.findIndex((l) => l.name.startsWith('apt-') || l.name.startsWith('fac-'));
 const KIT1 = BAKED.length - BAKED.slice().reverse().findIndex((l) => l.name.startsWith('apt-') || l.name.startsWith('fac-'));
-const STORE_L0 = BAKED.length;
+const OLD_L0 = BAKED.length;
 
 export const CITY_FACADE_TEXTURES = ['city/facade-c.jpg', 'city/facade-m.jpg', 'city/facade-n.jpg'];
+const SHOP0 = OLD_L0 + OLD_NAMES.length;
 
 export interface FacadeTheme {
   name: string;
@@ -110,10 +112,11 @@ export const FACADES_N = FACADES.length;
 /** The tunnel block's facade. */
 export const TUNNEL_THEME = FACADES.findIndex((f) => f.name === 'stone bank');
 
-export const STORE0 = layer('store-0');
-export const STORES = 6;
-export const STORE_W = 5.5;
-export const STORE_H = 4.6;
+/** Shopfront layers (cityShops.ts): one unit per STORE_W along a ground floor STORE_H tall. */
+export const STORE0 = layer('shop-0');
+export const STORES = SHOP_COUNT;
+export const STORE_W = SHOP_W;
+export const STORE_H = SHOP_H;
 export const AWNING0 = layer('awning-0');
 export const TILE_TUNNEL_WALL = layer('tunnel-wall');
 export const TILE_TUNNEL_CEIL = layer('tunnel-ceil');
@@ -173,7 +176,7 @@ function fillOld(c: Uint8Array, m: Uint8Array, n: Uint8Array, cs: number, ns: nu
     return g.getImageData(0, 0, size, size).data;
   };
   OLD_NAMES.forEach((name, i) => {
-    const L = STORE_L0 + i;
+    const L = OLD_L0 + i;
     const tile = OLD[name];
     c.set(grab(atlas.map.image as HTMLCanvasElement, tile, cs), L * cs * cs * 4);
     const p = grab(atlas.pbr.image as HTMLCanvasElement, tile, ns);
@@ -221,24 +224,30 @@ function cityArrays(colourSize: number): Arrays {
   fillFromGrid(m, img('city/facade-m.jpg'), BAKED.length, ns, [0, 200, 0]);
   fillFromGrid(n, img('city/facade-n.jpg'), BAKED.length, ns, [128, 128, 255]);
   fillOld(c, m, n, colourSize, ns);
+  paintShops(c, m, n, colourSize, ns, SHOP0);
   const a = { c: arrayTexture(c, colourSize, true), m: arrayTexture(m, ns, false), n: arrayTexture(n, ns, false) };
   cache.set(colourSize, a);
   return a;
 }
+
+let rooms: THREE.DataArrayTexture | null = null;
 
 export function releaseCityArrays(): void {
   users = Math.max(0, users - 1);
   if (users > 0) return;
   for (const a of cache.values()) for (const t of [a.c, a.m, a.n]) t.dispose();
   cache.clear();
+  rooms?.dispose();
+  rooms = null;
 }
 
 /**
  * The building material. Attributes: uv (in modules / tiles), tile (first layer), seed, kit (variants, wall layer,
  * wall metres). At night a hashed share of kit windows and office bays light up; storefronts are always lit.
  */
-export function cityMaterial(sky: SkyStyle, colourSize: number): THREE.MeshStandardMaterial {
+export function cityMaterial(sky: SkyStyle, colourSize: number, interiors: boolean): THREE.MeshStandardMaterial {
   const arr = cityArrays(colourSize);
+  if (interiors && !rooms) rooms = roomArray();
   const night = sky.lampsOn ? (sky.sky ? 0.8 : 1.5) : 0;
   const litShare = { value: sky.lampsOn ? (sky.sky ? 0.1 : 0.14) : 0 };
   // A 1x1 normal map: makes three include the tangent-frame helpers; the shader samples the array instead.
@@ -264,6 +273,10 @@ export function cityMaterial(sky: SkyStyle, colourSize: number): THREE.MeshStand
     sh.uniforms['cityM'] = { value: arr.m };
     sh.uniforms['cityN'] = { value: arr.n };
     sh.uniforms['cityMacro'] = { value: macro };
+    sh.uniforms['shopRoom'] = { value: SHOP_ROOMS };
+    // Interiors behind the shop glass: dim by day (the street is brighter than the room), lit at dusk and night.
+    sh.uniforms['roomGain'] = { value: sky.lampsOn ? (sky.sky ? 0.75 : 0.9) : 0.36 };
+    if (interiors) sh.uniforms['cityRooms'] = { value: rooms };
     sh.vertexShader = sh.vertexShader
       .replace(
         '#include <common>',
@@ -295,6 +308,11 @@ uniform sampler2DArray cityM;
 uniform sampler2DArray cityN;
 uniform sampler2D cityMacro;
 uniform float litShare;
+uniform float shopRoom[${SHOP_COUNT}];
+uniform float roomGain;
+#ifdef CITY_ROOMS
+uniform sampler2DArray cityRooms;
+#endif
 uniform vec2 officeGrid[${KIT0}];
 varying vec2 vMod;
 varying float vTile;
@@ -307,7 +325,14 @@ float cityHash(vec2 c) {
   c = mod(c, 97.0);
   return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453);
 }
-vec3 cNor; vec2 cWuv; vec3 cWNor; float cWall; float cRough; float cLight; float cLayer;`,
+// Ground-floor unit: a shop 45% of the time, else (weighted) an entrance, stone with windows, or a shutter.
+float shopPick(float x, float sd) {
+  float h = cityHash(vec2(x + sd * 7.0, sd));
+  if (h >= 0.55) return floor(fract(h * 7.31) * ${REAL_SHOPS}.0);
+  float j = fract(h * 13.7);
+  return j < 0.4 ? ${SHOP_COUNT - 2}.0 : j < 0.72 ? ${SHOP_COUNT - 1}.0 : j < 0.86 ? ${REAL_SHOPS}.0 : ${REAL_SHOPS + 1}.0;
+}
+vec3 cNor; vec2 cWuv; vec3 cWNor; float cWall; float cRough; float cLight; float cLayer; float cSign; vec3 cCol; float cRoomLod; bool cShop;`,
       )
       .replace(
         '#include <map_fragment>',
@@ -316,7 +341,20 @@ vec3 cNor; vec2 cWuv; vec3 cWNor; float cWall; float cRough; float cLight; float
   float nv = floor(vKit.x + 0.5);
   float sd = floor(vSeed + 0.5);
   vec2 cell = floor(vMod);
-  if (nv > 1.0) ti += floor(cityHash(vec2(cell.x + sd * 7.0, sd)) * nv);
+  if (ti == ${SHOP0}.0 && nv > 1.0) {
+    // Shops at random, never two side by side, and no two equal plain units side by side either.
+    float k = shopPick(cell.x, sd);
+    float kl = shopPick(cell.x - 1.0, sd);
+    if (k < ${REAL_SHOPS}.0 && kl < ${REAL_SHOPS}.0) k = mod(cell.x, 2.0) < 1.0 ? ${SHOP_COUNT - 2}.0 : ${SHOP_COUNT - 1}.0;
+    else if (k == kl) k = k == ${SHOP_COUNT - 2}.0 ? ${SHOP_COUNT - 1}.0 : ${SHOP_COUNT - 2}.0;
+    ti += k;
+  } else if (nv > 1.0) {
+    // Variant per column; never the same as the column to the left (two equal shops side by side read as a bug).
+    float k = floor(cityHash(vec2(cell.x + sd * 7.0, sd)) * nv);
+    float kl = floor(cityHash(vec2(cell.x - 1.0 + sd * 7.0, sd)) * nv);
+    if (k == kl) k = mod(k + 1.0, nv);
+    ti += k;
+  }
   cLayer = ti;
   vec2 gx = dFdx(vMod);
   vec2 gy = dFdy(vMod);
@@ -325,6 +363,9 @@ vec3 cNor; vec2 cWuv; vec3 cWNor; float cWall; float cRough; float cLight; float
   cNor = textureGrad(cityN, vec3(vMod, ti), gx, gy).rgb * 2.0 - 1.0;
   cRough = msk.g;
   cLight = msk.b;
+  cSign = msk.r;
+  cShop = ti >= ${SHOP0}.0 && ti < ${SHOP0 + SHOP_COUNT}.0;
+  cRoomLod = clamp(log2(max(length(gx), length(gy)) * 512.0), 0.0, 6.0);
   cWall = 0.0;
   float wl = floor(vKit.y + 0.5);
   vec3 an = normalize(vWn);
@@ -343,12 +384,13 @@ vec3 cNor; vec2 cWuv; vec3 cWNor; float cWall; float cRough; float cLight; float
   float mac = texture2D(cityMacro, wm / 23.0).r;
   float streak = abs(an.y) > 0.7 ? 0.5 : texture2D(cityMacro, vec2(wm.x / 2.7, wm.y / 41.0 + sd * 0.13)).r;
   col.rgb *= (1.0 + (mac - 0.5) * 0.55) * (1.0 + (streak - 0.5) * 0.35);
+  cCol = col.rgb;
   diffuseColor.rgb *= col.rgb;
 }`,
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(cRough, 0.04, 1.0);')
       // Glass reads as a dark mirror: smooth texels get some metalness so they reflect the sky.
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = (1.0 - smoothstep(0.12, 0.4, cRough)) * 0.55;')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = cShop ? cLight * 0.15 : (1.0 - smoothstep(0.12, 0.4, cRough)) * 0.55;')
       .replace(
         '#include <normal_fragment_maps>',
         `{
@@ -370,7 +412,35 @@ vec3 cNor; vec2 cWuv; vec3 cWNor; float cWall; float cRough; float cLight; float
       )
       .replace(
         '#include <emissivemap_fragment>',
-        `{
+        `if (cShop) {
+  // Shopfront: the sign letters glow at night in their own colour; behind the glass, the shop's room.
+  totalEmissiveRadiance *= cSign * cCol * 1.6;
+  #ifdef CITY_ROOMS
+  float rm = shopRoom[int(cLayer) - ${SHOP0}];
+  if (rm >= 0.0 && cLight > 0.05) {
+    // Interior mapping: the view ray in the wall's frame (metres), through a box room ${SHOP_W} x ${SHOP_H} x
+    // ${ROOM_D} m behind the unit; the hit point's direction from the room centre looks up the room's panorama.
+    vec3 gN = normalize(vNormal);
+    #ifdef DOUBLE_SIDED
+    gN *= faceDirection;
+    #endif
+    mat3 tf = getTangentFrame(-vViewPosition, gN, vMod);
+    vec3 rd = normalize(-vViewPosition);
+    vec3 d = vec3(dot(rd, normalize(tf[0])), dot(rd, normalize(tf[1])), dot(rd, gN));
+    d.z = min(d.z, -0.05);
+    vec3 p = vec3(fract(vMod.x) * ${SHOP_W.toFixed(2)}, clamp(vMod.y, 0.0, 1.0) * ${SHOP_H.toFixed(2)}, 0.0);
+    vec3 tw = vec3(
+      d.x > 0.0 ? (${SHOP_W.toFixed(2)} - p.x) / d.x : -p.x / min(d.x, -1e-4),
+      d.y > 0.0 ? (${(SHOP_H + 0.6).toFixed(2)} - p.y) / d.y : -p.y / min(d.y, -1e-4),
+      -${ROOM_D.toFixed(1)} / d.z);
+    vec3 hit = p + d * min(tw.x, min(tw.y, tw.z));
+    vec3 v = hit - vec3(${(SHOP_W / 2).toFixed(2)}, 1.6, -${(ROOM_D / 2).toFixed(1)});
+    vec2 ruv = vec2(0.5 + atan(v.x, -v.z) / 6.2831853, 0.5 + atan(v.y, length(v.xz)) / 3.1415927);
+    vec3 room = textureLod(cityRooms, vec3(ruv, rm), cRoomLod).rgb;
+    totalEmissiveRadiance += room * cLight * roomGain;
+  }
+  #endif
+} else {
   // Lit windows: a hashed share per window (kit module / office bay and floor), each with its own brightness and
   // a warm or (now and then) cool tint, so a night facade isn't a white sheet.
   float lit = 0.0;
@@ -384,12 +454,12 @@ vec3 cNor; vec2 cWuv; vec3 cWNor; float cWall; float cRough; float cLight; float
   float h = cityHash(wc + sd);
   float h2 = cityHash(wc.yx * 1.7 + sd + 13.0);
   if (cLayer < ${KIT1}.0) lit = step(h, litShare);
-  else if (cLayer >= ${STORE_L0}.0 && cLayer < ${STORE_L0 + 6}.0) { lit = 1.0; level = 0.2; h2 = 0.6; }
   vec3 tint = h2 > 0.82 ? vec3(0.72, 0.86, 1.15) : mix(vec3(1.0, 0.78, 0.5), vec3(1.0, 0.92, 0.8), h2);
   totalEmissiveRadiance *= cLight * lit * level * (0.45 + 0.55 * fract(h2 * 7.31)) * tint;
 }`,
       );
   };
-  mat.customProgramCacheKey = () => 'apex-city-arrays';
+  if (interiors) mat.defines = { CITY_ROOMS: '' };
+  mat.customProgramCacheKey = () => 'apex-city-arrays' + (interiors ? '-rooms' : '');
   return mat;
 }

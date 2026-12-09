@@ -160,3 +160,27 @@ manifest = {
 # Bundled with the game code (render/cityFacades.ts imports it): the layer order of the grids.
 json.dump(manifest, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'render', 'cityFacades.json'), 'w'), separators=(',', ':'))
 print('facade layers', len(layers))
+
+# ---------------------------------------------------------------------------------------------------------------
+# Shopfront materials (the game paints the shopfronts from these at load time, cityFacades.ts): one 256 px swatch each,
+# side by side in SHOP_SWATCHES order, colour (shop-mat.jpg) and normal (shop-mat-n.jpg). The graffiti swatch's
+# alpha comes from its opacity map, kept as the last swatch (grey).
+S = 256
+SHOP_SWATCHES = [('acg', 'Metal032'), ('ph', 'granite_tile_04'), ('acg', 'Tiles036'), ('ph', 'painted_metal_shutter'),
+                 ('acg', 'GraffitiSet001')]
+cols, nors = [], []
+for kind, id in SHOP_SWATCHES:
+    if kind == 'ph':
+        cols.append(Image.open(ph(id, 'diff')))
+        nors.append(Image.open(ph(id, 'nor_gl')))
+    else:
+        cols.append(Image.open(acg(id, 'Color')))
+        nors.append(Image.open(acg(id, 'NormalGL')))
+cols.append(Image.open(acg('GraffitiSet001', 'Opacity')))
+nors.append(Image.new('RGB', (S, S), (128, 128, 255)))
+for ims, name in ((cols, 'shop-mat.jpg'), (nors, 'shop-mat-n.jpg')):
+    out = Image.new('RGB', (S * len(ims), S))
+    for i, im in enumerate(ims):
+        out.paste(im.convert('RGB').resize((S, S), Image.LANCZOS), (i * S, 0))
+    save(out, name, 88)
+print('shop swatches', len(cols))
