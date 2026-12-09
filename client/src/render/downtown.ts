@@ -25,7 +25,7 @@ import {
 } from './cityFacades';
 import { addTowers, type PassBy } from './scenery';
 import { decalMaterial, kerbMaterial, PAVE_TILE, KERB_TILE, pavementMaterial, TACTILE_TILE, tactileMaterial } from './cityStreet';
-import { softDotTexture } from './textures';
+import { haloTexture, softDotTexture } from './textures';
 
 /**
  * Downtown: a street circuit between buildings. Kerbs and pavements line the road, buildings stand shoulder to
@@ -907,17 +907,18 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     instanced(post, dark, lampMats);
     instanced(lantern, glass, lampMats, false);
     if (on && glow.length) {
-      const dot = softDotTexture();
       const g = new THREE.BufferGeometry().setFromPoints(glow);
       // A slight round halo over the lantern head (user: the 2.2 m bright one looked fake; then the box-shaped glass
       // bloomed into a rectangle once the halo was small, so the glass glows less and the halo covers the head).
-      const m = new THREE.PointsMaterial({ color: new THREE.Color(0xffc98a).multiplyScalar(0.5), map: dot, size: 1.6, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+      const halo = haloTexture();
+      disp.push(halo);
+      const m = new THREE.PointsMaterial({ color: new THREE.Color(0xffc98a).multiplyScalar(0.6), map: halo, size: 2.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
       scene.add(new THREE.Points(g, m));
-      const pg = new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2);
-      const pm = new THREE.MeshBasicMaterial({ map: dot, color: new THREE.Color(0xffc07a).multiplyScalar(0.32), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
+      const pg = new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2);
+      const pm = new THREE.MeshBasicMaterial({ map: halo, color: new THREE.Color(0xffc07a).multiplyScalar(0.42), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
       const pi = instanced(pg, pm, pools, false);
       if (pi) pi.renderOrder = 1;
-      disp.push(dot, g, m, pm);
+      disp.push(g, m, pm);
     }
   }
 

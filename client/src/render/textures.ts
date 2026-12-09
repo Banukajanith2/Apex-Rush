@@ -427,6 +427,28 @@ export function softDotTexture(): THREE.CanvasTexture {
 }
 
 /**
+ * Lamp halo sprite: a gaussian falloff that reaches zero with zero slope, so the outer edge has no visible rim
+ * (softDotTexture's linear fade ends on a slope, which bloom turns into a hard edge).
+ */
+export function haloTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const [c, g] = canvas(S, S);
+  const img = g.createImageData(S, S);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const r = Math.hypot(x + 0.5 - S / 2, y + 0.5 - S / 2) / (S / 2);
+      const edge = Math.max(0, 1 - r * r);
+      const a = Math.exp(-r * r * 9) * edge * edge;
+      const i = (y * S + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(a * 255);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return finish(c, false, false);
+}
+
+/**
  * Concrete roadblock (jersey barrier), u = along the block, v = height (0 at the road, 1 at the top, 1 m):
  * weathered off-white concrete, worn red/white diagonal stripes on the upper slab, two lifting holes,
  * rust streaks and road grime low down.
