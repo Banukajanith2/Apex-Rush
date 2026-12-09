@@ -28,6 +28,8 @@ export const TRICK_NITRO = 25;
 export const TRICK_DURATION = 0.72;
 
 export const LOOP_MIN_SPEED_FACTOR = 1.25;
+/** Slowest a car goes through a barrel roll (m/s, ~90 km/h): it is held to the road, but must not stall upside down. */
+export const ROLL_MIN_SPEED = 25;
 export const RESPAWN_BLINK = 1.4;
 export const FALL_RESPAWN_TIME = 1.3;
 

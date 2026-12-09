@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TrackFlag } from '@apex/shared';
 import type { CarView } from './carView';
 
 export type CameraMode = 'chase' | 'far' | 'hood';
@@ -71,7 +72,8 @@ export class ChaseCamera {
       this.up.copy(view.up);
     } else {
       this.fwd.lerp(_fwd, k(8)).normalize();
-      this.up.lerp(view.up, k(6)).normalize();
+      // In a barrel roll the road turns up to ~4 rad/s: follow it closely, or the view hangs a long way behind.
+      this.up.lerp(view.up, k(f.flags & TrackFlag.ROLL ? 14 : 6)).normalize();
     }
     const big = st.airborne && !st.falling && (st.y > 3.5 || st.trick !== 0);
     this.cine += ((big ? 1 : 0) - this.cine) * k(big ? 2.2 : 3);

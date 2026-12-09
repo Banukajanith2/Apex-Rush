@@ -183,12 +183,15 @@ export const DOWNTOWN: TrackDef = {
     b.hazard(40, 3);
     b.curve(58, 122);
     b.tunnelStart();
-    b.coins(20, 60, -3);
+    // The chicane's rows stand in the bend, 40 m clear of the roll both ways round.
+    b.chicane(10);
     b.curve(15, 300);
-    b.chicane(25);
-    b.hazard(105, 4).hazard(120, -3.5);
-    b.coins(85, 60, 0);
-    b.straight(150);
+    // The barrel roll (user, 2026-12-09): up the right wall, over the ceiling, down the left; a coin line spirals
+    // round with the road.
+    b.straight(12);
+    b.coins(6, 118, 0, 0, 10);
+    b.roll(130, 1, 8);
+    b.straight(8);
     b.curve(-15, 300);
     b.tunnelEnd();
     b.curve(55, 122);

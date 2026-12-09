@@ -4,7 +4,7 @@ import { CAR_HALF_WIDTH } from './constants.js';
 import type { Input } from './input.js';
 import { clamp, loopDelta } from './math.js';
 import { Rng } from './rng.js';
-import { createSample, sampleTrack, TrackFlag, type Track } from './track/track.js';
+import { createSample, sampleTrack, TrackFlag, type Track, type TrackSample } from './track/track.js';
 
 const S = createSample();
 
@@ -12,6 +12,9 @@ const S = createSample();
  * Computes an Input from the track ahead. Skill 0..1 scales line quality,
  * mistake rate, nitro use and tricks. Deterministic given its seed.
  */
+/** The road's bend as the car feels it: none inside loops and barrel rolls (their sideways shape is not steered). */
+const bendOf = (S: TrackSample): number => (S.flags & (TrackFlag.LOOP | TrackFlag.ROLL) ? 0 : S.curvR);
+
 export class BotDriver {
   private readonly rng: Rng;
   private wobble = 0;
@@ -45,13 +48,13 @@ export class BotDriver {
     let kAhead = 0;
     for (let i = 1; i <= 4; i++) {
       sampleTrack(track, car.s + (la * i) / 4, S);
-      kAhead += S.curvR;
+      kAhead += bendOf(S);
     }
     kAhead /= 4;
     let straightAhead = true;
     for (let i = 1; i <= 6; i++) {
       sampleTrack(track, car.s + i * 22, S);
-      if (Math.abs(S.curvR) > 0.0045 || S.flags & (TrackFlag.LOOP | TrackFlag.GAP)) straightAhead = false;
+      if (Math.abs(S.curvR) > 0.0045 || S.flags & (TrackFlag.LOOP | TrackFlag.ROLL | TrackFlag.GAP)) straightAhead = false;
     }
     sampleTrack(track, car.s, S);
     const halfW = S.width / 2 - CAR_HALF_WIDTH - 0.6;
@@ -128,8 +131,8 @@ export class BotDriver {
 
     // Steering: follow the road's turn rate (feed-forward) and steer the heading toward the line.
     const rate = maxYawRate(Math.abs(car.v), stats) * (car.drifting ? 1.3 : 1);
-    const denom = Math.max(0.6, Math.min(1.4, 1 - S.curvR * car.d));
-    const roadRate = (S.curvR * car.v) / denom;
+    const denom = Math.max(0.6, Math.min(1.4, 1 - bendOf(S) * car.d));
+    const roadRate = (bendOf(S) * car.v) / denom;
     const wantHeading = clamp((target - car.d) * 0.05, -0.22, 0.22);
     const needRate = roadRate + (wantHeading - car.yawOffset) * (2 + skill * 1.5);
     let steer = needRate / Math.max(rate, 0.05);

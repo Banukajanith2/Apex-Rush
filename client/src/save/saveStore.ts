@@ -1,4 +1,4 @@
-import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, TIME_TRIAL_SEED, GHOST_PHYSICS, SOLO_GRID_BACK, cleanProfile, countStars, earnedTitles, levelOf, newProfile, type Profile, cleanStats, cleanUpgrades, cleanNitro, cleanVinyl, cleanWheels, isFactoryWheels, type WheelSetup, vinylRank, vinylsFor, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
+import { CAMPAIGN_LENGTH, CARS, EMPTY_STATS, TIME_TRIAL_SEED, SOLO_GRID_BACK, cleanProfile, countStars, earnedTitles, levelOf, newProfile, type Profile, cleanStats, cleanUpgrades, cleanNitro, cleanVinyl, cleanWheels, isFactoryWheels, type WheelSetup, vinylRank, vinylsFor, maxUpgrades, stockUpgrades, type CarId, type CarUpgrades, type GhostData, type MpOutcome, type MpStats } from '@apex/shared';
 import type { Quality } from '../render/renderer';
 import { cleanLog, emptyLog, type MpLog } from '../net/matchLog';
 import type { CameraMode } from '../render/chaseCamera';
@@ -184,9 +184,10 @@ export function migrate(raw: Record<string, unknown>): SaveData {
     if (!g || g.seed !== TIME_TRIAL_SEED || typeof best !== 'number' || Math.abs(g.lapTime - best) > 0.05) continue;
     // A standing-start ghost from the old 6 m grid would start 14 m ahead of the player (now SOLO_GRID_BACK back).
     if (g.progress.unwrapped < 0 && g.progress.unwrapped > -SOLO_GRID_BACK + 1) continue;
-    // Recorded before free steering in loops or before the barrels left the pickup lines: the replay would leave its
-    // line or hit a moved barrel. Downtown changed in neither.
-    if (track !== 'downtown' && (g.physics ?? 1) < GHOST_PHYSICS) continue;
+    // Recorded on an older layout or physics: the replay would leave its line. Versions 2-3 changed every track but
+    // Downtown; 4 is the Downtown barrel roll.
+    const ver = g.physics ?? 1;
+    if (track === 'downtown' ? ver < 4 : ver < 3) continue;
     out.ghosts[track] = g;
     out.bestLaps[track] = best;
   }

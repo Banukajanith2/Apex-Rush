@@ -242,7 +242,8 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
   // No steering assist: yawOffset is the car's heading relative to the road. With no input the car
   // keeps its world heading, so in a bend the road turns away beneath it and it drifts to the outside.
   const av = Math.abs(c.v);
-  const inLoopNow = (S.flags & TrackFlag.LOOP) !== 0;
+  // Loops and barrel rolls: the car is held to the road through them (lanes stay free).
+  const inLoopNow = (S.flags & (TrackFlag.LOOP | TrackFlag.ROLL)) !== 0;
   let denom = clamp(1 - S.curvR * c.d, 0.6, 1.4);
   let yawRate = 0;
   if (!c.falling) {
@@ -314,9 +315,9 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
   }
 
   // ---- Vertical ----------------------------------------------------------
-  const inLoop = (S.flags & TrackFlag.LOOP) !== 0;
+  const inLoop = (S.flags & (TrackFlag.LOOP | TrackFlag.ROLL)) !== 0;
   if (inLoop && !c.airborne) {
-    const minV = minLoopSpeed(S.curvU);
+    const minV = S.flags & TrackFlag.LOOP ? minLoopSpeed(S.curvU) : K.ROLL_MIN_SPEED;
     if (c.v < minV) {
       c.v = minV;
       c.events |= CarEvent.LOOP_ASSIST;

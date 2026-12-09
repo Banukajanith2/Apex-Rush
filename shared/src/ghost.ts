@@ -10,9 +10,10 @@ export const TIME_TRIAL_SEED = 7;
 
 /**
  * Bumped when a physics or track change makes old recordings replay off their line. 2: cars steer freely in loops
- * (Neon). 3: barrels moved out of the coin and bottle lines (all tracks but Downtown, where none moved). 2026-12-09.
+ * (Neon). 3: barrels moved out of the coin and bottle lines (all tracks but Downtown, where none moved). 4: the
+ * Downtown barrel roll (Downtown only). 2026-12-09.
  */
-export const GHOST_PHYSICS = 3;
+export const GHOST_PHYSICS = 4;
 
 /** A recorded lap: the state at the lap start plus the input stream. Replayed through stepCar. */
 export interface GhostData {

@@ -8,9 +8,10 @@ import { BotDriver } from './bot.js';
 import { GhostPlayer, GhostRecorder, fromBase64, toBase64 } from './ghost.js';
 import { RacerProgress, driveTick } from './progress.js';
 import { buildTrack, createSample, sampleTrack } from './track/track.js';
-import { NEON, SKYLINE, SUNSET } from './tracks/index.js';
+import { DOWNTOWN, NEON, SKYLINE, SUNSET } from './tracks/index.js';
 import { LEVELS, levelRaceConfig } from './campaign.js';
 import { payout } from './economy.js';
+import { loopDelta } from './math.js';
 
 const sky = buildTrack(SKYLINE);
 
@@ -144,6 +145,38 @@ describe('car step', () => {
     expect(progress.unwrapped - (loop.s0 - 20 - neon.length)).toBeGreaterThan(0);
     expect(c.falling).toBe(false);
     expect(c.s).toBeGreaterThan(loop.s1);
+  });
+
+  it('rides the Downtown barrel roll upside down: held to the road, lanes free, never stalls, either way round', () => {
+    for (const reversed of [false, true]) {
+      const t = buildTrack(DOWNTOWN, { reversed });
+      const roll = t.rolls[0]!;
+      const S = createSample();
+      sampleTrack(t, (roll.s0 + roll.s1) / 2, S);
+      expect(S.uy).toBeLessThan(-0.9); // upside down at the top
+      for (const [steer, brake] of [[0, 0], [0.6, 0], [-0.6, 0], [0, 1]] as const) {
+        const c = createCarState();
+        placeCar(c, roll.s0 - 3, 0, 40);
+        const inp = createInput();
+        let minD = 0, maxD = 0, minV = Infinity, bad = false;
+        for (let i = 0; i < 60 * 8 && loopDelta(roll.s1, c.s, t.length) < 0; i++) {
+          inp.steer = steer;
+          inp.throttle = brake ? 0 : 1;
+          inp.brake = brake;
+          stepCar(c, inp, t, carStats('rookie'), SIM_DT);
+          bad ||= c.airborne || c.falling;
+          minD = Math.min(minD, c.d);
+          maxD = Math.max(maxD, c.d);
+          if (loopDelta(roll.s0 + 2, c.s, t.length) > 0) minV = Math.min(minV, c.v);
+        }
+        expect(loopDelta(roll.s1, c.s, t.length)).toBeGreaterThanOrEqual(0);
+        expect(bad).toBe(false);
+        expect(minV).toBeGreaterThanOrEqual(24.9);
+        if (steer === 0 && !brake) expect(Math.max(-minD, maxD)).toBeLessThan(0.5);
+        if (steer > 0) expect(maxD).toBeGreaterThan(4);
+        if (steer < 0) expect(minD).toBeLessThan(-4);
+      }
+    }
   });
 
   it('steers across the loop like any road: holds its lane hands-off, changes lane on input, never stalls', () => {

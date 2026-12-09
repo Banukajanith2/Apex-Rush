@@ -49,6 +49,7 @@ export function itemClashes(track: Track): string[] {
     ...track.boosts.map((p) => ({ kind: 'boost pad', s0: p.s - 1, s1: p.s + 6, d0: p.d - p.w / 2, d1: p.d + p.w / 2, y0: 0, y1: 0.05 })),
     ...track.gaps.map((g) => ({ kind: 'gap', s0: g.s0, s1: g.s1, d0: -99, d1: 99, y0: -99, y1: 1.5 })),
     ...track.loops.map((l) => ({ kind: 'loop', s0: l.s0, s1: l.s1, d0: -99, d1: 99, y0: 0, y1: 99 })),
+    ...track.rolls.map((r) => ({ kind: 'roll', s0: r.s0, s1: r.s1, d0: -99, d1: 99, y0: 0, y1: 99 })),
   ];
 
   const sOverlap = (a: Box, b: Box, m: number): boolean => {
