@@ -3,24 +3,27 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { createSample, inRange, loopDelta, Rng, sampleTrack, TrackFlag, type Track, type TrackSample } from '@apex/shared';
 import type { QualityProfile } from './renderer';
 import type { SkyStyle, ThemeStyle } from './themes';
+import { SIGN_KINDS, signAtlas } from './cityTextures';
 import {
   AWNING0,
-  cityAtlas,
+  layer as layerIndex,
+  cityMaterial,
   FACADES,
   FACADES_N,
-  releaseCityAtlas,
-  ROOF0,
-  SIGN_KINDS,
-  signAtlas,
+  releaseCityArrays,
+  ROOF_LAYERS,
+  ROOF_METRES,
   STORE0,
   STORE_H,
   STORE_W,
   STORES,
+  themeKit,
   TILE_CONCRETE,
-  TILE_ROOF_CONCRETE,
   TILE_TUNNEL_CEIL,
+  TILE_TUNNEL_ROOF,
   TILE_TUNNEL_WALL,
-} from './cityTextures';
+  TUNNEL_THEME,
+} from './cityFacades';
 import { addTowers, type PassBy } from './scenery';
 import { decalMaterial, kerbMaterial, PAVE_TILE, KERB_TILE, pavementMaterial, TACTILE_TILE, tactileMaterial } from './cityStreet';
 import { softDotTexture } from './textures';
@@ -51,13 +54,18 @@ type V3 = THREE.Vector3;
 const v3 = (x = 0, y = 0, z = 0): V3 => new THREE.Vector3(x, y, z);
 const UP = v3(0, 1, 0);
 
-/** Geometry for the atlas shader: position, normal, uv (in modules), tile and seed per vertex. */
+const NO_KIT = [1, -1, 1] as const;
+
+/** Geometry for the building shader: position, normal, uv (in modules), tile and seed per vertex. */
 class CityGeo {
   pos: number[] = [];
   nor: number[] = [];
   uv: number[] = [];
   tile: number[] = [];
   seed: number[] = [];
+  kitA: number[] = [];
+  /** Per-vertex [variants, wall layer, wall metres] for the next quads (cityFacades.themeKit); NO_KIT for plain tiles. */
+  kit: readonly [number, number, number] = NO_KIT;
   idx: number[] = [];
   private n = v3();
   private a = v3();
@@ -87,6 +95,7 @@ class CityGeo {
       this.uv.push(uv[k]![0]!, uv[k]![1]!);
       this.tile.push(tile);
       this.seed.push(seed);
+      this.kitA.push(this.kit[0], this.kit[1], this.kit[2]);
     }
     this.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
   }
@@ -106,74 +115,12 @@ class CityGeo {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('tile', new THREE.Float32BufferAttribute(this.tile, 1));
     g.setAttribute('seed', new THREE.Float32BufferAttribute(this.seed, 1));
+    g.setAttribute('kit', new THREE.Float32BufferAttribute(this.kitA, 3));
     g.setIndex(this.idx);
     g.computeBoundingSphere();
     g.computeBoundingBox();
     return g;
   }
-}
-
-/** The atlas material: wraps uv inside the vertex's tile, lights a hashed share of window modules at night. */
-function cityMaterial(sky: SkyStyle): THREE.MeshStandardMaterial {
-  const atlas = cityAtlas();
-  const night = sky.lampsOn ? (sky.sky ? 0.8 : 1.5) : 0;
-  const litShare = { value: sky.lampsOn ? (sky.sky ? 0.42 : 0.55) : 0 };
-  const mat = new THREE.MeshStandardMaterial({
-    map: atlas.map,
-    roughnessMap: atlas.pbr,
-    metalnessMap: atlas.pbr,
-    emissiveMap: atlas.emissive,
-    emissive: new THREE.Color(0xffffff).multiplyScalar(night),
-    roughness: 1,
-    metalness: 1,
-    side: THREE.DoubleSide,
-    envMapIntensity: 0.9,
-  });
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms['litShare'] = litShare;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float tile;\nattribute float seed;\nvarying vec2 vMod;\nvarying float vTile;\nvarying float vSeed;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMod = uv; vTile = tile; vSeed = seed;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-varying vec2 vMod;
-varying float vTile;
-varying float vSeed;
-uniform float litShare;
-vec2 cityUv() {
-  vec2 f = clamp(fract(vMod), 0.004, 0.996);
-  float ti = floor(vTile + 0.5);
-  float r = floor((ti + 0.5) / 8.0);
-  float c = ti - r * 8.0;
-  return vec2((c + f.x) / 8.0, (3.0 - r + f.y) / 4.0);
-}`,
-      )
-      .replace(
-        '#include <map_fragment>',
-        `vec2 cUv = cityUv();
-vec2 cGx = dFdx(vMod) / vec2(8.0, 4.0);
-vec2 cGy = dFdy(vMod) / vec2(8.0, 4.0);
-diffuseColor *= textureGrad(map, cUv, cGx, cGy);`,
-      )
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * textureGrad(roughnessMap, cUv, cGx, cGy).g;')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * textureGrad(metalnessMap, cUv, cGx, cGy).b;')
-      .replace(
-        '#include <emissivemap_fragment>',
-        `{
-  float ti = floor(vTile + 0.5);
-  // Integer inputs only: an interpolated seed differs in the last bits across a face, and sin() of a large
-  // argument turns that into per-pixel noise.
-  vec2 cell = mod(floor(vec2(vMod.x / 3.0, vMod.y)), 64.0) + floor(vSeed + 0.5);
-  float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-  float lit = (ti >= ${STORE0}.0 && ti < ${STORE0 + STORES}.0) ? 1.0 : step(h, litShare);
-  totalEmissiveRadiance *= textureGrad(emissiveMap, cUv, cGx, cGy).rgb * lit;
-}`,
-      );
-  };
-  mat.customProgramCacheKey = () => 'apex-city-atlas';
-  return mat;
 }
 
 interface BoxSpec {
@@ -192,6 +139,10 @@ interface BoxSpec {
   cornice: boolean;
 }
 
+/** First texture layer of a theme. */
+const layerOf = (f: (typeof FACADES)[number]): number => FACADE_LAYERS[FACADES.indexOf(f)]!;
+const FACADE_LAYERS = FACADES.map((f) => layerIndex(f.layer));
+
 /** Front, left, right, top (and back for free-standing blocks); storefront band, cornice and awning on the front. */
 function addBox(g: CityGeo, b: BoxSpec): void {
   const f = FACADES[b.design]!;
@@ -202,10 +153,17 @@ function addBox(g: CityGeo, b: BoxSpec): void {
   const BR = FR.clone().addScaledVector(b.n, b.d);
   const up = (p: V3, y: number): V3 => p.clone().addScaledVector(UP, y);
   const y0 = b.store >= 0 ? STORE_H : 0;
-  const floors = (b.h - y0) / f.mh;
+  // uv in tiles: kit modules are one bay and one floor, office tiles several (whole bays at the corners, and each
+  // building starts at its own bay so neighbours don't match).
+  const bays = f.bays ?? 1;
+  const tv = (b.h - y0) / (f.kind === 'office' ? f.mw : f.mh);
+  const u0 = f.kind === 'office' ? (b.seed % bays) / bays : 0;
+  const tile = layerOf(f);
   const wall = (a: V3, c: V3, len: number): void => {
-    const nu = Math.max(1, Math.round(len / f.mw));
-    g.quad([up(a, y0), up(c, y0), up(c, b.h), up(a, b.h)], [[0, 0], [nu, 0], [nu, floors], [0, floors]], b.design, b.seed);
+    const nu = Math.max(1, Math.round((len / f.mw) * bays)) / bays;
+    g.kit = themeKit(f);
+    g.quad([up(a, y0), up(c, y0), up(c, b.h), up(a, b.h)], [[u0, 0], [u0 + nu, 0], [u0 + nu, tv], [u0, tv]], tile, b.seed);
+    g.kit = NO_KIT;
     if (b.store >= 0) {
       const ns = Math.max(1, Math.round(len / STORE_W));
       g.quad([a, c, up(c, y0), up(a, y0)], [[0, 0], [ns, 0], [ns, 0.999], [0, 0.999]], b.store, b.seed);
@@ -215,8 +173,9 @@ function addBox(g: CityGeo, b: BoxSpec): void {
   wall(FR, BR, b.d);
   wall(BL, FL, b.d);
   if (b.back) wall(BR, BL, b.w);
-  const roofTile = b.h > 60 ? ROOF0 + 1 : b.seed % 2 === 0 ? ROOF0 : TILE_ROOF_CONCRETE;
-  g.quad([up(FL, b.h), up(FR, b.h), up(BR, b.h), up(BL, b.h)], [[0, 0], [b.w / 8, 0], [b.w / 8, b.d / 8], [0, b.d / 8]], roofTile, b.seed);
+  const rk = b.h > 60 ? 1 : b.seed % 2;
+  const rm = ROOF_METRES[rk]!;
+  g.quad([up(FL, b.h), up(FR, b.h), up(BR, b.h), up(BL, b.h)], [[0, 0], [b.w / rm, 0], [b.w / rm, b.d / rm], [0, b.d / rm]], ROOF_LAYERS[rk]!, b.seed);
   if (b.cornice) {
     // Stone ledge 0.6 m out from the top of the front.
     const out = b.n.clone().multiplyScalar(-0.6);
@@ -224,10 +183,12 @@ function addBox(g: CityGeo, b: BoxSpec): void {
     const c = up(FR, b.h - 0.8).addScaledVector(vr, 0.3);
     const a2 = a.clone().add(out);
     const c2 = c.clone().add(out);
-    const L = (b.w + 0.6) / 4;
-    g.quad([a2, c2, up(c2, 0.8), up(a2, 0.8)], [[0, 0], [L, 0], [L, 0.2], [0, 0.2]], TILE_CONCRETE, b.seed, b.n.clone().negate());
-    g.quad([a, c, c2, a2], [[0, 0], [L, 0], [L, 0.15], [0, 0.15]], TILE_CONCRETE, b.seed, v3(0, -1, 0));
-    g.quad([up(a2, 0.8), up(c2, 0.8), up(c, 0.8), up(a, 0.8)], [[0, 0], [L, 0], [L, 0.15], [0, 0.15]], TILE_CONCRETE, b.seed, UP);
+    const cm = ROOF_METRES[1]!;
+    const L = (b.w + 0.6) / cm;
+    const cl = ROOF_LAYERS[1]!;
+    g.quad([a2, c2, up(c2, 0.8), up(a2, 0.8)], [[0, 0], [L, 0], [L, 0.8 / cm], [0, 0.8 / cm]], cl, b.seed, b.n.clone().negate());
+    g.quad([a, c, c2, a2], [[0, 0], [L, 0], [L, 0.6 / cm], [0, 0.6 / cm]], cl, b.seed, v3(0, -1, 0));
+    g.quad([up(a2, 0.8), up(c2, 0.8), up(c, 0.8), up(a, 0.8)], [[0, 0], [L, 0], [L, 0.6 / cm], [0, 0.6 / cm]], cl, b.seed, UP);
   }
   if (b.awning >= 0 && b.store >= 0) {
     // Striped canvas sloping out over the pavement.
@@ -291,8 +252,6 @@ function flatFrame(track: Track, s: number, S: TrackSample): { p: V3; t: V3; r: 
 }
 
 export interface Downtown {
-  /** Roof points for the red obstruction beacons. */
-  roofs: V3[];
   update(camera: V3): void;
   dispose(): void;
 }
@@ -392,7 +351,6 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     if (!c) cells.set(k, (c = { geo: new CityGeo(), cx: (i + 0.5) * CELL, cz: (j + 0.5) * CELL }));
     return c.geo;
   };
-  const roofs: V3[] = [];
   // Designs in a shuffled bag so neighbours differ and every design shows up around the lap.
   let bag: number[] = [];
   let last = -1;
@@ -436,8 +394,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       const o2 = b.o.clone().addScaledVector(b.n, 3).addScaledVector(UP, b.h);
       const h2 = Math.round(rng.range(2, 6)) * f.mh;
       addBox(g, { ...b, o: o2, w: b.w - 6, d: b.d - 6, h: h2, store: -1, awning: -1, cornice: false });
-      roofs.push(o2.clone().addScaledVector(b.n, (b.d - 6) / 2).addScaledVector(UP, h2));
-    } else if (b.h > 45) roofs.push(b.o.clone().addScaledVector(b.n, b.d / 2).addScaledVector(UP, b.h));
+    }
   };
 
   // Street frontage, both sides.
@@ -520,8 +477,8 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   const tunnelGeo = new CityGeo();
   for (const t of tunnels) {
     pass.push({ s: t.s0, d: 0, size: 2 }, { s: t.s1 % L, d: 0, size: 2 });
-    const design = 4; // art deco limestone
-    const fd = FACADES[design]!;
+    const fd = FACADES[TUNNEL_THEME]!;
+    const design = layerOf(fd);
     const H = 9 * fd.mh;
     const len = loopDelta(t.s0, t.s1, L);
     const K = 18;
@@ -565,13 +522,15 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
           const nu0 = prev.s / fd.mw;
           const nu1 = (prev.s + len / steps) / fd.mw;
           const fl = H / fd.mh;
+          tunnelGeo.kit = themeKit(fd);
           g4(tunnelGeo, [a, b, b.clone().setY(b.y + H), a.clone().setY(a.y + H)], [[nu0, 0], [nu1, 0], [nu1, fl], [nu0, fl]], design, f.r.clone().multiplyScalar(side));
+          tunnelGeo.kit = NO_KIT;
         }
         const r0 = at(pf, -pW, H);
         const r1 = at(pf, pW, H);
         const r2 = at(f, W, H);
         const r3 = at(f, -W, H);
-        g4(tunnelGeo, [r0, r1, r2, r3], [[0, prev.s / 8], [pW / 4, prev.s / 8], [W / 4, (prev.s + 2) / 8], [0, (prev.s + 2) / 8]], ROOF0 + 1, UP);
+        g4(tunnelGeo, [r0, r1, r2, r3], [[0, prev.s / 8], [pW / 4, prev.s / 8], [W / 4, (prev.s + 2) / 8], [0, (prev.s + 2) / 8]], TILE_TUNNEL_ROOF, UP);
       }
       // Ceiling lights: one row down the middle, a fitting every 12 m (user: few, spaced apart), each with a soft
       // yellow pool on the road below.
@@ -609,6 +568,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         const [o0x, o0y] = rectHit(d0, y0);
         const [o1x, o1y] = rectHit(d1, y1);
         const P = (d: number, y: number): V3 => at(f, d, y);
+        tunnelGeo.kit = themeKit(fd);
         g4(tunnelGeo, [P(d0, y0), P(d1, y1), P(o1x, o1y), P(o0x, o0y)], [[fu(d0), fv(y0)], [fu(d1), fv(y1)], [fu(o1x), fv(o1y)], [fu(o0x), fv(o0y)]], design, out);
         const e0 = edge(o0x);
         const e1 = edge(o1x);
@@ -616,6 +576,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
           const cx = e0 === 0 || e1 === 0 ? W : -W;
           tunnelGeo.tri([P(o0x, o0y), P(cx, H), P(o1x, o1y)], [[fu(o0x), fv(o0y)], [fu(cx), fv(H)], [fu(o1x), fv(o1y)]], design, 0, out);
         }
+        tunnelGeo.kit = NO_KIT;
         // Concrete portal frame, 1.1 m wide, standing 0.5 m proud of the face.
         const [g0, h0] = arch(A + 1.1, TUNNEL_H + 1.0, k);
         const [g1, h1] = arch(A + 1.1, TUNNEL_H + 1.0, k + 1);
@@ -629,13 +590,13 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         const mid2 = Q((g0 + g1) / 2, (h0 + h1) / 2, 0.25);
         g4(tunnelGeo, [Q(g0, h0, 0), Q(g1, h1, 0), Q(g1, h1, 0.5), Q(g0, h0, 0.5)], uvq, TILE_CONCRETE, mid2.sub(centre));
       }
-      roofs.push(at(f, 0, H));
     }
   }
 
-  // One mesh per map cell (plus the tunnel block), all on the shared atlas material.
-  const cityMat = cityMaterial(sky);
-  disp.push(cityMat, { dispose: releaseCityAtlas });
+  // One mesh per map cell (plus the tunnel block), all on the shared building material.
+  // Colour layers at 512 px on Medium/High, 256 on Low (GPU memory on integrated graphics).
+  const cityMat = cityMaterial(sky, quality.scenery >= 0.8 ? 512 : 256);
+  disp.push(cityMat, { dispose: releaseCityArrays });
   const chunks: { mesh: THREE.Mesh; cx: number; cz: number; r: number }[] = [];
   for (const c of cells.values()) {
     if (c.geo.empty) continue;
@@ -714,7 +675,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       const w = rng.range(26, 48);
       spots.push({ x: c.x + Math.cos(a) * r, z: c.z + Math.sin(a) * r, h: rng.range(90, 300), w, d: w * rng.range(0.7, 1.3) });
     }
-    roofs.push(...addTowers(scene, rng, spots, -0.03, sky.lampsOn ? 0.35 : 0.03, sky.lampsOn ? 1.3 : 0, disp));
+    addTowers(scene, rng, spots, -0.03, sky.lampsOn ? 0.35 : 0.03, sky.lampsOn ? 1.3 : 0, disp);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1083,7 +1044,6 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
 
   const _c = v3();
   return {
-    roofs,
     update(camera: V3) {
       // Cells far from the camera are fogged out: skip them (frustum culling handles what is behind or beside).
       for (const c of chunks) {

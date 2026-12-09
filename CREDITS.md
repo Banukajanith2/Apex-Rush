@@ -102,3 +102,16 @@ Baked by `client/tools/citytex.py` into `client/public/env/city/`.
 - Kerbs, tactile paving, drain grates and manhole covers: [Concrete 034](https://ambientcg.com/view?id=Concrete034),
   [Tactile Paving 003](https://ambientcg.com/view?id=TactilePaving003), [Grate 002](https://ambientcg.com/view?id=Grate002)
   and [Manhole Cover 011](https://ambientcg.com/view?id=ManholeCover011) from ambientCG, CC0 (public domain).
+- Building facades (baked by `client/tools/citybake.ts` + `client/e2e/citybake.mjs` and `citytex.py`): office facades
+  [Facade 018](https://ambientcg.com/view?id=Facade018) to [Facade 025](https://ambientcg.com/view?id=Facade025)
+  (A colour, B lit windows) from ambientCG, CC0; window and door modules rendered from
+  [Modular Urban Apartments Facade](https://polyhaven.com/a/modular_urban_apartments_facade) and
+  [Modular Factory Facade](https://polyhaven.com/a/modular_factory_facade) by James Ray Cock; wall and roof scans
+  [Red Brick](https://polyhaven.com/a/red_brick), [Yellow Bricks](https://polyhaven.com/a/yellow_bricks),
+  [White Bricks](https://polyhaven.com/a/white_bricks), [White Sandstone Bricks](https://polyhaven.com/a/white_sandstone_bricks),
+  [Yellow Plaster 02](https://polyhaven.com/a/yellow_plaster_02), [Large Sandstone Blocks 01](https://polyhaven.com/a/large_sandstone_blocks_01)
+  and [Bitumen](https://polyhaven.com/a/bitumen) by Rob Tuytel; [White Stucco](https://polyhaven.com/a/white_stucco) by Amal Kumar;
+  [Beige Wall 001](https://polyhaven.com/a/beige_wall_001) by Dimitrios Savva and Rico Cilliers;
+  [Concrete Tile Facade](https://polyhaven.com/a/concrete_tile_facade), [Rectangular Facade Tiles](https://polyhaven.com/a/rectangular_facade_tiles)
+  and [Exterior Wall Cladding 03](https://polyhaven.com/a/exterior_wall_cladding_03) by Charlotte Baglioni;
+  [Corrugated Iron](https://polyhaven.com/a/corrugated_iron) by Jenelle van Heerden and Dimitrios Savva; all Poly Haven, CC0.

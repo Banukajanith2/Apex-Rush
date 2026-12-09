@@ -150,7 +150,6 @@ export function buildWorld(
   if (street) {
     downtown = buildDowntown(scene, track, theme, sky, quality, passBys);
     disposables.push(downtown);
-    beacons.push(...downtown.roofs);
   }
 
   const sc = quality.scenery;

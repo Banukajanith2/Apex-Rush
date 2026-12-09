@@ -65,3 +65,98 @@ for name, id, size in DECALS:
     c.putalpha(a.resize(out, Image.LANCZOS))
     c.save(os.path.join(OUT, f'{name}.png'), optimize=True)
     print(name, '<-', id, 'crop', box, 'aspect w/h', round(w / h, 3))
+
+# ---------------------------------------------------------------------------------------------------------------
+# Building materials: one layer per facade tile, kit module, wall photo and roof, packed into grids (COLS tiles a row):
+# facade-c.jpg (colour, 512 px tiles), facade-m.jpg (R = wall mask, G = roughness, B = window light: the kit modules'
+# glass, the office facades' lit windows; 256 px) and facade-n.jpg (normal, 256 px). src/render/cityFacades.json
+# lists the layers in order.
+# Kit modules come from e2e/citybake.mjs (rendered PNGs in <download folder>/../kit, override with a 3rd argument).
+import json
+
+KIT = sys.argv[3] if len(sys.argv) > 3 else os.path.join(SRC, '..', 'kit')
+COLS = 8
+C, N = 512, 256
+FLOOR = 3.6  # office facades: metres per floor (the tiles are square)
+
+# [layer, ambientCG id, floors in the tile]
+OFFICE = [('f018', 'Facade018', 6), ('f019', 'Facade019', 6), ('f020', 'Facade020', 5), ('f021', 'Facade021', 12),
+          ('f022', 'Facade022', 12), ('f023', 'Facade023', 8), ('f024', 'Facade024', 12), ('f025', 'Facade025', 12)]
+# Kit families: three layers each (first floor, middle floors, top floor); missing ones repeat.
+FAMILIES = [('apt-small', ['apt-small-1', 'apt-small-2', 'apt-small-3']),
+            ('apt-offset', ['apt-offset-1', 'apt-offset-3', 'apt-offset-3']),
+            ('apt-large', ['apt-large-1', 'apt-large-2', 'apt-large-3']),
+            ('apt-double', ['apt-double-1', 'apt-double-2', 'apt-double-3']),
+            ('apt-balcony', ['apt-balcony-1', 'apt-balcony-5', 'apt-balcony-5']),
+            ('fac-large', ['fac-large-1', 'fac-large-2', 'fac-large-2']),
+            ('fac-medium', ['fac-medium-1', 'fac-medium-2', 'fac-medium-2']),
+            ('fac-double', ['fac-double-1', 'fac-double-2', 'fac-double-2']),
+            ('fac-small', ['fac-small-1', 'fac-small-1', 'fac-small-1'])]
+SINGLE = ['apt-plain', 'fac-plain', 'apt-door-large', 'apt-door-small', 'fac-door', 'fac-garage']
+DIMS = json.load(open(os.path.join(SRC, '..', 'ph-dims.json'))) if os.path.exists(os.path.join(SRC, '..', 'ph-dims.json')) else {}
+WALLS = ['red_brick', 'yellow_bricks', 'white_bricks', 'white_sandstone_bricks', 'white_stucco', 'beige_wall_001',
+         'yellow_plaster_02', 'concrete_tile_facade', 'rectangular_facade_tiles', 'exterior_wall_cladding_03',
+         'large_sandstone_blocks_01', 'corrugated_iron']
+ROOFS = [('roof-bitumen', 'ph', 'bitumen', 6.0), ('roof-concrete', 'acg', 'Concrete034', 3.0)]
+
+layers = []  # (name, colour image, mask image (L wall, L rough), normal image, metres or None)
+black = Image.new('L', (N, N), 0)
+
+
+def kit(name):
+    m = Image.open(os.path.join(KIT, f'{name}-mask.png')).convert('RGB')
+    r, g, b = m.split()
+    return (Image.open(os.path.join(KIT, f'{name}-colour.png')).convert('RGB'), r, g, Image.open(os.path.join(KIT, f'{name}-normal.png')).convert('RGB'), b)
+
+
+for name, id, floors in OFFICE:
+    a = id + 'A'
+    # Lit windows at night: the B variant's emission map, as brightness, in the mask's blue channel.
+    layers.append((name, Image.open(acg(a, 'Color')), black, grey(acg(a, 'Roughness')), Image.open(acg(a, 'NormalGL')), [floors * FLOOR, floors * FLOOR], floors,
+                   Image.open(acg(id + 'B', 'Emission')).convert('L')))
+for fam, mods in FAMILIES:
+    for i, mname in enumerate(mods):
+        c, w, r, n, g = kit(mname)
+        layers.append((f'{fam}-{i}', c, w, r, n, [3, 3], None, g))
+for mname in SINGLE:
+    c, w, r, n, g = kit(mname)
+    layers.append((mname, c, w, r, n, [6, 3] if mname == 'fac-garage' else [3, 3], None, g))
+for id in WALLS:
+    d = DIMS.get(id, [2000, 2000])
+    layers.append((id, Image.open(ph(id, 'diff')), black, grey(ph(id, 'rough')), Image.open(ph(id, 'nor_gl')), [d[0] / 1000, d[1] / 1000], None))
+for name, kind, id, metres in ROOFS:
+    if kind == 'ph':
+        c, r, n = ph(id, 'diff'), ph(id, 'rough'), ph(id, 'nor_gl')
+    else:
+        c, r, n = acg(id, 'Color'), acg(id, 'Roughness'), acg(id, 'NormalGL')
+    # Roofs are seen from above in daylight: the light concrete scans darkened towards tar and grime.
+    layers.append((name, Image.open(c).convert('RGB').point(lambda v: int(v * 0.62)), black, grey(r), Image.open(n), [metres, metres], None))
+
+
+def grid(images, size, mode):
+    rows = (len(images) + COLS - 1) // COLS
+    out = Image.new(mode, (COLS * size, rows * size))
+    for i, im in enumerate(images):
+        out.paste(im.convert(mode).resize((size, size), Image.LANCZOS), ((i % COLS) * size, (i // COLS) * size))
+    return out
+
+
+def save(im, name, q):
+    # 4:4:4 chroma: the channels of the mask grid are separate data.
+    im.convert('RGB').save(os.path.join(OUT, name), quality=q, optimize=True, subsampling=0)
+
+
+save(grid([l[1] for l in layers], C, 'RGB'), 'facade-c.jpg', 84)
+def sq(im):
+    return im.convert('L').resize((N, N), Image.LANCZOS)
+
+
+save(grid([Image.merge('RGB', (sq(l[2]), sq(l[3]), sq(l[7]) if len(l) > 7 else Image.new('L', (N, N), 0))) for l in layers], N, 'RGB'), 'facade-m.jpg', 88)
+save(grid([l[4] for l in layers], N, 'RGB'), 'facade-n.jpg', 88)
+manifest = {
+    'cols': COLS, 'c': C, 'n': N,
+    'layers': [{'name': l[0], 'm': round(l[5][0], 3), **({'floors': l[6]} if l[6] else {})} for l in layers],
+}
+# Bundled with the game code (render/cityFacades.ts imports it): the layer order of the grids.
+json.dump(manifest, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'render', 'cityFacades.json'), 'w'), separators=(',', ':'))
+print('facade layers', len(layers))
