@@ -606,7 +606,7 @@ const DESIGNS: Record<string, (p: VinylPen) => void> = {
   },
 
   endurance(p) {
-    // Endurance racer: dark nose, bright number roundel, a stripe over the top and a band at the tail.
+    // Endurance racer: dark nose, bright number roundel and a stripe over the top (no tail band: user).
     p.side((g) => {
       g.fillStyle = p.dark;
       g.beginPath();
@@ -618,8 +618,6 @@ const DESIGNS: Record<string, (p: VinylPen) => void> = {
       g.fill();
       g.fillStyle = p.neon;
       g.fillRect(p.zF + p.wheelR + 0.38, 0, 0.04, 2);
-      g.fillStyle = p.contrast;
-      g.fillRect(p.L - 0.3, 0, 0.3, 2);
     });
     p.top((g) => {
       g.fillStyle = p.dark;
