@@ -1,5 +1,5 @@
 import { loopDelta } from '../math.js';
-import { ROADBLOCK, createSample, sampleTrack, type Track } from './track.js';
+import { GRID_CLEAR, ROADBLOCK, createSample, sampleTrack, type Track } from './track.js';
 
 /**
  * Overlap audit for everything placed on a track. Each item is a box in track space: s along the road, d across it,
@@ -88,6 +88,9 @@ export function itemClashes(track: Track): string[] {
   // A full kicker's lip meets the gap it jumps by design.
   const lipMeetsGap = (a: Box, b: Box): boolean => a.kind === 'kicker' && b.kind === 'gap' && Math.abs(loopDelta(a.s1, b.s0, L)) < 1;
   for (const a of solids) for (const b of flats) if (!lipMeetsGap(a, b) && clash(a, b, MARGIN)) out.push(`${at(a)} vs ${at(b)}`);
+  // The start grid: cars stand there from the first frame (nothing may sit inside one).
+  const grid: Box = { kind: 'start grid', s0: L - GRID_CLEAR, s1: L, d0: -99, d1: 99, y0: -99, y1: 3 };
+  for (const b of [...pickups, ...solids.filter((x) => x.kind === 'barrel' || x.kind === 'roadblock')]) if (clash(grid, b, 0)) out.push(`${at(grid)} vs ${at(b)}`);
   // Pickups low over a gap have no road under them.
   check(flats.filter((f) => f.kind === 'gap'), pickups.filter((p) => p.y0 < 1.5), 0, false);
   return out;

@@ -479,6 +479,7 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
   placeSideRoutes(track, hazardSpots, density > 0, chicanes);
   settlePickups(track);
   clearPickupLines(track);
+  clearGrid(track);
   for (let i = 0; i < count; i++) {
     for (const j of jumps) {
       if (j.d0 === undefined) continue;
@@ -519,6 +520,24 @@ function settlePickups(track: Track): void {
       p.d = clamp(d, -edge, edge);
     }
   }
+}
+
+/**
+ * The start grid (race.ts: cars from GRID_FRONT = 20 m before the line, GRID_SPACING = 9 m apart, 3 a race) stays
+ * clear: a coin line on it put a coin inside a car on the grid (user). Nothing small stands in the last GRID_CLEAR
+ * metres before the line, in either direction.
+ */
+export const GRID_CLEAR = 60;
+function clearGrid(track: Track): void {
+  const L = track.length;
+  const onGrid = (p: { s: number }): boolean => {
+    const d = loopDelta(0, p.s, L);
+    return d > -GRID_CLEAR - 1 && d < 2;
+  };
+  track.coins = track.coins.filter((p) => !onGrid(p));
+  track.bottles = track.bottles.filter((p) => !onGrid(p));
+  track.boxes = track.boxes.filter((p) => !onGrid(p));
+  track.hazards = track.hazards.filter((p) => !onGrid(p));
 }
 
 /** Pickups from this far before a barrel to this far after it count as its line (following them leads into it). */
