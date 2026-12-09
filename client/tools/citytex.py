@@ -232,6 +232,7 @@ def repaint(id, paint):
 # corten and concrete planters.
 for name, colour, id, m in [('mat-paint', repaint('PaintedMetal012', (46, 49, 52)), 'PaintedMetal012', 1.0),
                             ('mat-paint-green', repaint('PaintedMetal012', (36, 62, 46)), 'PaintedMetal012', 1.0),
+                            ('mat-paint-white', repaint('PaintedMetal012', (196, 196, 190)), 'PaintedMetal012', 1.0),
                             ('mat-galv', Image.open(acg('Metal032', 'Color')), 'Metal032', 1.0),
                             ('mat-corten', Image.open(acg('Rust009', 'Color')), 'Rust009', 1.5),
                             ('mat-concrete', Image.open(acg('Concrete034', 'Color')).convert('RGB').point(lambda v: int(v * 0.8)), 'Concrete034', 2.0)]:

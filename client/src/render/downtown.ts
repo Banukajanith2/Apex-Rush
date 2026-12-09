@@ -24,7 +24,7 @@ import {
   shopUnit,
 } from './cityFacades';
 import { REAL_SHOPS, SHOP_COUNT } from './cityShops';
-import { furniturePieces, FURN_DIST, FURN_DIST_LOW, GlowGeo, LIGHT_ARM, LIGHT_H, packLayers } from './cityFurniture';
+import { FLOOD_TILT, furniturePieces, FURN_DIST, FURN_DIST_LOW, GlowGeo, LIGHT_ARM, LIGHT_H, packLayers, TOWER_HEADS, TOWER_TILT } from './cityFurniture';
 import { addTowers, type PassBy } from './scenery';
 import { decalMaterial, kerbMaterial, PAVE_TILE, KERB_TILE, pavementMaterial, TACTILE_TILE, tactileMaterial } from './cityStreet';
 import { haloTexture, softDotTexture } from './textures';
@@ -1023,6 +1023,58 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     holeMat.color.setScalar(0.62);
     disp.push(grateMat, holeMat);
     for (const inst of [instanced(grateGeo, grateMat, grates, false), instanced(holeGeo, holeMat, holes, false)]) if (inst) inst.castShadow = false;
+  }
+
+  // Start area at night: LED floodlights under the start gantry's top beam aimed back at the grid, and two mobile
+  // lighting towers on the pavement beside the grid. Kept soft (small halos, faint pools): the grid should read,
+  // not glare. Off by day (grey lenses, no halos or pools).
+  const startGlow: V3[] = [];
+  const startPools: { m: THREE.Matrix4; size: number }[] = [];
+  const floodCol = sky.lampsOn ? new THREE.Color(1.0, 0.97, 0.9).multiplyScalar(1.5) : new THREE.Color(0.5, 0.52, 0.55);
+  const lensAt = (m: THREE.Matrix4, w: number, h: number): void => {
+    const lens = m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.056));
+    const lp = v3().setFromMatrixPosition(lens);
+    glowOf(lp).quadZ(lens, w, h, floodCol);
+    startGlow.push(lp);
+  };
+  {
+    const ghw = hwAt(0) + 0.36;
+    const xs = ghw - 1.6 > 5.2 ? [ghw - 0.7, ghw - 1.6] : [ghw - 0.7];
+    for (const sx of [-1, 1]) {
+      for (const x of xs) {
+        const m = at(0, sx * x, 8.2 + 0.65);
+        putF('flood', m);
+        lensAt(m.clone().multiply(new THREE.Matrix4().makeTranslation(0, -0.5, 0.25)).multiply(new THREE.Matrix4().makeRotationX(FLOOD_TILT)), 0.4, 0.26);
+        startPools.push({ m: at(-16, sx * x * 0.8, 0.03), size: 11 });
+      }
+    }
+    for (const [s0, side] of [[-14, 1], [-36, -1]] as const) {
+      const s = (s0 + L) % L;
+      const hw = hwAt(s);
+      const m = at(s, side * (hw + 2.3), KERB_H, side > 0 ? Math.PI : 0);
+      take(s, side, 1.6, 'all');
+      putF('tower', m);
+      for (const [y, z] of TOWER_HEADS) {
+        const hm = m.clone()
+          .multiply(new THREE.Matrix4().makeTranslation(0.22, y, z))
+          .multiply(new THREE.Matrix4().makeRotationZ(-TOWER_TILT))
+          .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2))
+          .multiply(new THREE.Matrix4().makeRotationX(FLOOD_TILT));
+        lensAt(hm, 0.4, 0.26);
+      }
+      startPools.push({ m: at(s, side * (hw * 0.25), 0.03), size: 15 });
+    }
+  }
+  if (sky.lampsOn && startGlow.length) {
+    const halo = haloTexture();
+    const g = new THREE.BufferGeometry().setFromPoints(startGlow);
+    const m = new THREE.PointsMaterial({ color: new THREE.Color(0xfff2dc).multiplyScalar(0.38), map: halo, size: 1.5, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    scene.add(new THREE.Points(g, m));
+    const pm = new THREE.MeshBasicMaterial({ map: halo, color: new THREE.Color(0xfff0d8).multiplyScalar(0.3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
+    const pg = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const pi = instanced(pg, pm, startPools.map((p) => p.m.clone().scale(v3(p.size, 1, p.size))), false);
+    if (pi) pi.renderOrder = 1;
+    disp.push(halo, g, m, pm);
   }
 
   // Modern street lights: both sides, staggered, every 30 m, the arm reaching out over the road. Heritage lanterns

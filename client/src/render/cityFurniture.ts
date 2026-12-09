@@ -61,6 +61,22 @@ const cyl = (r0: number, r1: number, h: number, seg: number, y = 0): THREE.Buffe
   new THREE.CylinderGeometry(r1, r0, h, seg).translate(0, y + h / 2, 0);
 const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0): THREE.BufferGeometry => new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z);
 
+/** LED floodlight head: a slim housing with cooling fins on the back, lens on +z (a glow piece). */
+function floodHead(): THREE.BufferGeometry {
+  const g = mergeGeometries([new THREE.BoxGeometry(0.46, 0.32, 0.1), ...[-0.12, 0, 0.12].map((y) => new THREE.BoxGeometry(0.42, 0.025, 0.06).translate(0, y, -0.08))])!;
+  return g.rotateX(FLOOD_TILT);
+}
+export const FLOOD_TILT = 0.5;
+export const TOWER_H = 7.8;
+export const TOWER_TILT = 0.2;
+/** Tower heads: [height, offset along the street] in the tower's frame. */
+export const TOWER_HEADS: [number, number][] = [
+  [TOWER_H + 0.12, -0.42],
+  [TOWER_H + 0.12, 0.42],
+  [TOWER_H - 0.3, -0.42],
+  [TOWER_H - 0.3, 0.42],
+];
+
 /** Modern street light: a 7.6 m tapered pole, an arm reaching ARM m out over the road (+x), a slim LED head. */
 export const LIGHT_H = 7.45;
 export const LIGHT_ARM = 1.85;
@@ -104,6 +120,20 @@ export function furniturePieces(): Record<string, Piece> {
     new THREE.BoxGeometry(0.06, 0.5, 0.05).rotateX(-0.25).translate(x, 0.66, -0.3),
   ];
   const benchFrame = piece(part('mat-paint', ...leg(-0.78), ...leg(0.78)));
+
+  // Floodlight for the start gantry: a bracket from the beam and an LED head facing +z, tilted down (FLOOD_TILT).
+  const flood = piece(
+    part('mat-paint', box(0.06, 0.5, 0.06, 0, -0.5, 0.1), floodHead().clone().translate(0, -0.5, 0.25)),
+  );
+  // Mobile lighting tower (the trailer kind brought in for night events): white trailer on outriggers, a galvanised
+  // mast, a bar with four heads facing +x (the road), tilted down.
+  const tower = piece(
+    part('mat-paint-white', box(1.1, 0.9, 2.2, 0, 0.55, 0), box(0.9, 0.5, 0.6, 0, 1.45, -0.6)),
+    part('mat-paint', cyl(0.3, 0.3, 0.16, 12).rotateZ(Math.PI / 2).translate(-0.62, 0.3, 0.2), cyl(0.3, 0.3, 0.16, 12).rotateZ(Math.PI / 2).translate(0.78, 0.3, 0.2),
+      box(0.08, 0.08, 1.2, 0, 0.45, -1.7), ...[[-1, -1], [-1, 1], [1, -1], [1, 1]].flatMap(([x, z]) => [box(0.08, 0.62, 0.08, x! * 0.5, 0.02, z! * 1.0), box(0.26, 0.04, 0.26, x! * 0.5, 0, z! * 1.0)]),
+      ...TOWER_HEADS.map(([y, z]) => floodHead().clone().rotateY(Math.PI / 2).rotateZ(-TOWER_TILT).translate(0.22, y, z))),
+    part('mat-galv', cyl(0.11, 0.07, TOWER_H - 1.0, 8, 1.0), box(0.08, 0.08, 1.5, 0.12, TOWER_H - 0.1, 0)),
+  );
   cache = {
     light,
     'signal-head': signalHead,
@@ -114,6 +144,8 @@ export function furniturePieces(): Record<string, Piece> {
     'planter-concrete': planter('mat-concrete'),
     'planter-corten': planter('mat-corten'),
     'bench-frame': benchFrame,
+    flood,
+    tower,
   };
   return cache;
 }
@@ -150,6 +182,15 @@ export class GlowGeo {
     ].map(([x, z]) => new THREE.Vector3(x, 0, z).applyMatrix4(m));
     const order = down ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
     for (const k of order) {
+      const p = pts[k]!;
+      this.pos.push(p.x, p.y, p.z);
+      this.col.push(c.r, c.g, c.b);
+    }
+  }
+  /** A w x h quad in `m`'s x/y plane, facing +z. */
+  quadZ(m: THREE.Matrix4, w: number, h: number, c: THREE.Color): void {
+    const pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => new THREE.Vector3(x, y, 0).applyMatrix4(m));
+    for (const k of [0, 1, 2, 0, 2, 3]) {
       const p = pts[k]!;
       this.pos.push(p.x, p.y, p.z);
       this.col.push(c.r, c.g, c.b);
