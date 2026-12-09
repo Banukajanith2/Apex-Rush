@@ -129,6 +129,10 @@ export function packLayers(): Record<string, number[]> {
     terrace: [layer('dress-chair-flat'), layer('dress-table-flat')],
     plant: [layer('dress-pot'), layer('dress-leaves-cut')],
     'plant-dirt': [layer('dress-soil')],
+    'tree-a-wood': [layer('tree-bark')],
+    'tree-b-wood': [layer('tree-bark')],
+    'tree-a-crown': [layer('tree-a-cut')],
+    'tree-b-crown': [layer('tree-b-cut')],
   };
 }
 

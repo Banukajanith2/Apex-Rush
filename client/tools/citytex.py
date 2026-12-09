@@ -178,6 +178,42 @@ leaf = Image.open(t + '_diff_1k.jpg').convert('RGB')
 r, g, b = leaf.split()
 cut = g.point(lambda v: 255 if v > 70 else 0).filter(ImageFilter.MinFilter(5))
 layers.append(('dress-leaves-cut', leaf, cut, grey(t + '_rough_1k.jpg'), Image.open(t + '_nor_gl_1k.jpg'), [1, 1], None))
+# Street trees (e2e/citydress.mjs renders each crown's leaf clusters, 2 x 2 tiles with alpha): the cutout in mask R,
+# trimmed to a circle per tile so the cards have no straight edges; the transparent ground takes the mean leaf colour
+# (no dark fringes once mipmapped). Bark: the jacaranda's branch bark (tiles), on cylindrical uvs.
+for name in ['tree-a', 'tree-b']:
+    im = Image.open(os.path.join(DRESS_PICS, f'{name}-clumps.png')).convert('RGBA')
+    S2 = im.size[0]
+    a = im.getchannel('A').point(lambda v: 255 if v > 128 else 0)
+    circ = Image.new('L', im.size, 0)
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(circ)
+    q = S2 // 2
+    for qx in (0, q):
+        for qy in (0, q):
+            d.ellipse((qx + q * 0.04, qy + q * 0.04, qx + q * 0.96, qy + q * 0.96), fill=255)
+    a = Image.composite(a, Image.new('L', im.size, 0), circ.filter(ImageFilter.GaussianBlur(3)).point(lambda v: 255 if v > 128 else 0))
+    # Leaf colours bled outwards over the ground (blurred colour / blurred coverage, wider each pass): the cutout is
+    # stored at half the colour's size, so its edge may show a little of the ground.
+    col = im.convert('RGB')
+    have = a
+    for r in (1, 2, 4, 8, 16, 32):
+        cov = have.filter(ImageFilter.GaussianBlur(r))
+        pm = Image.composite(col, Image.new('RGB', im.size, 0), have).filter(ImageFilter.GaussianBlur(r))
+        bands = [ch.load() for ch in pm.split()]
+        cv = cov.load()
+        out = Image.new('RGB', im.size)
+        o = out.load()
+        for y in range(im.size[1]):
+            for x in range(im.size[0]):
+                c = cv[x, y]
+                if c > 0:
+                    o[x, y] = tuple(min(255, bands[i][x, y] * 255 // c) for i in range(3))
+        col = Image.composite(col, out, have)
+        have = cov.point(lambda v: 255 if v > 0 else 0)
+    layers.append((f'{name}-cut', col, a, Image.new('L', im.size, 215), Image.new('RGB', im.size, (128, 128, 255)), [1, 1], None))
+t = os.path.join(SRC, 'ph', 'jacaranda_tree', 'textures', 'jacaranda_tree_branches')
+layers.append(('tree-bark', Image.open(t + '_diff_1k.jpg'), black, Image.open(t + '_arm_1k.jpg').convert('RGB').split()[1], Image.open(t + '_nor_gl_1k.jpg'), [0.9, 0.9], None))
 layers.append(('dress-soil', Image.new('RGB', (64, 64), (52, 40, 30)), black, Image.new('L', (64, 64), 235), Image.new('RGB', (64, 64), (128, 128, 255)), [1, 1], None))
 
 

@@ -54,7 +54,8 @@ const OLD_L0 = BAKED.length;
 
 export const CITY_FACADE_TEXTURES = ['city/facade-c.jpg', 'city/facade-m.jpg', 'city/facade-n.jpg'];
 const SHOP0 = OLD_L0 + OLD_NAMES.length;
-const CUT_LAYER = BAKED.findIndex((l) => l.name === 'dress-leaves-cut');
+/** Leaf-card layers (cutout in mask R): potted plants and the street tree crowns. */
+const CUT_LAYERS = BAKED.map((l, i) => (l.name.endsWith('-cut') ? i : -1)).filter((i) => i >= 0);
 
 /**
  * The ground-floor unit the shader shows at unit `x` (0-based along the front) of a building with seed `sd`: the shop
@@ -393,7 +394,7 @@ vec3 cNor; vec2 cWuv; vec3 cWNor; float cWall; float cRough; float cLight; float
   // Leaf cards: the mask's R is their cutout (tools/citytex.py). Only in the cutout variant: a discard in the
   // shared material turns off early depth tests for every building.
   #ifdef CITY_CUT
-  if (ti == ${CUT_LAYER}.0 && msk.r < 0.5) discard;
+  if ((${CUT_LAYERS.map((i) => `ti == ${i}.0`).join(' || ')}) && msk.r < 0.5) discard;
   #endif
   cNor = textureGrad(cityN, vec3(vMod, ti), gx, gy).rgb * 2.0 - 1.0;
   cRough = msk.g;

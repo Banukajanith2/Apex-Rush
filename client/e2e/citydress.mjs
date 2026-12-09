@@ -2,7 +2,8 @@
 // Needs the dev server on :5180. Usage: node e2e/citydress.mjs <download folder>
 // The folder holds ph/<id>/ with the Poly Haven 1k glTF (<id>_1k.gltf + .bin). Textures: tools/citytex.py.
 import { chromium } from 'playwright';
-import { mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { createReadStream, mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -46,10 +47,11 @@ const MESHES = [
   ['plant-dirt', 'potted_plant_02', ['potted_plant_02_dirt'], ['potted_plant_02_pot'], 30, false, [0.5, 0.5]],
 ];
 
-const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ args: ['--mute-audio', '--js-flags=--max-old-space-size=8192', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage();
 page.on('pageerror', (e) => console.error(e));
-page.on('console', (m) => m.type() === 'error' && console.error(m.text()));
+page.on('console', (m) => (m.type() === 'error' || m.text().startsWith('tree:')) && console.error(m.text()));
+page.on('crash', () => console.error('PAGE CRASHED'));
 await page.goto('http://localhost:5180/tools/citydress.html');
 await page.waitForFunction(() => window.dressBakeReady, null, { timeout: 120000 });
 await page.evaluate(() => window.dressBake.begin());
@@ -69,6 +71,26 @@ for (const [file, node] of [['ac-front.png', 'exterior_aircon_unit'], ['ac-front
   const url = await page.evaluate((p) => window.dressBake.impostor(p), { ...ac, files, node, size: 512 });
   writeFileSync(join(pics, file), Buffer.from(url.split(',')[1], 'base64'));
 }
+// Street trees (step 6): the scans (100-200 MB each, too big for evaluate or a route) come from a local server.
+const server = createServer((req, res) => {
+  const rel = decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  if (rel.includes('..')) return res.writeHead(403).end();
+  createReadStream(join(src, 'ph', rel)).on('error', () => res.writeHead(404).end()).pipe(res);
+});
+await new Promise((r) => server.listen(5199, '127.0.0.1', r));
+const TREES = [
+  { name: 'tree-a', id: 'tree_small_02', wood: ['tree_small_02_trunk', 'tree_small_02_branches'], leaves: 'tree_small_02_leaves',
+    cutBelow: 0, scale: [1.25, 1.4], crownFrom: 2.3, cluster: 0.025, woodTris: 600, barkM: 0.9, spacing: 0.8, card: 1.5, slab: 1.8 },
+  { name: 'tree-b', id: 'jacaranda_tree', wood: ['jacaranda_tree_trunk'], leaves: 'jacaranda_tree_leaves',
+    cutBelow: 1.5, scale: [0.22, 0.33], crownFrom: 2.6, cluster: 0.12, woodTris: 600, barkM: 0.9, spacing: 0.85, card: 1.6, slab: 4.5 },
+];
+for (const t of TREES) {
+  const r = await page.evaluate((t) => window.dressBake.tree(t), { ...t, url: `http://127.0.0.1:5199/${t.id}/${t.id}_1k.gltf` });
+  console.log(r.log);
+  writeFileSync(join(pics, `${t.name}-clumps.png`), Buffer.from(r.clumps.split(',')[1], 'base64'));
+}
+server.close();
 const res = await page.evaluate(() => window.dressBake.finish());
 writeFileSync(join(out, 'dress.json'), JSON.stringify(res.manifest));
 writeFileSync(join(out, 'dress.bin'), Buffer.from(res.bin, 'base64'));

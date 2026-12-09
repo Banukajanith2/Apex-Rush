@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSample, inRange, loopDelta, Rng, sampleTrack, TrackFlag, type Track, type TrackSample } from '@apex/shared';
 import type { QualityProfile } from './renderer';
 import type { SkyStyle, ThemeStyle } from './themes';
@@ -1135,7 +1134,6 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
 
   // Trees in planters, bins, bollards, hydrants and benches; bins at the alley mouths.
   {
-    const trees: THREE.Matrix4[] = [];
     for (const side of [1, -1]) {
       let s = rng.range(5, 30);
       while (s < L - 5) {
@@ -1145,9 +1143,15 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         const h = hash01(Math.round(s * 10), side + 5);
         if (roll < 0.34 && free(s, side, 2.5)) {
           take(s, side, 2.5);
-          const yaw = rng.range(0, 6.28);
+          const yaw0 = rng.range(0, 6.28);
           const sc = rng.range(0.85, 1.15);
-          trees.push(at(s, side * (hw + 2.0), KERB_H, yaw, sc));
+          // Street trees (two scans, trunk and leaf-card crown; cityFurniture), trunk base in the planter's soil. The
+          // crowns lean (tree A by ~1 m along its z): turned so the lean runs along the street, not into a facade.
+          const tree = h < 0.65 ? 'tree-a' : 'tree-b';
+          const yaw = (yaw0 < 3.14 ? 0 : Math.PI) + (yaw0 % 1 - 0.5) * 0.6;
+          const tm = at(s, side * (hw + 2.0), KERB_H + 0.36, yaw, sc);
+          putF(`${tree}-wood`, tm);
+          putF(`${tree}-crown`, tm);
           putF(h < 0.6 ? 'planter-concrete' : 'planter-corten', at(s, side * (hw + 2.0), KERB_H, Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2)));
           pass.push({ s, d: side * (hw + 2.0), size: 0.5 });
         } else if (roll < 0.52 && free(s, side, 0.6)) {
@@ -1177,17 +1181,6 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       const n = h < 0.5 ? 2 : 1;
       for (let k = 0; k < n; k++) putF(h * 7 % 1 < 0.5 ? 'can-rust' : 'can', at(a.s + (k - (n - 1) / 2) * 0.75, d, KERB_H, h * 40 + k * 2));
     }
-    const trunk = new THREE.CylinderGeometry(0.1, 0.15, 2.8, 7).translate(0, 1.9, 0);
-    const crown = mergeGeometries([
-      new THREE.IcosahedronGeometry(1.45, 1).scale(1, 1.15, 1).translate(0, 4.3, 0),
-      new THREE.IcosahedronGeometry(1.0, 1).translate(0.7, 3.7, 0.3),
-      new THREE.IcosahedronGeometry(0.9, 1).translate(-0.6, 3.8, -0.4),
-    ])!;
-    const leaf = new THREE.MeshStandardMaterial({ color: sky.lampsOn ? 0x2a3d22 : 0x4d6d35, roughness: 0.9, flatShading: true });
-    const bark = new THREE.MeshStandardMaterial({ color: 0x4a3b2e, roughness: 0.95 });
-    disp.push(leaf, bark);
-    instanced(trunk, bark, trees);
-    instanced(crown, leaf, trees);
   }
 
   // Furniture cells (own pieces and the scanned ones from the dress pack) and their glow meshes.
@@ -1197,7 +1190,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     const pieces = furniturePieces();
     const pl = packLayers();
     const furnCells = new Map<string, CityGeo>();
-    // Potted plants (leaf cards with a cutout) draw with their own material variant.
+    // Potted plants and tree crowns (leaf cards with a cutout) draw with their own material variant.
     const cutCells = new Map<string, CityGeo>();
     for (const p of pendingFurn) {
       const e = p.m.elements;
@@ -1215,7 +1208,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         layers = pl[p.name]!;
       }
       const k = `${Math.floor(e[12]! / CELL)},${Math.floor(e[14]! / CELL)}`;
-      const cells = p.name === 'plant' ? cutCells : furnCells;
+      const cells = p.name === 'plant' || p.name.endsWith('-crown') ? cutCells : furnCells;
       let c = cells.get(k);
       if (!c) cells.set(k, (c = new CityGeo()));
       c.addMesh(src, layers, p.m);

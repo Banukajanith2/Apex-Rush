@@ -105,7 +105,81 @@ function acBox(w: number, h: number, d: number): THREE.BufferGeometry {
 let w = new PackWriter();
 let manifest: PackManifest = { meshes: {}, impostors: { tileW: 0, tileH: 0, trees: {} } };
 
+/** A street tree from a Poly Haven scan (loaded by URL: the scans are 100-200 MB, the bake script serves them). */
+interface TreeInput {
+  name: string;
+  url: string;
+  /** Source materials: the trunk (plus main branches) and the leaves. */
+  wood: string[];
+  leaves: string;
+  /** Model units: cut away everything below (roots), then scale to metres in the game. */
+  cutBelow: number;
+  /** Scale across and up (a big scan becomes a street tree). */
+  scale: [number, number];
+  /** Card centres only above this height (metres): the crown clears the pavement. */
+  crownFrom: number;
+  /** Clustering cell (model units) and the wood triangle budget. */
+  cluster: number;
+  woodTris: number;
+  /** Bark tile size, metres (cylindrical uvs: the scans' bark atlases don't tile). */
+  barkM: number;
+  /** Crown cards: spacing of card centres and card size, metres. */
+  spacing: number;
+  card: number;
+  /** Depth of the close-ups, in half card sizes (sparse crowns need more leaves stacked into one picture). */
+  slab: number;
+}
+
+/** Deterministic random for the bake. */
+function rnd(seed: number): () => number {
+  let s = seed >>> 0 || 1;
+  return () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return (s >>> 0) / 4294967296;
+  };
+}
+
+/** Drops triangles whose corners merged (vertex clustering leaves them). */
+function dropDegenerate(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const idx = g.getIndex()!;
+  const keep: number[] = [];
+  for (let k = 0; k < idx.count; k += 3) {
+    const a = idx.getX(k);
+    const b = idx.getX(k + 1);
+    const c = idx.getX(k + 2);
+    if (a !== b && b !== c && a !== c) keep.push(a, b, c);
+  }
+  g.setIndex(keep);
+  return g;
+}
+
+/** Cylindrical bark uvs around the trunk's vertical axis, per triangle so the seam doesn't smear. */
+function barkUv(g: THREE.BufferGeometry, barkM: number): THREE.BufferGeometry {
+  g = g.toNonIndexed();
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  g.computeBoundingBox();
+  const c = g.boundingBox!.getCenter(new THREE.Vector3());
+  const R = 0.25;
+  const per = (2 * Math.PI * R) / barkM;
+  const uv = new Float32Array(p.count * 2);
+  for (let t = 0; t < p.count; t += 3) {
+    const us = [0, 1, 2].map((k) => (Math.atan2(p.getX(t + k) - c.x, p.getZ(t + k) - c.z) / (2 * Math.PI)) * per);
+    const mx = Math.max(...us);
+    for (let k = 0; k < 3; k++) {
+      uv[(t + k) * 2] = mx - us[k]! > per / 2 ? us[k]! + per : us[k]!;
+      uv[(t + k) * 2 + 1] = p.getY(t + k) / barkM;
+    }
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(Array.from({ length: p.count }, (_, i) => i));
+  return g;
+}
+
 interface Bake {
+  /** Trunk mesh and crown cards into the pack; returns the crown's leaf-cluster picture (2 x 2 tiles) as a PNG. */
+  tree(t: TreeInput): Promise<{ log: string; clumps: string }>;
   begin(): void;
   mesh(m: MeshInput): Promise<string>;
   /** A box mesh in the pack (the aircon unit, see acBox). */
@@ -127,6 +201,171 @@ declare global {
 }
 
 window.dressBake = {
+  async tree(t) {
+    const scene = (await new GLTFLoader().loadAsync(t.url)).scene;
+    scene.updateMatrixWorld(true);
+    console.log('tree: loaded', t.name);
+    const byMat = (name: string): THREE.Mesh[] => {
+      const out: THREE.Mesh[] = [];
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && (m.material as THREE.Material).name === name) out.push(m);
+      });
+      return out;
+    };
+    // Into game space: cut the roots, stand the cut at y = 0, scale to metres.
+    const toGame = new THREE.Matrix4().makeScale(t.scale[0], t.scale[1], t.scale[0]).multiply(new THREE.Matrix4().makeTranslation(0, -t.cutBelow, 0));
+
+    // Wood: trunk (and main branches) above the cut, vertex-clustered, then simplified to the budget.
+    const parts: THREE.BufferGeometry[] = [];
+    let before = 0;
+    for (const mesh of t.wood.flatMap(byMat)) {
+      let g = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+      for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k);
+      if (!g.index) g = mergeVertices(g, 1e-6);
+      const idx = g.getIndex()!;
+      const p = g.getAttribute('position');
+      before += idx.count / 3;
+      const keep: number[] = [];
+      for (let k = 0; k < idx.count; k += 3) {
+        const a = idx.getX(k);
+        const b = idx.getX(k + 1);
+        const c = idx.getX(k + 2);
+        if (Math.min(p.getY(a), p.getY(b), p.getY(c)) >= t.cutBelow) keep.push(a, b, c);
+      }
+      g.setIndex(keep);
+      parts.push(dropDegenerate(mergeVertices(g, t.cluster)));
+    }
+    let wood = mergeVertices(mergeGeometries(parts)!, t.cluster);
+    dropDegenerate(wood);
+    const now = wood.getIndex()!.count / 3;
+    if (now > t.woodTris) {
+      const remove = Math.floor(wood.getAttribute('position').count * (1 - t.woodTris / now));
+      wood = await new SimplifyModifier().modify(wood, remove);
+      if (!wood.getIndex()) wood = mergeVertices(wood, 1e-5);
+    }
+    console.log('tree: wood clustered', t.name, wood.getIndex()!.count / 3);
+    wood.applyMatrix4(toGame);
+    wood.computeVertexNormals();
+    wood = barkUv(wood, t.barkM);
+    wood.computeVertexNormals();
+    manifest.meshes[`${t.name}-wood`] = writeMesh(w, wood);
+
+    // Leaves in game space (a sample of their vertices) give the crown's shape and the card centres.
+    const pts: THREE.Vector3[] = [];
+    for (const mesh of byMat(t.leaves)) {
+      const p = mesh.geometry.getAttribute('position');
+      const m = toGame.clone().multiply(mesh.matrixWorld);
+      for (let i = 0; i < p.count; i += 97) {
+        const v = new THREE.Vector3().fromBufferAttribute(p, i);
+        v.applyMatrix4(m);
+        if (v.y >= t.crownFrom) pts.push(v);
+      }
+    }
+    const box = new THREE.Box3().setFromPoints(pts);
+    const ctr = box.getCenter(new THREE.Vector3());
+    const rad = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    const rand = rnd(pts.length * 31 + 7);
+    for (let i = pts.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [pts[i], pts[j]] = [pts[j]!, pts[i]!];
+    }
+    const centres: THREE.Vector3[] = [];
+    for (const q of pts) if (centres.every((c) => c.distanceTo(q) >= t.spacing)) centres.push(q);
+    // Two crossed upright cards per centre, random yaw and a little tilt; normals from the crown's ellipsoid so the
+    // crown shades as one volume; uvs into one of the four leaf-cluster tiles.
+    const pos: number[] = [];
+    const nor: number[] = [];
+    const uvs: number[] = [];
+    const h = t.card / 2;
+    const e = 0.012;
+    centres.forEach((q, i) => {
+      const yaw = rand() * Math.PI;
+      const tile = i % 4;
+      const u0 = (tile % 2) * 0.5;
+      const v0 = 0.5 - Math.floor(tile / 2) * 0.5;
+      for (const a of [yaw, yaw + Math.PI / 2]) {
+        const rot = new THREE.Matrix4().makeRotationY(a).multiply(new THREE.Matrix4().makeRotationX((rand() - 0.5) * 0.5));
+        const corners = [[-h, -h], [h, -h], [h, h], [-h, h]].map(([x, y]) => new THREE.Vector3(x, y, 0).applyMatrix4(rot).add(q));
+        const cuv = [[u0 + e, v0 + e], [u0 + 0.5 - e, v0 + e], [u0 + 0.5 - e, v0 + 0.5 - e], [u0 + e, v0 + 0.5 - e]];
+        for (const k of [0, 1, 2, 0, 2, 3]) {
+          const v = corners[k]!;
+          pos.push(v.x, v.y, v.z);
+          const n = new THREE.Vector3((v.x - ctr.x) / rad.x, ((v.y - ctr.y) / rad.y) * 0.8 + 0.35, (v.z - ctr.z) / rad.z).normalize();
+          nor.push(n.x, n.y, n.z);
+          uvs.push(cuv[k]![0]!, cuv[k]![1]!);
+        }
+      }
+    });
+    const crown = new THREE.BufferGeometry();
+    crown.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    crown.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    crown.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    crown.setIndex(Array.from({ length: pos.length / 3 }, (_, i) => i));
+    manifest.meshes[`${t.name}-crown`] = writeMesh(w, crown);
+
+    // The leaf-cluster picture: four close-ups (ortho, a card's size, a slab as deep as the card) of the real crown
+    // from four sides, leaves cut out of the black ground of their jpg (no alpha at 1k).
+    for (const mesh of byMat(t.leaves)) {
+      const m = mesh.material as THREE.MeshStandardMaterial;
+      const img = m.map?.image as HTMLImageElement | undefined;
+      if (img) {
+        const cv = document.createElement('canvas');
+        cv.width = img.width;
+        cv.height = img.height;
+        const g = cv.getContext('2d')!;
+        g.drawImage(img, 0, 0);
+        const d = g.getImageData(0, 0, cv.width, cv.height);
+        for (let k = 0; k < d.data.length; k += 4) d.data[k + 3] = d.data[k + 1]! > 70 ? 255 : 0;
+        g.putImageData(d, 0, 0);
+        const tex = new THREE.CanvasTexture(cv);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.flipY = false;
+        m.map = tex;
+      }
+      m.transparent = false;
+      m.alphaTest = 0.5;
+      m.side = THREE.DoubleSide;
+    }
+    console.log('tree: cards', t.name, centres.length);
+    const view = new THREE.Scene();
+    view.add(scene);
+    scene.applyMatrix4(toGame);
+    scene.updateMatrixWorld(true);
+    view.add(new THREE.AmbientLight(0xffffff, 1.5));
+    const key = new THREE.DirectionalLight(0xffffff, 1.1);
+    key.position.set(0.3, 1, 0.4);
+    view.add(key);
+    await new Promise((r) => setTimeout(r, 1500));
+    const S = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = S;
+    const rr = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+    rr.outputColorSpace = THREE.SRGBColorSpace;
+    rr.setClearColor(0x000000, 0);
+    rr.clear();
+    rr.setScissorTest(true);
+    for (let j = 0; j < 4; j++) {
+      const a = (j / 4) * Math.PI * 2 + 0.6;
+      const dir = new THREE.Vector3(Math.cos(a), 0.6, Math.sin(a)).normalize();
+      const P = ctr.clone().add(new THREE.Vector3(dir.x * rad.x, dir.y * rad.y, dir.z * rad.z).multiplyScalar(0.5));
+      const cam = new THREE.OrthographicCamera(-h, h, h, -h, 20 - t.slab * h, 20 + t.slab * h);
+      cam.position.copy(P).addScaledVector(dir, 20);
+      cam.lookAt(P);
+      const x = (j % 2) * (S / 2);
+      const y = Math.floor(j / 2) === 0 ? S / 2 : 0;
+      rr.setViewport(x, y, S / 2, S / 2);
+      rr.setScissor(x, y, S / 2, S / 2);
+      rr.render(view, cam);
+    }
+    const clumps = canvas.toDataURL('image/png');
+    rr.dispose();
+    const wb = wood.boundingBox ?? (wood.computeBoundingBox(), wood.boundingBox!);
+    return {
+      log: `${t.name}: wood ${before} -> ${wood.getIndex()!.count / 3} tris (${wb.min.y.toFixed(2)}..${wb.max.y.toFixed(2)} m), crown ${centres.length} x 2 cards, ${box.min.y.toFixed(2)}..${box.max.y.toFixed(2)} m tall, ${(rad.x * 2).toFixed(2)} x ${(rad.z * 2).toFixed(2)} m wide`,
+      clumps,
+    };
+  },
   begin() {
     w = new PackWriter();
     manifest = { meshes: {}, impostors: { tileW: 0, tileH: 0, trees: {} } };

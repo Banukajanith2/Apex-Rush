@@ -145,3 +145,7 @@ Baked by `client/tools/citytex.py` into `client/public/env/city/`.
   [Painted Metal 012](https://ambientcg.com/view?id=PaintedMetal012) (repainted dark and green),
   [Metal 032](https://ambientcg.com/view?id=Metal032), [Rust 009](https://ambientcg.com/view?id=Rust009) and
   [Concrete 034](https://ambientcg.com/view?id=Concrete034) (ambientCG, CC0).
+- Street trees (trunks simplified and leaf-cluster pictures rendered from the scans by the same bake):
+  [Tree Small 02](https://polyhaven.com/a/tree_small_02) by Rico Cilliers and
+  [Jacaranda Tree](https://polyhaven.com/a/jacaranda_tree) by Rob Tuytel and Rico Cilliers (Poly Haven, CC0); the
+  jacaranda's branch bark is the bark on both trunks.
