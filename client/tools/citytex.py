@@ -5,7 +5,7 @@
 # decals with an alpha mask become <name>.png (RGBA). Credits: CREDITS.md.
 import os
 import sys
-from PIL import Image
+from PIL import Image, ImageFilter
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(OUT, exist_ok=True)
@@ -132,6 +132,33 @@ for name, kind, id, metres in ROOFS:
     # Roofs are seen from above in daylight: the light concrete scans darkened towards tar and grime.
     layers.append((name, Image.open(c).convert('RGB').point(lambda v: int(v * 0.62)), black, grey(r), Image.open(n), [metres, metres], None))
 
+# Facade dressing (e2e/citydress.mjs bakes the meshes and the aircon pictures into <download folder>/../dress/):
+# the Poly Haven models' own textures, colour x AO, roughness from the ARM map (G). [layer, asset id, texture base,
+# blur]: blurred layers paint the pieces simplified by shape only (fire escapes, pipe ends), which all sample one uv.
+DRESS = [('dress-gutter', 'modular_metal_gutter', 'modular_metal_gutter', 0),
+         ('dress-gutter-flat', 'modular_metal_gutter', 'modular_metal_gutter', 40),
+         ('dress-fe-flat', 'modular_fire_escape', 'modular_fire_escape_01', 40),
+         ('dress-camera', 'security_camera_01', 'security_camera_01', 0),
+         ('dress-light', 'security_light', 'security_light', 0),
+         ('dress-ubox-a', 'utility_box_01', 'utility_box_01', 0),
+         ('dress-ubox-b', 'utility_box_02', 'utility_box_02', 0)]
+for name, id, base, blur in DRESS:
+    t = os.path.join(SRC, 'ph', id, 'textures', base)
+    arm = Image.open(t + '_arm_1k.jpg').convert('RGB')
+    ao, rough, _ = arm.split()
+    col = Image.open(t + '_diff_1k.jpg').convert('RGB')
+    col = Image.composite(col, Image.new('RGB', col.size, 0), ao.resize(col.size).point(lambda v: int(80 + v * 175 / 255)))
+    nor = Image.open(t + '_nor_gl_1k.jpg')
+    if blur:
+        col, rough = col.filter(ImageFilter.GaussianBlur(blur)), rough.filter(ImageFilter.GaussianBlur(blur))
+        nor = Image.new('RGB', col.size, (128, 128, 255))
+    layers.append((name, col, black, rough, nor, [1, 1], None))
+# Aircon units are boxes with a picture of the real unit on the front (and its casing edge on the other faces).
+DRESS_PICS = os.path.join(SRC, '..', 'dress')
+for name, file in [('dress-ac', 'ac-front.png'), ('dress-ac-rust', 'ac-front-rust.png')]:
+    # Only the casing (the picture also holds the wall brackets and the drain hose under it).
+    im = Image.open(os.path.join(DRESS_PICS, file)).convert('RGB').crop((12, 0, 492, 272))
+    layers.append((name, im, black, Image.new('L', im.size, 140), Image.new('RGB', im.size, (128, 128, 255)), [1, 1], None))
 
 def grid(images, size, mode):
     rows = (len(images) + COLS - 1) // COLS

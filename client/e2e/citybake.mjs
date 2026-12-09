@@ -44,7 +44,7 @@ const KITS = [
   ]],
 ];
 
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 600, height: 600 } });
 page.on('pageerror', (e) => console.error(e));
 page.on('console', (m) => m.type() === 'error' && console.error(m.text()));

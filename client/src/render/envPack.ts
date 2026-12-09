@@ -57,8 +57,11 @@ export function envTexture(file: string): THREE.Texture {
   return t;
 }
 
-/** The packs: 'env' (Skyline valley, public/env/env.*) and 'canyon' (Sunset, public/env/canyon/canyon.*). */
-export type PackName = 'env' | 'canyon';
+/**
+ * The packs: 'env' (Skyline valley, public/env/env.*), 'canyon' (Sunset, public/env/canyon/canyon.*) and 'dress'
+ * (Downtown facade dressing, public/env/city/dress.*).
+ */
+export type PackName = 'env' | 'canyon' | 'dress';
 const packs = new Map<PackName, Promise<EnvPack>>();
 const ready = new Map<PackName, EnvPack>();
 
@@ -77,6 +80,7 @@ export function preloadEnv(): void {
     for (const f of CANYON_TEXTURES) envTexture(f);
     preloadCanyonSkies();
     for (const f of cityTextures()) envTexture(f);
+    void loadEnvPack('dress').catch(() => undefined);
   };
   void loadEnvPack().then(canyon, canyon);
   for (const f of TERRAIN_TEXTURES) envTexture(f);
@@ -110,7 +114,7 @@ export function cityTextures(): string[] {
 export function loadEnvPack(name: PackName = 'env'): Promise<EnvPack> {
   let p = packs.get(name);
   if (p) return p;
-  const base = name === 'env' ? 'env' : `${name}/${name}`;
+  const base = name === 'env' ? 'env' : name === 'dress' ? 'city/dress' : `${name}/${name}`;
   p = (async () => {
     const [manifest, blob] = await Promise.all([
       fetch(envUrl(base + '.json')).then((r) => r.json() as Promise<PackManifest>),
@@ -159,6 +163,6 @@ export function trackAssets(scenery: string, photoSkyFile: string | null): { pac
   const sky = [...(photoSkyFile ? [photoSkyFile] : []), ...KICKER_TEXTURES, ...ROAD_TEXTURES];
   if (scenery === 'valley') return { pack: 'env', files: [...TERRAIN_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
   if (scenery === 'canyon') return { pack: 'canyon', files: [...CANYON_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
-  if (scenery === 'street') return { pack: null, files: [...cityTextures(), ...sky] };
+  if (scenery === 'street') return { pack: 'dress', files: [...cityTextures(), ...sky] };
   return { pack: null, files: sky };
 }

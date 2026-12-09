@@ -1,7 +1,7 @@
 // node e2e/cars.mjs [angle] [outPrefix]: garage turntable screenshot of every car.
 import { chromium } from '@playwright/test';
 const [, , angle = '0.7', prefix = 'e2e/screenshots/car'] = process.argv;
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });

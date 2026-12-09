@@ -1,7 +1,7 @@
 // Ad-hoc screenshot helper: node e2e/shot.mjs "<url query>" out.png [seconds] [keys]
 import { chromium } from '@playwright/test';
 const [, , query = '', out = 'e2e/screenshots/shot.png', secs = '6', keys = ''] = process.argv;
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: Number(process.env.W ?? 1280), height: Number(process.env.H ?? 720) } });
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${m.type()}] ${m.text()}`); });

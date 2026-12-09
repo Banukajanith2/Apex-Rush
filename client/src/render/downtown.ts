@@ -26,6 +26,8 @@ import {
 import { addTowers, type PassBy } from './scenery';
 import { decalMaterial, kerbMaterial, PAVE_TILE, KERB_TILE, pavementMaterial, TACTILE_TILE, tactileMaterial } from './cityStreet';
 import { haloTexture, softDotTexture } from './textures';
+import { dressWall, DRESS_DIST, DRESS_DIST_LOW, type DressBuilding, type DressWall } from './cityDress';
+import { envPackIfReady } from './envPack';
 
 /**
  * Downtown: a street circuit between buildings. Kerbs and pavements line the road, buildings stand shoulder to
@@ -54,6 +56,8 @@ const v3 = (x = 0, y = 0, z = 0): V3 => new THREE.Vector3(x, y, z);
 const UP = v3(0, 1, 0);
 
 const NO_KIT = [1, -1, 1] as const;
+const _v = new THREE.Vector3();
+const _nm = new THREE.Matrix3();
 
 /** Geometry for the building shader: position, normal, uv (in modules), tile and seed per vertex. */
 class CityGeo {
@@ -103,6 +107,38 @@ class CityGeo {
     this.quad([p[0]!, p[1]!, p[2]!, p[2]!], [uv[0]!, uv[1]!, uv[2]!, uv[2]!], tile, seed, want);
   }
 
+  /** A baked mesh (facade dressing) placed by `m`, one texture layer per material group. */
+  addMesh(src: THREE.BufferGeometry, layers: readonly number[], m: THREE.Matrix4): void {
+    const p = src.getAttribute('position') as THREE.BufferAttribute;
+    const n = src.getAttribute('normal') as THREE.BufferAttribute;
+    const uv = src.getAttribute('uv') as THREE.BufferAttribute;
+    const idx = src.getIndex()!;
+    const layerOfVertex = new Float32Array(p.count).fill(layers[0]!);
+    src.groups.forEach((g, gi) => {
+      for (let k = g.start; k < g.start + g.count; k++) layerOfVertex[idx.getX(k)] = layers[gi] ?? layers[0]!;
+    });
+    const nm = _nm.getNormalMatrix(m);
+    const flip = m.determinant() < 0;
+    const i0 = this.pos.length / 3;
+    for (let i = 0; i < p.count; i++) {
+      _v.fromBufferAttribute(p, i).applyMatrix4(m);
+      this.pos.push(_v.x, _v.y, _v.z);
+      _v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize();
+      this.nor.push(_v.x, _v.y, _v.z);
+      this.uv.push(uv.getX(i), uv.getY(i));
+      this.tile.push(layerOfVertex[i]!);
+      this.seed.push(0);
+      this.kitA.push(NO_KIT[0], NO_KIT[1], NO_KIT[2]);
+    }
+    for (let k = 0; k < idx.count; k += 3) {
+      const a = i0 + idx.getX(k);
+      const b = i0 + idx.getX(k + 1);
+      const c = i0 + idx.getX(k + 2);
+      if (flip) this.idx.push(a, c, b);
+      else this.idx.push(a, b, c);
+    }
+  }
+
   get empty(): boolean {
     return this.idx.length === 0;
   }
@@ -149,7 +185,7 @@ const FACADE_LAYERS = FACADES.map((f) => layerIndex(f.layer));
  * the cornice and awning on the front. No roofs: from the road (flat, ~3 m eye height) nobody sees them, and shadows
  * on the street come from the walls.
  */
-function addBox(g: CityGeo, b: BoxSpec, seen: Seen): void {
+function addBox(g: CityGeo, b: BoxSpec, seen: Seen, dress?: (w: DressWall, i: number) => void): void {
   const f = FACADES[b.design]!;
   const vr = v3(-b.n.z, 0, b.n.x);
   const FL = b.o.clone().addScaledVector(vr, -b.w / 2);
@@ -166,9 +202,12 @@ function addBox(g: CityGeo, b: BoxSpec, seen: Seen): void {
   const tile = layerOf(f);
   const vs = f.kind === 'office' ? f.mw : f.mh;
   // Shops only on the front; the sides run the facade down to the ground (same floor lines as the front).
+  let wi = 0;
   const wall = (a: V3, c: V3, len: number, front = false): void => {
     const out = v3(a.z - c.z, 0, c.x - a.x).normalize();
+    const i = wi++;
     if (!seen(a.clone().add(c).multiplyScalar(0.5), out)) return;
+    dress?.({ a, c, len, out, front }, i);
     const nu = Math.max(1, Math.round((len / f.mw) * bays)) / bays;
     const yb = front ? y0 : 0;
     const vb = (yb - y0) / vs;
@@ -415,9 +454,41 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       cornice: !!f.cornice,
     };
   };
+  // Facade dressing (cityDress.ts): its own meshes per map cell, drawn only near the camera.
+  const dressPack = envPackIfReady('dress');
+  const dressGeos = new Map<string, THREE.BufferGeometry>();
+  const dressCells = new Map<string, CityGeo>();
+  // Dev builds: where each piece went (the scratch shot tools aim at them through window.__dress).
+  const dressLog: [string, number, number, number, number, number][] = [];
+  if (import.meta.env.DEV) (window as unknown as { __dress: typeof dressLog }).__dress = dressLog;
+  const dressOf = (x: number, z: number): CityGeo => {
+    const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+    let g = dressCells.get(k);
+    if (!g) dressCells.set(k, (g = new CityGeo()));
+    return g;
+  };
+  // Pieces wait until every building stands: one inside a neighbour (a side wall the next building covers) is dropped.
+  const footprints: BoxSpec[] = [];
+  const pendingDress: { geo: CityGeo; name: string; layers: readonly number[]; m: THREE.Matrix4; owner: number }[] = [];
   const place = (b: BoxSpec): void => {
     const g = cellOf(b.o.x + b.n.x * b.d * 0.5, b.o.z + b.n.z * b.d * 0.5);
-    addBox(g, b, seen);
+    const owner = footprints.push(b) - 1;
+    let dress: ((w: DressWall, i: number) => void) | undefined;
+    if (dressPack) {
+      const dg = dressOf(b.o.x + b.n.x * b.d * 0.5, b.o.z + b.n.z * b.d * 0.5);
+      const info: DressBuilding = {
+        theme: FACADES[b.design]!,
+        y0: b.store >= 0 ? STORE_H : 0,
+        h: b.h,
+        shop: b.store >= 0,
+        hash: Math.abs(Math.floor(b.o.x * 31.7) * 73856093 ^ Math.floor(b.o.z * 17.3) * 19349663),
+      };
+      // Dressing is drawn within DRESS_DIST of the camera, which rides the road: only walls by the road get it.
+      dress = (w, i) =>
+        index.dist((w.a.x + w.c.x) / 2, (w.a.z + w.c.z) / 2) < 40 &&
+        dressWall(info, w, i, (name, layers, m) => pendingDress.push({ geo: dg, name, layers, m, owner }));
+    }
+    addBox(g, b, seen, dress);
     const f = FACADES[b.design]!;
     // Set-back crown on some towers.
     if (b.h > 55 && rng.chance(0.45) && b.w > 14 && b.d > 14) {
@@ -620,6 +691,26 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         const mid2 = Q((g0 + g1) / 2, (h0 + h1) / 2, 0.25);
         g4(tunnelGeo, [Q(g0, h0, 0), Q(g1, h1, 0), Q(g1, h1, 0.5), Q(g0, h0, 0.5)], uvq, TILE_CONCRETE, mid2.sub(centre));
       }
+    }
+  }
+
+  if (dressPack) {
+    const inside = (x: number, z: number, skip: number): boolean =>
+      footprints.some((f, i) => {
+        if (i === skip) return false;
+        const dx = x - f.o.x;
+        const dz = z - f.o.z;
+        const across = Math.abs(dx * -f.n.z + dz * f.n.x);
+        const depth = dx * f.n.x + dz * f.n.z;
+        return across < f.w / 2 && depth > -0.05 && depth < f.d;
+      });
+    for (const p of pendingDress) {
+      const e = p.m.elements;
+      if (inside(e[12]!, e[14]!, p.owner)) continue;
+      let src = dressGeos.get(p.name);
+      if (!src) dressGeos.set(p.name, (src = dressPack.geometry(p.name)));
+      p.geo.addMesh(src, p.layers, p.m);
+      if (import.meta.env.DEV) dressLog.push([p.name, e[12]!, e[13]!, e[14]!, e[8]!, e[10]!]);
     }
   }
 
@@ -1075,6 +1166,23 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     );
   }
 
+  // Dressing cells on the same material: they add no shader, only triangles near the camera.
+  const dressDist = quality.scenery >= 0.8 ? DRESS_DIST : DRESS_DIST_LOW;
+  const dressChunks: typeof chunks = [];
+  for (const g0 of dressCells.values()) {
+    if (g0.empty) continue;
+    const g = g0.build();
+    const m = new THREE.Mesh(g, cityMat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.matrixAutoUpdate = false;
+    scene.add(m);
+    disp.push(g);
+    const bb = g.boundingBox!;
+    const ctr = bb.getCenter(v3());
+    dressChunks.push({ mesh: m, cx: ctr.x, cz: ctr.z, r: Math.hypot(bb.max.x - bb.min.x, bb.max.z - bb.min.z) / 2 });
+  }
+
   const _c = v3();
   return {
     update(camera: V3) {
@@ -1082,6 +1190,10 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       for (const c of chunks) {
         _c.set(c.cx, camera.y, c.cz);
         c.mesh.visible = Math.max(0, _c.distanceTo(camera) - c.r) < CULL_DIST;
+      }
+      for (const c of dressChunks) {
+        _c.set(c.cx, camera.y, c.cz);
+        c.mesh.visible = Math.max(0, _c.distanceTo(camera) - c.r) < dressDist;
       }
     },
     dispose() {

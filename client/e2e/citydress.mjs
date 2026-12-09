@@ -1,0 +1,64 @@
+// Bakes Downtown's facade dressing meshes (tools/citydress.ts) into public/env/city/dress.json + dress.bin.
+// Needs the dev server on :5180. Usage: node e2e/citydress.mjs <download folder>
+// The folder holds ph/<id>/ with the Poly Haven 1k glTF (<id>_1k.gltf + .bin). Textures: tools/citytex.py.
+import { chromium } from 'playwright';
+import { mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const src = process.argv[2];
+if (!src) throw new Error('usage: node e2e/citydress.mjs <download folder>');
+const out = join(root, 'public', 'env', 'city');
+const b64 = (p) => readFileSync(p).toString('base64');
+const asset = (id) => {
+  const dir = join(src, 'ph', id);
+  const files = readdirSync(dir);
+  return { json: readFileSync(join(dir, files.find((f) => f.endsWith('.gltf'))), 'utf8'), bin: b64(join(dir, files.find((f) => f.endsWith('.bin')))) };
+};
+
+// [pack name, asset id, nodes, materials kept (group order), triangles per group, base the prop at y = 0]
+const FE = 'modular_fire_escape';
+const MESHES = [
+  ['pipe', 'modular_metal_gutter', ['modular_metal_gutter_section'], ['modular_metal_gutter'], 40, true],
+  // Plain painted metal: simplified by shape only, painted from a blurred layer (flat uv).
+  ['pipe-top', 'modular_metal_gutter', ['modular_metal_gutter_funnel'], ['modular_metal_gutter'], 28, true, [0.5, 0.5]],
+  ['pipe-foot', 'modular_metal_gutter', ['modular_metal_gutter_outlet'], ['modular_metal_gutter'], 28, true, [0.5, 0.5]],
+  ['fe-platform', FE, ['modular_fire_escape_platform_middle'], ['modular_fire_escape_02'], 160, false, [0.5, 0.5]],
+  ['fe-railing', FE, ['modular_fire_escape_railing_middle'], ['modular_fire_escape_01'], 150, false, [0.5, 0.5]],
+  ['fe-stairs', FE, ['modular_fire_escape_stairs'], ['modular_fire_escape_01'], 640, false, [0.5, 0.5]],
+  ['fe-ladder', FE, ['modular_fire_escape_ladder_bottom'], ['modular_fire_escape_01'], 200, false, [0.5, 0.5]],
+  ['camera', 'security_camera_01', ['security_camera_01'], ['security_camera_01', 'security_camera_01_glass'], 120, false],
+  ['floodlight', 'security_light', ['security_light', 'security_light_glass'], ['security_light', 'security_light_bulb', 'security_light_glass'], 70, false],
+  ['ubox-a', 'utility_box_01', ['utility_box_01_box'], ['utility_box_01'], 160, true],
+  ['ubox-b', 'utility_box_02', ['utility_box_02'], ['utility_box_02'], 180, true],
+];
+
+const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage();
+page.on('pageerror', (e) => console.error(e));
+page.on('console', (m) => m.type() === 'error' && console.error(m.text()));
+await page.goto('http://localhost:5180/tools/citydress.html');
+await page.waitForFunction(() => window.dressBakeReady, null, { timeout: 120000 });
+await page.evaluate(() => window.dressBake.begin());
+for (const [name, id, nodes, mats, tris, base, flat] of MESHES) {
+  console.log(await page.evaluate((m) => window.dressBake.mesh(m), { name, ...asset(id), nodes, mats, tris, base, flat }));
+}
+// The aircon unit: a 10-triangle box with a picture of the real unit on its front (tools/citytex.py packs the
+// pictures as texture layers, from <download folder>/../dress/).
+console.log(await page.evaluate(() => window.dressBake.box({ name: 'aircon', w: 0.8, h: 0.5, d: 0.34 })));
+const pics = join(src, '..', 'dress');
+mkdirSync(pics, { recursive: true });
+const ac = asset('exterior_aircon_unit');
+const files = {};
+const tdir = join(src, 'ph', 'exterior_aircon_unit', 'textures');
+for (const f of readdirSync(tdir)) files[`textures/${f}`] = 'data:image/jpeg;base64,' + b64(join(tdir, f));
+for (const [file, node] of [['ac-front.png', 'exterior_aircon_unit'], ['ac-front-rust.png', 'exterior_aircon_unit_rusted']]) {
+  const url = await page.evaluate((p) => window.dressBake.impostor(p), { ...ac, files, node, size: 512 });
+  writeFileSync(join(pics, file), Buffer.from(url.split(',')[1], 'base64'));
+}
+const res = await page.evaluate(() => window.dressBake.finish());
+writeFileSync(join(out, 'dress.json'), JSON.stringify(res.manifest));
+writeFileSync(join(out, 'dress.bin'), Buffer.from(res.bin, 'base64'));
+console.log('wrote public/env/city/dress.json + dress.bin');
+await browser.close();

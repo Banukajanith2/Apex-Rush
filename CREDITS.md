@@ -127,3 +127,12 @@ Baked by `client/tools/citytex.py` into `client/public/env/city/`.
   [Painted Metal Shutter](https://polyhaven.com/a/painted_metal_shutter) by Dario Barresi, Rico Cilliers and Charlotte
   Baglioni (Poly Haven, CC0); [Metal 032](https://ambientcg.com/view?id=Metal032), [Tiles 036](https://ambientcg.com/view?id=Tiles036)
   and [Graffiti Set 001](https://ambientcg.com/view?id=GraffitiSet001) (ambientCG, CC0). Shop names are made up.
+- Facade dressing (meshes simplified by `client/tools/citydress.ts` + `client/e2e/citydress.mjs`, textures packed by
+  `citytex.py`; the aircon unit is a box with a rendered picture of the model on its front):
+  [Exterior Aircon Unit](https://polyhaven.com/a/exterior_aircon_unit) by Monsta3D,
+  [Modular Metal Gutter](https://polyhaven.com/a/modular_metal_gutter) by Maxim Domnin,
+  [Modular Fire Escape](https://polyhaven.com/a/modular_fire_escape) by Juniix,
+  [Security Camera 01](https://polyhaven.com/a/security_camera_01) by Alexander Otterbeck and Yann Kervran,
+  [Security Light](https://polyhaven.com/a/security_light) by Maximilian Schuster,
+  [Utility Box 01](https://polyhaven.com/a/utility_box_01) and [Utility Box 02](https://polyhaven.com/a/utility_box_02)
+  by James Ray Cock; all Poly Haven, CC0.

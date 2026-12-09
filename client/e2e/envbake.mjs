@@ -38,7 +38,7 @@ copyFileSync(join(ez, 'leaves', 'aspen_color.png'), join(out, 'leaves-aspen.png'
 const rock = (name, id, tris) => ({ name, json: readFileSync(join(src, id, `${id}.gltf`), 'utf8'), bin: b64(join(src, id, `${id}.bin`)), tris });
 const rocks = [rock('rock', 'rock_moss_set_01', [420]), rock('cliff', 'rock_face_01', [1000])];
 
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
 page.on('pageerror', (e) => console.error(e));
 page.on('console', (m) => m.type() === 'error' && console.error(m.text()));

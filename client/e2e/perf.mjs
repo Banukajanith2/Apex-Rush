@@ -8,7 +8,7 @@ const runs = [
 ];
 const browser = await chromium.launch({
   headless: false,
-  args: ['--ignore-gpu-blocklist', '--use-angle=d3d11', process.env.IGPU ? '--force_low_power_gpu' : '--force_high_performance_gpu', ...(process.env.NOVSYNC ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []), '--window-size=1600,940', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'],
+  args: ['--mute-audio', '--ignore-gpu-blocklist', '--use-angle=d3d11', process.env.IGPU ? '--force_low_power_gpu' : '--force_high_performance_gpu', ...(process.env.NOVSYNC ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []), '--window-size=1600,940', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'],
 });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 const errors = [];

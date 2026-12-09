@@ -70,7 +70,7 @@ for (const [id, views] of PLANTS) {
   plants.push({ json: readFileSync(join(src, id, `${id}.gltf`), 'utf8'), bin: b64(join(src, id, `${id}.bin`)), files, views, alpha: existsSync(a) ? jpg(a) : undefined });
 }
 
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
 page.on('pageerror', (e) => console.error(e));
 page.on('console', (m) => m.type() === 'error' && console.error(m.text()));
