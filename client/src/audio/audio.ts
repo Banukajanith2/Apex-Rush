@@ -20,7 +20,7 @@ const GEARS = [0, 13, 24, 34, 44, 54, 80];
 
 const AUDIO_BASE = `${import.meta.env.BASE_URL}audio/`;
 const FILE_GAIN = GAINS as Record<string, number>;
-const RACE_TRACKS = Array.from({ length: 16 }, (_, i) => `music/race-${String(i + 1).padStart(2, '0')}.mp3`);
+const RACE_TRACKS = Array.from({ length: 10 }, (_, i) => `music/race-${String(i + 1).padStart(2, '0')}.mp3`);
 const MENU_TRACK = 'music/menu-theme.mp3';
 /** Music bus level at music volume 1. */
 const MUSIC_LEVEL = 0.55;
