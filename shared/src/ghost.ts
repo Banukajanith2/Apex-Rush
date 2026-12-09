@@ -9,10 +9,10 @@ import type { Track } from './track/track.js';
 export const TIME_TRIAL_SEED = 7;
 
 /**
- * Bumped when a physics change makes old recordings replay off their line. 2: cars steer freely in loops
- * (2026-12-09); only Neon has a loop, so older Neon ghosts are dropped on load.
+ * Bumped when a physics or track change makes old recordings replay off their line. 2: cars steer freely in loops
+ * (Neon). 3: barrels moved out of the coin and bottle lines (all tracks but Downtown, where none moved). 2026-12-09.
  */
-export const GHOST_PHYSICS = 2;
+export const GHOST_PHYSICS = 3;
 
 /** A recorded lap: the state at the lap start plus the input stream. Replayed through stepCar. */
 export interface GhostData {

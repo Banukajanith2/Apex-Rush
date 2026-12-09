@@ -249,3 +249,24 @@ describe('lobby options', () => {
     expect(cfg.catchUp).toBe(true);
   });
 });
+
+describe('barrels and pickups', () => {
+  it('no barrel stands in a line of coins or nitro bottles, on any track, either way round', () => {
+    for (const def of TRACKS) {
+      for (const reversed of [false, true]) {
+        const t = buildTrack(def, { reversed, hazardDensity: 1, seed: 3 });
+        const S = createSample();
+        const pickups = [...t.coins, ...t.bottles].filter((p) => p.y < 3);
+        expect(t.hazards.length).toBeGreaterThan(3);
+        for (const h of t.hazards) {
+          sampleTrack(t, h.s, S);
+          expect(Math.abs(h.d)).toBeLessThanOrEqual(S.width / 2 - CAR_HALF_WIDTH);
+          for (const p of pickups) {
+            const ds = loopDelta(h.s, p.s, t.length);
+            if (ds > -40 && ds < 10) expect(Math.abs(p.d - h.d), `${def.id}${reversed ? ' rev' : ''} barrel at ${h.s.toFixed(0)}`).toBeGreaterThanOrEqual(3.2);
+          }
+        }
+      }
+    }
+  });
+});

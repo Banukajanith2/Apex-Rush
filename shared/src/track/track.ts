@@ -477,6 +477,8 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
   };
   // 6) Side routes and pickups, placed on the finished frames in driving order (reversed layouts get their own).
   placeSideRoutes(track, hazardSpots, density > 0, chicanes);
+  settlePickups(track);
+  clearPickupLines(track);
   for (let i = 0; i < count; i++) {
     for (const j of jumps) {
       if (j.d0 === undefined) continue;
@@ -494,6 +496,77 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
     checkpoints.push(s);
   }
   return track;
+}
+
+/**
+ * Ground-level pickups sit on what is under them: coins and boxes on a kicker ramp ride its surface (authored at road
+ * height they sank into it), and pickups beside a side kicker move out so a car taking them clears its flank.
+ */
+function settlePickups(track: Track): void {
+  const L = track.length;
+  const S = createSample();
+  for (const list of [track.coins, track.boxes]) for (const p of list) if (p.y < 2) p.y += surfaceHeight(track, p.s, p.d);
+  const clearance = CAR_HALF_WIDTH + 0.3;
+  for (const p of [...track.coins, ...track.boxes, ...track.bottles]) {
+    if (p.y - surfaceHeight(track, p.s, p.d) > 2) continue; // in the air (kicker arcs)
+    for (const j of track.jumps) {
+      if (j.d0 === undefined || j.d1 === undefined) continue;
+      const into = loopDelta(j.s - j.length, p.s, L);
+      if (into < -2 || into > j.length + 2) continue;
+      if (p.d >= j.d0 - SIDE_RAMP_RIDE && p.d <= j.d1 + SIDE_RAMP_RIDE) continue; // on the deck
+      const d = p.d < j.d0 ? Math.min(p.d, j.d0 - clearance) : Math.max(p.d, j.d1 + clearance);
+      const edge = sampleTrack(track, p.s, S).width / 2 - CAR_HALF_WIDTH - 0.15;
+      p.d = clamp(d, -edge, edge);
+    }
+  }
+}
+
+/** Pickups from this far before a barrel to this far after it count as its line (following them leads into it). */
+const PICKUPS_BEFORE = 40;
+const PICKUPS_AFTER = 10;
+/** Sideways clearance between a barrel and a pickup line, and from a roadblock row or side kicker. */
+const PICKUP_LINE_GAP = 3.2;
+
+/**
+ * Small hazards (barrels, cones) never stand in a line of coins or nitro bottles: mixed in with them they are too
+ * hard to spot. A barrel in a line slides sideways to the nearest clear lane (still on the road, clear of roadblock
+ * rows and side kickers); with no clear lane it is left out.
+ */
+function clearPickupLines(track: Track): void {
+  const L = track.length;
+  const pickups = [...track.coins, ...track.bottles].filter((p) => p.y < 3);
+  const S = createSample();
+  const near = (h: Hazard, before: number, after: number) => (s: number): boolean => {
+    const ds = loopDelta(h.s, s, L);
+    return ds > -before && ds < after;
+  };
+  const kept: Hazard[] = [];
+  for (const h of track.hazards) {
+    const inWindow = near(h, PICKUPS_BEFORE, PICKUPS_AFTER);
+    const lines = pickups.filter((p) => inWindow(p.s)).map((p) => p.d);
+    const blocked: [number, number][] = [];
+    const close = near(h, 20, 20);
+    for (const r of track.roadblocks) if (close(r.s)) blocked.push([r.d0, r.d1]);
+    for (const j of track.jumps) if (j.d0 !== undefined && j.d1 !== undefined && loopDelta(j.s - j.length - 15, h.s, L) >= 0 && loopDelta(h.s, j.s + 10, L) >= 0) blocked.push([j.d0, j.d1]);
+    const clear = (d: number): boolean =>
+      lines.every((x) => Math.abs(x - d) >= PICKUP_LINE_GAP) && blocked.every(([a, b]) => d < a - PICKUP_LINE_GAP / 2 || d > b + PICKUP_LINE_GAP / 2);
+    if (clear(h.d)) {
+      kept.push(h);
+      continue;
+    }
+    sampleTrack(track, h.s, S);
+    const edge = S.width / 2 - CAR_HALF_WIDTH - 0.6;
+    let best = NaN;
+    for (let k = 1; k <= 40; k++) {
+      for (const sign of [1, -1]) {
+        const d = h.d + sign * k * 0.25;
+        if (Math.abs(d) <= edge && clear(d) && Number.isNaN(best)) best = d;
+      }
+      if (!Number.isNaN(best)) break;
+    }
+    if (!Number.isNaN(best)) kept.push({ s: h.s, d: best });
+  }
+  track.hazards = kept;
 }
 
 /**

@@ -184,8 +184,9 @@ export function migrate(raw: Record<string, unknown>): SaveData {
     if (!g || g.seed !== TIME_TRIAL_SEED || typeof best !== 'number' || Math.abs(g.lapTime - best) > 0.05) continue;
     // A standing-start ghost from the old 6 m grid would start 14 m ahead of the player (now SOLO_GRID_BACK back).
     if (g.progress.unwrapped < 0 && g.progress.unwrapped > -SOLO_GRID_BACK + 1) continue;
-    // Recorded before cars could steer in loops: the replay would leave its line in Neon's loop.
-    if (track === 'neon' && (g.physics ?? 1) < GHOST_PHYSICS) continue;
+    // Recorded before free steering in loops or before the barrels left the pickup lines: the replay would leave its
+    // line or hit a moved barrel. Downtown changed in neither.
+    if (track !== 'downtown' && (g.physics ?? 1) < GHOST_PHYSICS) continue;
     out.ghosts[track] = g;
     out.bestLaps[track] = best;
   }
