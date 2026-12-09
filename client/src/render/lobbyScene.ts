@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sunOnCars } from './spotPatch';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type { CarId, WheelSetup } from '@apex/shared';
@@ -497,6 +498,7 @@ export class LobbyScene {
 
   update(dt: number, time: number): void {
     flameClock.value = time;
+    sunOnCars.value = 1;
     this.wall.uniforms.time!.value = time;
     this.fit();
     const k = Math.min(1, dt * 4);

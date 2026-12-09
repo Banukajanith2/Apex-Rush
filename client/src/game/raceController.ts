@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { addSpotLine, HEADLIGHT_ONLY, sunOnCar } from '../render/spotPatch';
+import { addSpotLine, HEADLIGHT_ONLY, sunOnCar, sunOnCars } from '../render/spotPatch';
 import { BotDriver, CARS, LocalRaceSession, SIM_DT, SLINGSHOT_TIME, createInput, type RaceConfig, type RaceEvent, type Racer } from '@apex/shared';
 import { buildWorld, type World } from '../render/world';
 import { CarView } from '../render/carView';
@@ -66,7 +66,10 @@ export class RaceController {
       model.root.traverse((o) => {
         if (!(o as THREE.Mesh).isMesh) return;
         o.castShadow = renderer.profile.shadowSize > 0;
-        if (night) for (const m of ([] as THREE.Material[]).concat((o as THREE.Mesh).material)) dimHeadlightsOn(m);
+        for (const m of ([] as THREE.Material[]).concat((o as THREE.Mesh).material)) {
+          if (night) dimHeadlightsOn(m);
+          addSpotLine(m, 'sunOnCars', 'directLight.color *= sunOnCars;', { sunOnCars }, true);
+        }
       });
       this.world.scene.add(model.root);
       const view = new CarView(model, this.session.track);
@@ -126,6 +129,8 @@ export class RaceController {
     const fv = this.views[this.focus]!;
     const fr = s.racers[this.focus]!;
     this.chase.update(fv, this.paused ? 0 : dt, fv.state.v, fr.car.nitroActive);
+    // Every frame: the title screen's race lives on behind the garage and lobby, which set it back to 1.
+    sunOnCars.value = SUN_ON_CARS;
     this.world.lighting.follow(fv.position, this.camera.getWorldDirection(this.viewDir));
     // Start lights follow the countdown (3, 2, 1: one more red pair each; GO: green for 3 s, then dark).
     const ss = this.session;
@@ -185,6 +190,7 @@ export class RaceController {
   }
 
   dispose(): void {
+    sunOnCars.value = 1;
     for (const v of this.views) v.model.dispose();
     this.world.dispose();
   }
@@ -192,6 +198,8 @@ export class RaceController {
 
 const _fwd = new THREE.Vector3();
 const HEADLIGHT_ON_CARS = 0.12;
+/** Share of the sun on car bodies in races: full sun made the glossy roofs and boots shine a little too much (user). */
+const SUN_ON_CARS = 0.85;
 /** Share of other spot lights (the Downtown start floodlights) on car bodies: at full strength the glossy paint flared. */
 const FLOOD_ON_CARS = 0.45;
 /**

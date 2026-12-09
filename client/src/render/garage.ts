@@ -6,7 +6,7 @@ import type { CarId, WheelSetup } from '@apex/shared';
 import type { CarFactory, CarModel } from './carFactory';
 import { buildGarageRoom, DOOR, type GarageRoom } from './garageRoom';
 import { ParticleSystem, type ParticleSpec } from './particles';
-import { addSpotLine, sunOnCar } from './spotPatch';
+import { addSpotLine, sunOnCar, sunOnCars } from './spotPatch';
 
 /** Top of the turntable plate: the car stands here and the floor reflection is taken at this height. */
 const DECK = 0.03;
@@ -605,6 +605,7 @@ export class GarageScene {
   update(dt: number, time: number): void {
     flameClock.value = time;
     sunOnCar.value = SUN_ON_CAR;
+    sunOnCars.value = 1;
     if (this.model) {
       this.flameTime = Math.max(0, this.flameTime - dt);
       for (const fl of this.model.flames) {
