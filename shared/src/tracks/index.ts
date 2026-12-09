@@ -182,14 +182,8 @@ export const DOWNTOWN: TrackDef = {
     b.curve(61, 141);
     b.hazard(40, 3);
     b.curve(58, 122);
-    // Wall ride (user, 2026-12-09): the tunnel, its road and its two roadblock rows are unchanged; a one-lane support
-    // ramp near the entrance curves up the right wall onto the vault, which a car can ride over the ceiling and down
-    // the left side to a second ramp that brings it back onto the road. A coin line leads up from the first ramp.
-    b.tunnelStart(true);
-    b.wallRamp(30, 50, 1).wallRamp(210, 50, -1);
+    b.tunnelStart();
     b.coins(20, 60, -3);
-    b.coins(48, 32, 5.5, 11, 6);
-    b.coins(86, 64, 13, 22, 9);
     b.curve(15, 300);
     b.chicane(25);
     b.hazard(105, 4).hazard(120, -3.5);

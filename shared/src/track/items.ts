@@ -1,6 +1,5 @@
 import { loopDelta } from '../math.js';
 import { ROADBLOCK, createSample, sampleTrack, type Track } from './track.js';
-import { tubeFoot } from './tube.js';
 
 /**
  * Overlap audit for everything placed on a track. Each item is a box in track space: s along the road, d across it,
@@ -50,12 +49,6 @@ export function itemClashes(track: Track): string[] {
     ...track.boosts.map((p) => ({ kind: 'boost pad', s0: p.s - 1, s1: p.s + 6, d0: p.d - p.w / 2, d1: p.d + p.w / 2, y0: 0, y1: 0.05 })),
     ...track.gaps.map((g) => ({ kind: 'gap', s0: g.s0, s1: g.s1, d0: -99, d1: 99, y0: -99, y1: 1.5 })),
     ...track.loops.map((l) => ({ kind: 'loop', s0: l.s0, s1: l.s1, d0: -99, d1: 99, y0: 0, y1: 99 })),
-    // Wall-ride support ramps fill one lane at the road's edge (pickups on them sit on their surface).
-    ...track.wallRamps.map((w) => {
-      const foot = tubeFoot(width(w.s0) / 2, 1);
-      const outer = tubeFoot(width(w.s0) / 2, -1);
-      return { kind: 'wall ramp', s0: w.s0, s1: w.s1, d0: w.side > 0 ? foot : -outer, d1: w.side > 0 ? outer : -foot, y0: 0, y1: 2 };
-    }),
   ];
 
   const sOverlap = (a: Box, b: Box, m: number): boolean => {

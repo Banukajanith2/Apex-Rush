@@ -14,7 +14,6 @@ export * from './campaign.js';
 export * from './economy.js';
 export * from './track/builder.js';
 export * from './track/track.js';
-export * from './track/tube.js';
 export * from './tracks/index.js';
 export * from './net/transport.js';
 export * from './net/room.js';

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { flameClock } from './nitroFlame';
-import { createCarState, createSample, loopDelta, sampleTrack, surfacePoint, TrickKind, wrapS, type CarState, type Track, type TrackSample } from '@apex/shared';
+import { createCarState, createSample, loopDelta, sampleTrack, TrickKind, wrapS, type CarState, type Track, type TrackSample } from '@apex/shared';
 import type { CarModel } from './carFactory';
 
 const easeTrick = (t: number): number => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
@@ -10,8 +10,7 @@ export function interpCar(a: CarState, b: CarState, alpha: number, L: number, ou
   out.s = wrapS(a.s + loopDelta(a.s, b.s, L) * alpha, L);
   // A reset teleports the car: do not smear across it.
   if (Math.abs(loopDelta(a.s, b.s, L)) > 30) out.s = b.s;
-  // Round a wall-ride tube's crown, d wraps (the same point on the other side): do not smear across it.
-  out.d = Math.abs(b.d - a.d) > 15 ? b.d : a.d + (b.d - a.d) * alpha;
+  out.d = a.d + (b.d - a.d) * alpha;
   out.y = a.y + (b.y - a.y) * alpha;
   out.v = a.v + (b.v - a.v) * alpha;
   out.vy = a.vy + (b.vy - a.vy) * alpha;
@@ -55,8 +54,6 @@ export class CarView {
   readonly up = new THREE.Vector3(0, 1, 0);
   readonly position = new THREE.Vector3();
   private wheelSpin = 0;
-  /** Smoothed tilt about the road (wall rides). */
-  private tilt = 0;
   private pitch = 0;
   /** Suspension springs (body relative to the wheels): roll, pitch and heave with their velocities. */
   private readonly susp = { roll: 0, rollV: 0, pitch: 0, pitchV: 0, heave: 0, heaveV: 0 };
@@ -76,17 +73,10 @@ export class CarView {
     flameClock.value = time;
     const st = interpCar(prev, cur, alpha, this.track.length, this.state);
     const f = sampleTrack(this.track, st.s, this.frame);
-    // On a wall-ride tube's walls the car sits on the curved surface, tilted with it.
-    const tp = surfacePoint(this.track, f, st.s, st.d, st.y, this.position);
+    this.position.set(f.px + f.rx * st.d + f.ux * st.y, f.py + f.ry * st.d + f.uy * st.y, f.pz + f.rz * st.d + f.uz * st.y);
     if (st.falling && this.groundAt) this.position.y = Math.max(this.position.y, this.groundAt(this.position.x, this.position.z) + 0.25);
-    // The body's tilt about the road follows the surface through a short lag, so the turn onto a ramp is smooth
-    // (wrapped: round a crown the angle flips from +pi to -pi).
-    let da = tp.a - this.tilt;
-    da -= 2 * Math.PI * Math.round(da / (2 * Math.PI));
-    this.tilt = Math.abs(da) > 1.2 ? tp.a : this.tilt + da * Math.min(1, dt * 35);
-    const ca = Math.cos(this.tilt), sa = Math.sin(this.tilt);
-    _r.set(f.rx * ca + f.ux * sa, f.ry * ca + f.uy * sa, f.rz * ca + f.uz * sa);
-    _u.set(f.ux * ca - f.rx * sa, f.uy * ca - f.ry * sa, f.uz * ca - f.rz * sa);
+    _r.set(f.rx, f.ry, f.rz);
+    _u.set(f.ux, f.uy, f.uz);
     _b.set(-f.tx, -f.ty, -f.tz);
     _m.makeBasis(_r, _u, _b);
     _q.setFromRotationMatrix(_m);

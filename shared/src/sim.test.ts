@@ -2,14 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { CarEvent, createCarState, placeCar, stepCar } from './car.js';
 import { carStats } from './cars.js';
 import { SIM_DT } from './constants.js';
-import { loopDelta } from './math.js';
 import { createInput, decodeFrame, encodeFrame, quantizeInput } from './input.js';
 import { LocalRaceSession, type RaceConfig } from './race.js';
 import { BotDriver } from './bot.js';
 import { GhostPlayer, GhostRecorder, fromBase64, toBase64 } from './ghost.js';
 import { RacerProgress, driveTick } from './progress.js';
 import { buildTrack, createSample, sampleTrack } from './track/track.js';
-import { DOWNTOWN, NEON, SKYLINE, SUNSET } from './tracks/index.js';
+import { NEON, SKYLINE, SUNSET } from './tracks/index.js';
 import { LEVELS, levelRaceConfig } from './campaign.js';
 import { payout } from './economy.js';
 
@@ -179,53 +178,6 @@ describe('car step', () => {
     const braking = run(0.3, true);
     expect(braking.minV).toBeGreaterThan(20);
     expect(braking.maxD).toBeGreaterThan(2);
-  });
-
-  it('rides the Downtown tunnel walls from a support ramp: over the crown, down the other side; walls hold elsewhere', () => {
-    for (const reversed of [false, true]) {
-      const dt = buildTrack(DOWNTOWN, { reversed });
-      const tube = dt.tubes[0]!;
-      // The first ramp in driving order.
-      const ramp = [...dt.wallRamps].sort((p, q) => loopDelta(tube.s0, p.s0, dt.length) - loopDelta(tube.s0, q.s0, dt.length))[0]!;
-      const S = createSample();
-      sampleTrack(dt, ramp.s0, S);
-      const hw = S.width / 2;
-      const run = (s0: number, steerFor: number, side: number): { rolled: boolean; maxD: number; minD: number; minWallV: number; endD: number; fell: boolean; walls: number } => {
-        const c = createCarState();
-        placeCar(c, s0, side * 3, 40);
-        const inp = createInput();
-        inp.throttle = 1;
-        const r = { rolled: false, maxD: -99, minD: 99, minWallV: Infinity, endD: 0, fell: false, walls: 0 };
-        for (let i = 0; i < 60 * 3; i++) {
-          inp.steer = i * SIM_DT < steerFor ? side : 0;
-          stepCar(c, inp, dt, carStats('rookie'), SIM_DT);
-          if (c.events & CarEvent.WALL_RIDE) r.rolled = true;
-          if (c.events & CarEvent.WALL) r.walls++;
-          if (c.falling || c.airborne) r.fell = true;
-          r.maxD = Math.max(r.maxD, side * c.d);
-          r.minD = Math.min(r.minD, side * c.d);
-          if (Math.abs(c.d) > hw + 3) r.minWallV = Math.min(r.minWallV, c.v);
-        }
-        r.endD = c.d;
-        return r;
-      };
-      // From the ramp a firm steer takes the car up the wall, over the crown (d wraps) and down the other side.
-      const over = run(ramp.s0 + 2, 0.75, ramp.side);
-      expect(over.rolled).toBe(true);
-      expect(over.minD).toBeLessThan(-hw - 3);
-      expect(over.fell).toBe(false);
-      expect(over.minWallV).toBeGreaterThan(21);
-      // A light touch on the ramp climbs a little way and gravity brings it back to the road.
-      const dab = run(ramp.s0 + 2, 0.3, ramp.side);
-      expect(dab.rolled).toBe(false);
-      expect(dab.maxD).toBeGreaterThan(hw - 4);
-      expect(Math.abs(dab.endD)).toBeLessThan(hw);
-      // Away from the ramps the kerb is a wall as before.
-      const wall = run(tube.s0 + 105, 0.75, -ramp.side);
-      expect(wall.rolled).toBe(false);
-      expect(wall.maxD).toBeLessThan(hw);
-      expect(wall.walls).toBeGreaterThan(0);
-    }
   });
 
   it('falls into the gap when too slow and respawns at a checkpoint', () => {

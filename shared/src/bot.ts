@@ -5,7 +5,6 @@ import type { Input } from './input.js';
 import { clamp, loopDelta } from './math.js';
 import { Rng } from './rng.js';
 import { createSample, sampleTrack, TrackFlag, type Track } from './track/track.js';
-import { tubeFoot, tubeRampK } from './track/tube.js';
 
 const S = createSample();
 
@@ -55,16 +54,7 @@ export class BotDriver {
       if (Math.abs(S.curvR) > 0.0045 || S.flags & (TrackFlag.LOOP | TrackFlag.GAP)) straightAhead = false;
     }
     sampleTrack(track, car.s, S);
-    let halfW = S.width / 2 - CAR_HALF_WIDTH - 0.6;
-    // Wall ride: bots keep out of the support ramps' lane (the bonus route is for players).
-    if (track.wallRamps.length && S.flags & TrackFlag.TUBE) {
-      for (const ahead of [0, 25, 50]) {
-        for (const side of [1, -1]) {
-          const k = tubeRampK(track, car.s + ahead, side);
-          if (k > 0) halfW = Math.min(halfW, tubeFoot(S.width / 2, k) - CAR_HALF_WIDTH - 0.6);
-        }
-      }
-    }
+    const halfW = S.width / 2 - CAR_HALF_WIDTH - 0.6;
 
     // Ideal line: hug the inside of upcoming bends.
     let target = clamp(kAhead * 70, -1, 1) * halfW * (0.45 + 0.4 * skill) + this.laneBias * 2.5;

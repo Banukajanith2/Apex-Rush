@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { TrackFlag } from '@apex/shared';
 import type { CarView } from './carView';
 
 export type CameraMode = 'chase' | 'far' | 'hood';
@@ -72,9 +71,7 @@ export class ChaseCamera {
       this.up.copy(view.up);
     } else {
       this.fwd.lerp(_fwd, k(8)).normalize();
-      // On a wall ride the car turns quickly about the road (up a ramp, round the vault): follow closely, at one
-      // steady rate the whole way so the view never changes pace mid-turn.
-      this.up.lerp(view.up, k(f.flags & TrackFlag.TUBE ? 10 : 6)).normalize();
+      this.up.lerp(view.up, k(6)).normalize();
     }
     const big = st.airborne && !st.falling && (st.y > 3.5 || st.trick !== 0);
     this.cine += ((big ? 1 : 0) - this.cine) * k(big ? 2.2 : 3);

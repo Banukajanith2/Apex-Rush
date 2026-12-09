@@ -139,7 +139,7 @@ export class SnapshotBuffer {
     const k = (t - times[i]!) / Math.max(1e-6, times[i + 1]! - times[i]!);
     const lerp = (j: number): number => a[j]! + (b[j]! - a[j]!) * k;
     out.s = wrapS(a[0]! + loopDelta(a[0]!, b[0]!, L) * k, L);
-    out.d = Math.abs(b[1]! - a[1]!) > 15 ? b[1]! : lerp(1); // wraps round a wall-ride tube's crown
+    out.d = lerp(1);
     out.v = lerp(2);
     out.y = lerp(3);
     out.yawOffset = lerp(4);

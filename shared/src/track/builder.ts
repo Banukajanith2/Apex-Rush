@@ -28,8 +28,7 @@ export type AuthorFeature =
   | { type: 'coins'; d0: number; d1: number; lat0: number; lat1: number; spacing: number }
   | { type: 'hazard'; dist: number; d: number }
   | { type: 'tutorial'; dist: number; key: string }
-  | { type: 'tunnel'; d0: number; d1: number; tube?: boolean }
-  | { type: 'wallRamp'; d0: number; d1: number; side: number }
+  | { type: 'tunnel'; d0: number; d1: number }
   | { type: 'chicane'; dist: number };
 
 export interface CurveOpts {
@@ -196,24 +195,14 @@ export class TrackBuilder {
   }
 
   private tunnelFrom = -1;
-  private tunnelTube = false;
-  /** The road from here to tunnelEnd() runs through a building (the client builds it over the road). With `tube`,
-   * most of it is a round wall-ride tube (see tube.ts): the road stays on the floor, the walls can be driven. */
-  tunnelStart(tube = false): this {
+  /** The road from here to tunnelEnd() runs through a building (the client builds it over the road). */
+  tunnelStart(): this {
     this.tunnelFrom = this.dist;
-    this.tunnelTube = tube;
     return this;
   }
   tunnelEnd(): this {
-    if (this.tunnelFrom >= 0) this.features.push({ type: 'tunnel', d0: this.tunnelFrom, d1: this.dist, tube: this.tunnelTube });
+    if (this.tunnelFrom >= 0) this.features.push({ type: 'tunnel', d0: this.tunnelFrom, d1: this.dist });
     this.tunnelFrom = -1;
-    return this;
-  }
-
-  /** A one-lane support ramp `ahead` m on, `len` m long, curving up from the road onto a wall-ride tunnel's vault
-   * on the right (side 1) or left (-1) wall. See tube.ts. */
-  wallRamp(ahead: number, len: number, side: 1 | -1): this {
-    this.features.push({ type: 'wallRamp', d0: this.dist + ahead, d1: this.dist + ahead + len, side });
     return this;
   }
 

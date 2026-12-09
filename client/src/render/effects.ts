@@ -148,7 +148,7 @@ export class Effects {
           this.glow.emit(view.position.x, view.position.y + 0.5, view.position.z, Math.cos(a) * 5, Math.random() * 3, Math.sin(a) * 5, BOOST);
         }
       }
-      if (ev & (CarEvent.TRICK_DONE | CarEvent.WALL_RIDE)) {
+      if (ev & CarEvent.TRICK_DONE) {
         for (let k = 0; k < 30; k++) {
           const a = Math.random() * Math.PI * 2;
           this.glow.emit(view.position.x, view.position.y + 1, view.position.z, Math.cos(a) * 7, Math.random() * 5, Math.sin(a) * 7, SPARKLE);

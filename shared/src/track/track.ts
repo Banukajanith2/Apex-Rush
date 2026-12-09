@@ -1,7 +1,6 @@
 import { clamp, loopDelta, wrapS } from '../math.js';
 import { Rng } from '../rng.js';
 import { CAR_HALF_WIDTH, GRAVITY } from '../constants.js';
-import { TUBE_INSET } from './tube.js';
 import { PointFlag, runLayout, type AuthorFeature, type Layout, type RawPoint } from './builder.js';
 
 export const TrackFlag = {
@@ -11,8 +10,6 @@ export const TrackFlag = {
   RAMP: 8,
   /** Inside a tunnel (a building over the road): no lamps, gantries or side features. */
   TUNNEL: 16,
-  /** Wall ride (tube.ts): support ramps lead from the road onto the tunnel's vault, which a car can drive round. */
-  TUBE: 32,
 } as const;
 
 export type ThemeId = 'skyline' | 'neon' | 'sunset' | 'downtown';
@@ -53,9 +50,6 @@ export interface Roadblock {
 export interface Range {
   s0: number;
   s1: number;
-}
-export interface WallRamp extends Range {
-  side: number;
 }
 export interface BoostPad {
   s: number;
@@ -100,10 +94,6 @@ export interface Track {
   loops: Range[];
   /** Stretches that run through a building. */
   tunnels: Range[];
-  /** Wall rides (inside tunnels; see tube.ts). */
-  tubes: Range[];
-  /** Support ramps from the road onto a wall ride's vault; side +1 on the right wall. */
-  wallRamps: WallRamp[];
   /** See TrackDef.solidWalls. */
   solidWalls: boolean;
   boosts: BoostPad[];
@@ -356,8 +346,6 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
   const gaps: Range[] = [];
   const loops: Range[] = [];
   const tunnels: Range[] = [];
-  const tubes: Range[] = [];
-  const wallRamps: WallRamp[] = [];
   const boosts: BoostPad[] = [];
   const coins: Coin[] = [];
   const hazardSpots: Hazard[] = [];
@@ -382,14 +370,8 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
       case 'loop':
         loops.push(range(f.d0, f.d1));
         break;
-      case 'tunnel': {
-        const r = range(f.d0, f.d1);
-        tunnels.push(r);
-        if (f.tube) tubes.push({ s0: r.s0 + TUBE_INSET, s1: r.s1 - TUBE_INSET });
-        break;
-      }
-      case 'wallRamp':
-        wallRamps.push({ ...range(f.d0, f.d1), side: f.side * side });
+      case 'tunnel':
+        tunnels.push(range(f.d0, f.d1));
         break;
       case 'boost':
         boosts.push({ s: distToS(fd(f.dist)), d: f.d * side, w: f.w });
@@ -450,10 +432,6 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
       const into = loopDelta(t.s0, s, length);
       if (into >= -2 && into <= t.s1 - t.s0 + 2) fl |= TrackFlag.TUNNEL;
     }
-    for (const t of tubes) {
-      const into = loopDelta(t.s0, s, length);
-      if (into >= 0 && into <= t.s1 - t.s0) fl |= TrackFlag.TUBE;
-    }
     flags[i] = fl;
   }
 
@@ -487,8 +465,6 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
     gaps,
     loops,
     tunnels,
-    tubes,
-    wallRamps,
     solidWalls: !!def.solidWalls,
     boosts,
     coins,

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createSample, inRange, loopDelta, Rng, sampleTrack, TrackFlag, tubeFoot, tubeHalfLen, tubeJoin, tubePoint, tubeRampK, type Track, type TrackSample, type TubePoint } from '@apex/shared';
+import { createSample, inRange, loopDelta, Rng, sampleTrack, TrackFlag, type Track, type TrackSample } from '@apex/shared';
 import type { QualityProfile } from './renderer';
 import type { SkyStyle, ThemeStyle } from './themes';
 import {
@@ -51,35 +51,6 @@ const CULL_DIST = 760;
 type V3 = THREE.Vector3;
 const v3 = (x = 0, y = 0, z = 0): V3 => new THREE.Vector3(x, y, z);
 const UP = v3(0, 1, 0);
-const _tl = v3();
-const _tl2 = v3();
-
-/** Wall-ride ramp deck: smooth grey concrete with faint seams across it, amber lines along both edges (v runs from
- * the lane line, 0, to the wall, 1). */
-function rampTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#7c7f84';
-  g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 2600; i++) {
-    const v = 100 + Math.random() * 70;
-    g.fillStyle = `rgba(${v},${v},${v + 3},0.3)`;
-    g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-  }
-  g.fillStyle = 'rgba(40,42,46,0.35)';
-  for (let x = 0; x < 256; x += 64) g.fillRect(x, 0, 3, 256);
-  g.fillStyle = '#ffb21a';
-  g.fillRect(0, 238, 256, 14); // inner edge (canvas bottom = v 0)
-  g.fillRect(0, 4, 256, 8); // top edge, at the wall
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
-  return t;
-}
-
 
 /** Geometry for the atlas shader: position, normal, uv (in modules), tile and seed per vertex. */
 class CityGeo {
@@ -363,17 +334,10 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       (hw, sw) => [hw + sw, KERB_H, hw + sw, -0.4], // outer edge (seen in gaps between buildings)
     ];
     const paveSec = (hw: number, sw: number): [number, number, number, number] => [hw + KERB_W, KERB_H, hw + sw, KERB_H];
-    // The walkway and kerb make way for wall-ride ramps (3 m either side of one on their side).
-    const rampHere = (s: number, side: number): boolean =>
-      track.wallRamps.some((w) => w.side === side && Math.min(loopDelta(w.s0, s, L), loopDelta(s, w.s1, L)) > -3);
     const strip = (gb: typeof pave, sec: (hw: number, sw: number) => [number, number, number, number], side: number, uScale: number, vScale: number, metricU: boolean): void => {
       let prev = -1;
       for (let i = 0; i <= n; i++) {
         const s = (i * L) / n;
-        if (rampHere(s % L, side)) {
-          prev = -1;
-          continue;
-        }
         const f = flatFrame(track, s % L, S);
         const sw = sidewalkAt(s % L);
         const [d0, y0, d1, y1] = sec(f.hw, sw);
@@ -567,58 +531,30 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     };
     const at = (f: { p: V3; r: V3 }, d: number, y: number): V3 => f.p.clone().addScaledVector(f.r, d).addScaledVector(UP, y);
     const steps = Math.ceil(len / 2);
-    // Inner surface from the shared wall-ride profile (track/tube.ts), so cars riding the vault sit on what is drawn:
-    // the floor from the road edge, then the vault (support ramps are their own deck, built further down).
-    // Each half is sampled by arc from its foot to the crown: index 0 the road edge, 1 the foot, NH + 1 the crown.
-    const NH = 24;
-    const tp: TubePoint = { x: 0, y: 0, a: 0 };
-    const profile = (s: number, f: ReturnType<typeof flatFrame>): { p: V3[]; v: number[] } => {
-      const p: V3[] = [];
-      const v: number[] = [];
-      for (const side of [1, -1]) {
-        const k = -1;
-        const foot = tubeFoot(f.hw, k);
-        const half = tubeHalfLen(f.hw, k);
-        const pts: V3[] = [at(f, side * Math.min(f.hw, foot), 0)];
-        const vs: number[] = [0];
-        for (let j = 0; j <= NH; j++) {
-          const d = foot + (j / NH) * (half - foot);
-          tubePoint(f.hw, k, side * d, tp);
-          pts.push(at(f, tp.x, tp.y));
-          vs.push(Math.min(0.999, j / NH));
-        }
-        if (side < 0) {
-          pts.reverse();
-          vs.reverse();
-          pts.shift(); // the crown is already there from the right half
-          vs.shift();
-        }
-        p.push(...pts);
-        v.push(...vs);
-      }
-      return { p, v };
-    };
-    let prev: { f: ReturnType<typeof flatFrame>; s: number; prof: { p: V3[]; v: number[] } } | null = null;
+    let prev: { f: ReturnType<typeof flatFrame>; s: number } | null = null;
     for (let i = 0; i <= steps; i++) {
       const s = (t.s0 + (i / steps) * len) % L;
       const f = flatFrame(track, s, S);
       const A = f.hw + SIDEWALK_TUNNEL;
       const W = f.hw + SIDEWALK + MEGA_OUT;
-      const prof = profile(s, f);
       if (prev) {
         const pf = prev.f;
+        const pA = pf.hw + SIDEWALK_TUNNEL;
         const pW = pf.hw + SIDEWALK + MEGA_OUT;
         const u0 = prev.s / 4;
         const u1 = (prev.s + len / steps) / 4;
         // Vault, facing in.
-        const ctr = at(f, 0, TUNNEL_H * 0.4);
-        const pp = prev.prof;
-        for (let k = 0; k < prof.p.length - 1; k++) {
-          const q = [pp.p[k]!, pp.p[k + 1]!, prof.p[k + 1]!, prof.p[k]!];
-          if (q[0]!.distanceToSquared(q[1]!) < 1e-6 && q[3]!.distanceToSquared(q[2]!) < 1e-6) continue;
+        for (let k = 0; k < K; k++) {
+          const [d0, y0] = arch(pA, TUNNEL_H, k);
+          const [d1, y1] = arch(pA, TUNNEL_H, k + 1);
+          const [e0, z0] = arch(A, TUNNEL_H, k);
+          const [e1, z1] = arch(A, TUNNEL_H, k + 1);
+          const ctr = at(f, 0, TUNNEL_H * 0.4);
+          const q = [at(pf, d0, y0), at(pf, d1, y1), at(f, e1, z1), at(f, e0, z0)];
           const mid = q[0]!.clone().add(q[2]!).multiplyScalar(0.5);
-          const tile = mid.y - f.p.y > TUNNEL_H - 1 ? TILE_TUNNEL_CEIL : TILE_TUNNEL_WALL;
-          g4(tunnelGeo, q, [[u0, pp.v[k]!], [u0, pp.v[k + 1]!], [u1, prof.v[k + 1]!], [u1, prof.v[k]!]], tile, ctr.clone().sub(mid));
+          const vv = (kk: number): number => Math.min(0.999, (kk <= K / 2 ? kk : K - kk) / (K / 2));
+          const tile = k >= K / 2 - 3 && k < K / 2 + 3 ? TILE_TUNNEL_CEIL : TILE_TUNNEL_WALL;
+          g4(tunnelGeo, q, [[u0, vv(k)], [u0, vv(k + 1)], [u1, vv(k + 1)], [u1, vv(k)]], tile, ctr.sub(mid));
         }
         // Outer side walls and roof of the block.
         for (const side of [1, -1]) {
@@ -644,7 +580,7 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
         tunnelGlow.push(at(f, d, y - 0.12));
         tunnelPools.push(new THREE.Matrix4().makeTranslation(at(f, d, 0.035)));
       }
-      prev = { f, s: (i / steps) * len, prof };
+      prev = { f, s: (i / steps) * len };
     }
     // Portals at both ends: the block's face with the vault cut out, and a concrete frame around the opening.
     for (const [s, outward] of [
@@ -694,104 +630,6 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
       roofs.push(at(f, 0, H));
     }
   }
-
-  // ---------------------------------------------------------------------------------------------
-  // Wall ride (shared track/tube.ts): the one-lane support ramps from the road onto the vault, and steady light
-  // strips half way up the vault on both sides (continuous lines: rings strobed at speed, user).
-  // ---------------------------------------------------------------------------------------------
-  const tubeRuns: { a: V3; b: V3 }[] = [];
-  {
-    const tp: TubePoint = { x: 0, y: 0, a: 0 };
-    /** A point on the drivable surface at (s, d), lifted along its normal. */
-    const onSurf = (s: number, d: number, k: number, lift: number): V3 => {
-      sampleTrack(track, s, S);
-      tubePoint(S.width / 2, k, d, tp);
-      const r = v3(S.rx, S.ry, S.rz);
-      const u = v3(S.ux, S.uy, S.uz);
-      const n = u.clone().multiplyScalar(Math.cos(tp.a)).addScaledVector(r, -Math.sin(tp.a));
-      return v3(S.px, S.py, S.pz).addScaledVector(r, tp.x).addScaledVector(u, tp.y).addScaledVector(n, lift);
-    };
-    // Ramps: a concrete deck over the whole outer lane, from the lane line (flat on the road) banking up to the vault,
-    // with an amber line along its inner edge; the deck's ends lie flat on the road.
-    const N = 16;
-    const deck = { pos: [] as number[], uv: [] as number[], idx: [] as number[] };
-    for (const w of track.wallRamps) {
-      const span = loopDelta(w.s0, w.s1, L);
-      const steps = Math.ceil(span);
-      for (let i = 0; i <= steps; i++) {
-        const s = (w.s0 + (i * span) / steps) % L;
-        sampleTrack(track, s, S);
-        const hw = S.width / 2;
-        const k = Math.max(1e-3, tubeRampK(track, s, w.side));
-        const foot = tubeFoot(hw, k);
-        const join = tubeJoin(hw, k);
-        const i0 = deck.pos.length / 3;
-        // The deck ends just short of where it merges into the vault (tangent there: the two would flicker against
-        // each other), and stands a few centimetres clear of the road and wall it lies along.
-        const top = Math.max(foot + 0.5, join - 0.35);
-        for (let j = 0; j <= N; j++) {
-          const e = foot + (j / N) * (top - foot);
-          const p = onSurf(s, w.side * e, k, 0.07);
-          deck.pos.push(p.x, p.y, p.z);
-          deck.uv.push(s / 8, j / N);
-        }
-        if (i > 0) {
-          const p0 = i0 - (N + 1);
-          for (let j = 0; j < N; j++) deck.idx.push(p0 + j, p0 + j + 1, i0 + j + 1, p0 + j, i0 + j + 1, i0 + j);
-        }
-      }
-    }
-    if (deck.pos.length) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(deck.pos, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(deck.uv, 2));
-      g.setIndex(deck.idx);
-      g.computeVertexNormals();
-      const tex = rampTexture();
-      const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, side: THREE.DoubleSide, envMapIntensity: 0.35,
-        polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-      const mesh = new THREE.Mesh(g, m);
-      mesh.receiveShadow = true;
-      scene.add(mesh);
-      disp.push(g, m, tex);
-    }
-    // Light strips on the vault, half way up its arc, the length of the ride.
-    const strip = { pos: [] as number[], idx: [] as number[] };
-    for (const t of track.tubes) {
-      const span = loopDelta(t.s0, t.s1, L);
-      const n = Math.ceil(span / 2);
-      for (const side of [1, -1]) {
-        for (let k = 0; k <= n; k++) {
-          const s = (t.s0 + (k * span) / n) % L;
-          sampleTrack(track, s, S);
-          const hw = S.width / 2;
-          const mid = (tubeFoot(hw, -1) + tubeHalfLen(hw, -1)) / 2;
-          const a = onSurf(s, side * (mid - 0.14), -1, 0.04);
-          const b = onSurf(s, side * (mid + 0.14), -1, 0.04);
-          const i0 = strip.pos.length / 3;
-          strip.pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
-          if (k > 0) strip.idx.push(i0 - 2, i0 - 1, i0 + 1, i0 - 2, i0 + 1, i0);
-        }
-      }
-      sampleTrack(track, t.s0, S);
-      const a = v3(S.px, S.py, S.pz);
-      sampleTrack(track, t.s1 % L, S);
-      tubeRuns.push({ a, b: v3(S.px, S.py, S.pz) });
-    }
-    if (strip.pos.length) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(strip.pos, 3));
-      g.setIndex(strip.idx);
-      const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xcfe6ff).multiplyScalar(sky.lampsOn ? 1.6 : 1), toneMapped: false,
-        side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
-      scene.add(new THREE.Mesh(g, m));
-      disp.push(g, m);
-    }
-  }
-  // After dusk one light rides with the camera while it is up the walls of a wall ride, where the road's ceiling
-  // lamps are out of reach (always in the scene, at 0 elsewhere: no light-count change, no shader recompile).
-  const tubeLight = tubeRuns.length && sky.lampsOn ? new THREE.PointLight(0xffe2b8, 0, 42, 1) : null;
-  if (tubeLight) scene.add(tubeLight);
 
   // One mesh per map cell (plus the tunnel block), all on the shared atlas material.
   const cityMat = cityMaterial(sky);
@@ -1167,19 +1005,6 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
   return {
     roofs,
     update(camera: V3) {
-      if (tubeLight) {
-        // Inside when near the ride's run (a chord between its ends: the tunnel bends only gently) and up off the road.
-        let inside = 0;
-        for (const t of tubeRuns) {
-          const ab = _tl.copy(t.b).sub(t.a);
-          const k = THREE.MathUtils.clamp(_tl2.copy(camera).sub(t.a).dot(ab) / ab.lengthSq(), 0, 1);
-          const dist = _tl2.copy(t.a).addScaledVector(ab, k).distanceTo(camera);
-          const along = Math.min(k, 1 - k) * ab.length();
-          inside = Math.max(inside, THREE.MathUtils.clamp(1 - (dist - 18) / 6, 0, 1) * THREE.MathUtils.clamp((along + 10) / 20, 0, 1));
-        }
-        tubeLight.intensity = 30 * inside;
-        tubeLight.position.copy(camera);
-      }
       // Cells far from the camera are fogged out: skip them (frustum culling handles what is behind or beside).
       for (const c of chunks) {
         _c.set(c.cx, camera.y, c.cz);
