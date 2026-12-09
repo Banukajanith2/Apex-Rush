@@ -345,7 +345,7 @@ interface Ring {
  * Builds a skin through `rings` (ordered along +z). Faces go into groups chosen by `group`
  * (0 or 1); optional end caps go into group 2. Returns one geometry per group, sharing normals.
  */
-function loft(rings: Ring[], opts: { caps?: boolean; group?: (i: number, j: number) => number }): THREE.BufferGeometry[] {
+function loft(rings: Ring[], opts: { caps?: boolean; capV?: (x: number) => number; group?: (i: number, j: number) => number }): THREE.BufferGeometry[] {
   const pos: number[] = [];
   const uv: number[] = [];
   const n = rings[0]!.pts.length;
@@ -370,13 +370,17 @@ function loft(rings: Ring[], opts: { caps?: boolean; group?: (i: number, j: numb
       const r = rings[front ? 0 : rings.length - 1]!;
       const base = pos.length / 3;
       let cy = 0;
+      // With `capV` the tail cap takes the top band's end column by sideways position, so anything running along the
+      // top (a centre stripe) carries on down the tail; the nose cap stays one flat texel (user: no stripe down the
+      // front between the lamps).
+      const capV = front ? undefined : opts.capV;
       for (const p of r.pts) {
         pos.push(p[0], p[1], r.z);
-        uv.push(r.u, 0.125);
+        uv.push(r.u, capV ? capV(p[0]) : 0.125);
         cy += p[1];
       }
       pos.push(0, cy / n, r.z + (front ? -0.012 : 0.012));
-      uv.push(r.u, 0.125);
+      uv.push(r.u, capV ? capV(0) : 0.125);
       const m = base + n;
       for (let j = 0; j < n - 1; j++) {
         if (front) idx[2]!.push(m, base + j + 1, base + j);
@@ -578,7 +582,9 @@ function buildDesign(d: Design): BuiltDesign {
   const last = rings[rings.length - 1]!;
   const skin = loft(
     [shrinkRing(first, 0.84, -0.05), shrinkRing(first, 0.95, -0.025), ...rings, shrinkRing(last, 0.95, 0.025), shrinkRing(last, 0.84, 0.05)],
-    { caps: true },
+    // The top band's v is linear across the width (0.5 on the centre line, 0.25/0.75 at the widest point), so the
+    // flat tail cap maps the same way; their ring is shrunk to 0.84, hence x / 0.84 to meet the skin's edge.
+    { caps: true, capV: (x) => clamp(0.5 - (0.25 * x) / 0.84 / uv.hwMax, 0.25, 0.75) },
   );
   parts.add('livery', skin[0]!);
   parts.add('livery', skin[2]!);

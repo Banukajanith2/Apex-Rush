@@ -622,7 +622,8 @@ const DESIGNS: Record<string, (p: VinylPen) => void> = {
     p.top((g) => {
       g.fillStyle = p.dark;
       g.fillRect(-1, 0, p.zF + p.wheelR + 1.2, 2);
-      g.fillStyle = p.neon;
+      // White centre stripe (user: it reads on the dark nose), nose to tail and down both ends.
+      g.fillStyle = '#f2f3f6';
       g.fillRect(-1, 0, p.L + 2, 0.04);
     });
     p.doorRoundel(0.17, '#f2f3f6', '#15161a');
