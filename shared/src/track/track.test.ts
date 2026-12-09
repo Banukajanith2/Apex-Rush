@@ -101,14 +101,14 @@ describe('shipped tracks', () => {
           expect(t.length).toBeLessThan(4500);
         });
 
-        it('never flips the up vector, even through loops and barrel rolls', () => {
+        it('never flips the up vector, even through loops', () => {
           let pux = 0, puy = 1, puz = 0;
           for (let s = 0; s < t.length; s += 0.5) {
             sampleTrack(t, s, S);
             const dot = S.ux * pux + S.uy * puy + S.uz * puz;
             expect(dot).toBeGreaterThan(0.95);
             pux = S.ux; puy = S.uy; puz = S.uz;
-            if (!(S.flags & (TrackFlag.LOOP | TrackFlag.ROLL))) expect(S.uy).toBeGreaterThan(0.7);
+            if (!(S.flags & TrackFlag.LOOP)) expect(S.uy).toBeGreaterThan(0.7);
           }
         });
 

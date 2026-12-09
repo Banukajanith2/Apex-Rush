@@ -28,8 +28,12 @@ export const TRICK_NITRO = 25;
 export const TRICK_DURATION = 0.72;
 
 export const LOOP_MIN_SPEED_FACTOR = 1.25;
-/** Slowest a car goes through a barrel roll (m/s, ~90 km/h): it is held to the road, but must not stall upside down. */
-export const ROLL_MIN_SPEED = 25;
+/** Wall-ride tube (track/tube.ts): up on a wall a car is held to it, but not below this speed (m/s). */
+export const TUBE_MIN_SPEED = 22;
+/** Gravity's pull down a tube wall, turning the heading towards the floor (m/s^2 across the car's path). */
+export const TUBE_PULL = 24;
+/** Nitro for riding a tube wall over the crown. */
+export const TUBE_ROLL_NITRO = 35;
 export const RESPAWN_BLINK = 1.4;
 export const FALL_RESPAWN_TIME = 1.3;
 

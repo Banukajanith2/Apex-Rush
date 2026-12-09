@@ -19,26 +19,17 @@ export interface RawPoint {
   dist: number;
 }
 
-/** A barrel roll's axis line in world space: through (x, y, z), horizontal direction (dx, dz). */
-export interface RollAxis {
-  x: number;
-  y: number;
-  z: number;
-  dx: number;
-  dz: number;
-}
-
 /** Features in builder distance; mapped onto spline arc length by buildTrack. */
 export type AuthorFeature =
   | { type: 'jump'; dist: number; length: number; height: number }
   | { type: 'gap'; d0: number; d1: number }
   | { type: 'loop'; d0: number; d1: number }
-  | { type: 'roll'; d0: number; d1: number; radius: number; side: number; axis: RollAxis }
   | { type: 'boost'; dist: number; d: number; w: number }
   | { type: 'coins'; d0: number; d1: number; lat0: number; lat1: number; spacing: number }
   | { type: 'hazard'; dist: number; d: number }
   | { type: 'tutorial'; dist: number; key: string }
-  | { type: 'tunnel'; d0: number; d1: number }
+  | { type: 'tunnel'; d0: number; d1: number; tube?: boolean }
+  | { type: 'wallRamp'; d0: number; d1: number; side: number }
   | { type: 'chicane'; dist: number };
 
 export interface CurveOpts {
@@ -183,44 +174,6 @@ export class TrackBuilder {
     return this;
   }
 
-  /**
-   * Barrel roll on a straight: over `len` m the road turns a full circle about an axis `radius` m above it, so the
-   * cars ride up one wall, across the ceiling and down the other (side: +1 up the right wall first). The centre line
-   * is a helix round that axis and the bank turns 0 -> 360 deg with it, so the surface always faces the axis. The
-   * builder ends back on the axis line, as after a straight of `len` m (layout closure is unchanged).
-   */
-  roll(len: number, side = 1, radius = 8): this {
-    const fx = this.fx();
-    const fz = this.fz();
-    const rx = -fz * side;
-    const rz = fx * side;
-    const x0 = this.x;
-    const y0 = this.y;
-    const z0 = this.z;
-    const d0 = this.dist;
-    const helix = Math.hypot(len, 2 * Math.PI * radius);
-    const n = Math.max(8, Math.ceil((helix / this.step) * 2));
-    for (let i = 1; i <= n; i++) {
-      const t = i / n;
-      const phi = 2 * Math.PI * smootherstep(t);
-      const a = len * t;
-      const x = x0 + fx * a + rx * radius * Math.sin(phi);
-      const y = y0 + radius * (1 - Math.cos(phi));
-      const z = z0 + fz * a + rz * radius * Math.sin(phi);
-      this.dist += Math.hypot(x - this.x, y - this.y, z - this.z);
-      this.x = x;
-      this.y = y;
-      this.z = z;
-      // Positive bank lowers the right edge; rolling up the right wall raises it.
-      this.emit(-side * phi, 0);
-    }
-    this.x = x0 + fx * len;
-    this.y = y0;
-    this.z = z0 + fz * len;
-    this.features.push({ type: 'roll', d0, d1: this.dist, radius, side, axis: { x: x0, y: y0 + radius, z: z0, dx: fx, dz: fz } });
-    return this;
-  }
-
   /** Straight that ends in a kicker lip. */
   ramp(len: number, height = 3.2): this {
     this.straight(len);
@@ -243,14 +196,24 @@ export class TrackBuilder {
   }
 
   private tunnelFrom = -1;
-  /** The road from here to tunnelEnd() runs through a building (the client builds it over the road). */
-  tunnelStart(): this {
+  private tunnelTube = false;
+  /** The road from here to tunnelEnd() runs through a building (the client builds it over the road). With `tube`,
+   * most of it is a round wall-ride tube (see tube.ts): the road stays on the floor, the walls can be driven. */
+  tunnelStart(tube = false): this {
     this.tunnelFrom = this.dist;
+    this.tunnelTube = tube;
     return this;
   }
   tunnelEnd(): this {
-    if (this.tunnelFrom >= 0) this.features.push({ type: 'tunnel', d0: this.tunnelFrom, d1: this.dist });
+    if (this.tunnelFrom >= 0) this.features.push({ type: 'tunnel', d0: this.tunnelFrom, d1: this.dist, tube: this.tunnelTube });
     this.tunnelFrom = -1;
+    return this;
+  }
+
+  /** A one-lane support ramp `ahead` m on, `len` m long, curving up from the road onto a wall-ride tunnel's vault
+   * on the right (side 1) or left (-1) wall. See tube.ts. */
+  wallRamp(ahead: number, len: number, side: 1 | -1): this {
+    this.features.push({ type: 'wallRamp', d0: this.dist + ahead, d1: this.dist + ahead + len, side });
     return this;
   }
 

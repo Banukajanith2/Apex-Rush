@@ -566,6 +566,10 @@ export class RaceScreen {
           a.trick();
           this.hud.toast('TRICK LANDED  +NITRO', 'good');
         }
+        if (ev & CarEvent.WALL_RIDE) {
+          a.trick();
+          this.hud.toast('WALL RIDE  +NITRO', 'good');
+        }
         if (ev & CarEvent.LAND_BAD) this.hud.toast('BAD LANDING', 'warn');
         if (ev & CarEvent.DRIFT_BOOST) this.hud.toast('DRIFT BONUS  +NITRO', 'good');
         if (ev & CarEvent.LOOP_ASSIST) {

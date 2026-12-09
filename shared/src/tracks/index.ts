@@ -182,16 +182,19 @@ export const DOWNTOWN: TrackDef = {
     b.curve(61, 141);
     b.hazard(40, 3);
     b.curve(58, 122);
-    b.tunnelStart();
-    // The chicane's rows stand in the bend, 40 m clear of the roll both ways round.
-    b.chicane(10);
+    // Wall ride (user, 2026-12-09): the tunnel, its road and its two roadblock rows are unchanged; a one-lane support
+    // ramp near the entrance curves up the right wall onto the vault, which a car can ride over the ceiling and down
+    // the left side to a second ramp that brings it back onto the road. A coin line leads up from the first ramp.
+    b.tunnelStart(true);
+    b.wallRamp(40, 50, 1).wallRamp(210, 50, -1);
+    b.coins(20, 60, -3);
+    b.coins(60, 30, 7, 13, 6);
+    b.coins(98, 52, 14, 22, 9);
     b.curve(15, 300);
-    // The barrel roll (user, 2026-12-09): up the right wall, over the ceiling, down the left; a coin line spirals
-    // round with the road.
-    b.straight(12);
-    b.coins(6, 118, 0, 0, 10);
-    b.roll(130, 1, 8);
-    b.straight(8);
+    b.chicane(25);
+    b.hazard(105, 4).hazard(120, -3.5);
+    b.coins(85, 60, 0);
+    b.straight(150);
     b.curve(-15, 300);
     b.tunnelEnd();
     b.curve(55, 122);

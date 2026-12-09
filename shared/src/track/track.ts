@@ -1,7 +1,8 @@
 import { clamp, loopDelta, wrapS } from '../math.js';
 import { Rng } from '../rng.js';
 import { CAR_HALF_WIDTH, GRAVITY } from '../constants.js';
-import { PointFlag, runLayout, type AuthorFeature, type Layout, type RawPoint, type RollAxis } from './builder.js';
+import { TUBE_INSET } from './tube.js';
+import { PointFlag, runLayout, type AuthorFeature, type Layout, type RawPoint } from './builder.js';
 
 export const TrackFlag = {
   OPEN_EDGE: 1,
@@ -10,8 +11,8 @@ export const TrackFlag = {
   RAMP: 8,
   /** Inside a tunnel (a building over the road): no lamps, gantries or side features. */
   TUNNEL: 16,
-  /** Barrel roll: the road turns a full circle about an axis above it; cars are held to it, lanes stay free. */
-  ROLL: 32,
+  /** Wall ride (tube.ts): support ramps lead from the road onto the tunnel's vault, which a car can drive round. */
+  TUBE: 32,
 } as const;
 
 export type ThemeId = 'skyline' | 'neon' | 'sunset' | 'downtown';
@@ -53,8 +54,7 @@ export interface Range {
   s0: number;
   s1: number;
 }
-export interface Roll extends Range {
-  radius: number;
+export interface WallRamp extends Range {
   side: number;
 }
 export interface BoostPad {
@@ -98,10 +98,12 @@ export interface Track {
   jumps: Jump[];
   gaps: Range[];
   loops: Range[];
-  /** Barrel rolls: `radius` is the axis height over the road, `side` +1 when the road climbs the right wall first. */
-  rolls: Roll[];
   /** Stretches that run through a building. */
   tunnels: Range[];
+  /** Wall rides (inside tunnels; see tube.ts). */
+  tubes: Range[];
+  /** Support ramps from the road onto a wall ride's vault; side +1 on the right wall. */
+  wallRamps: WallRamp[];
   /** See TrackDef.solidWalls. */
   solidWalls: boolean;
   boosts: BoostPad[];
@@ -328,10 +330,7 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
     const ct = u - ci;
     const c0 = P(ci), c1 = P(ci + 1);
     data[o + F_W] = c0.width + (c1.width - c0.width) * ct;
-    // Short way round: a barrel roll ends at 360 deg and the road after it is at 0 (the same thing).
-    let db = c1.bank - c0.bank;
-    db -= 2 * Math.PI * Math.round(db / (2 * Math.PI));
-    bankArr[i] = c0.bank + db * ct;
+    bankArr[i] = c0.bank + (c1.bank - c0.bank) * ct;
     const near = ct < 0.5 ? c0 : c1;
     flags[i] = near.flags & PointFlag.OPEN_EDGE ? TrackFlag.OPEN_EDGE : 0;
   }
@@ -356,9 +355,9 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
   const jumps: Jump[] = [];
   const gaps: Range[] = [];
   const loops: Range[] = [];
-  const rolls: Roll[] = [];
-  const rollAxes: RollAxis[] = [];
   const tunnels: Range[] = [];
+  const tubes: Range[] = [];
+  const wallRamps: WallRamp[] = [];
   const boosts: BoostPad[] = [];
   const coins: Coin[] = [];
   const hazardSpots: Hazard[] = [];
@@ -383,13 +382,14 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
       case 'loop':
         loops.push(range(f.d0, f.d1));
         break;
-      case 'tunnel':
-        tunnels.push(range(f.d0, f.d1));
+      case 'tunnel': {
+        const r = range(f.d0, f.d1);
+        tunnels.push(r);
+        if (f.tube) tubes.push({ s0: r.s0 + TUBE_INSET, s1: r.s1 - TUBE_INSET });
         break;
-      case 'roll':
-        // Driven the other way round it still climbs the driver's right wall first (forward, it leaves by the left).
-        rolls.push({ ...range(f.d0, f.d1), radius: f.radius, side: f.side });
-        rollAxes.push(f.axis);
+      }
+      case 'wallRamp':
+        wallRamps.push({ ...range(f.d0, f.d1), side: f.side * side });
         break;
       case 'boost':
         boosts.push({ s: distToS(fd(f.dist)), d: f.d * side, w: f.w });
@@ -450,9 +450,9 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
       const into = loopDelta(t.s0, s, length);
       if (into >= -2 && into <= t.s1 - t.s0 + 2) fl |= TrackFlag.TUNNEL;
     }
-    for (const r of rolls) {
-      const into = loopDelta(r.s0, s, length);
-      if (into >= -2 && into <= r.s1 - r.s0 + 2) fl |= TrackFlag.ROLL;
+    for (const t of tubes) {
+      const into = loopDelta(t.s0, s, length);
+      if (into >= 0 && into <= t.s1 - t.s0) fl |= TrackFlag.TUBE;
     }
     flags[i] = fl;
   }
@@ -469,7 +469,7 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
   hazards.sort((a, b) => a.s - b.s);
 
   // 4) Frames: tangents, parallel-transported up vectors with gentle re-levelling.
-  computeFrames(data, flags, bankArr, count, spacing, rollAxes);
+  computeFrames(data, flags, bankArr, count, spacing);
 
   // 5) Checkpoints: 8 per lap, nudged out of jumps, gaps and loops.
   const checkpoints: number[] = [];
@@ -486,8 +486,9 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
     jumps,
     gaps,
     loops,
-    rolls,
     tunnels,
+    tubes,
+    wallRamps,
     solidWalls: !!def.solidWalls,
     boosts,
     coins,
@@ -513,7 +514,7 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
     let s = (c * length) / 8;
     for (let guard = 0; guard < 40; guard++) {
       const fl = flags[Math.floor(s / spacing) % count]!;
-      if (fl & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.ROLL | TrackFlag.RAMP | TrackFlag.OPEN_EDGE) || !hasSurface(track, s)) s += 10;
+      if (fl & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.RAMP | TrackFlag.OPEN_EDGE) || !hasSurface(track, s)) s += 10;
       else break;
     }
     checkpoints.push(s);
@@ -630,7 +631,7 @@ function placeSideRoutes(track: Track, hazards: Hazard[], roadblocks: boolean, c
     if (s0 < 140 || s1 > L - 140) return true; // away from the grid and the line
     for (let s = s0; s <= s1; s += 2) {
       sampleTrack(track, s, S);
-      if (S.flags & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.ROLL | TrackFlag.RAMP | TrackFlag.TUNNEL) || Math.abs(S.curvR) > maxCurv || !hasSurface(track, s)) return true;
+      if (S.flags & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.RAMP | TrackFlag.TUNNEL) || Math.abs(S.curvR) > maxCurv || !hasSurface(track, s)) return true;
     }
     // Keep clear of the landing zones after gaps and full-width kickers.
     for (const g of track.gaps) if (loopDelta(g.s1 + 80, s0, L) < 0 && loopDelta(g.s0 - 40, s1, L) > 0) return true;
@@ -748,7 +749,7 @@ function placeSideRoutes(track: Track, hazards: Hazard[], roadblocks: boolean, c
   }
 }
 
-function computeFrames(data: Float64Array, flags: Uint8Array, bank: Float64Array, count: number, spacing: number, rollAxes: RollAxis[] = []): void {
+function computeFrames(data: Float64Array, flags: Uint8Array, bank: Float64Array, count: number, spacing: number): void {
   const at = (i: number): number => (((i % count) + count) % count) * STRIDE;
   // Tangents by central difference.
   for (let i = 0; i < count; i++) {
@@ -834,28 +835,6 @@ function computeFrames(data: Float64Array, flags: Uint8Array, bank: Float64Array
     const brx = rx * cb - ux * sb, bry = ry * cb - uy * sb, brz = rz * cb - uz * sb;
     data[o + F_UX] = bux; data[o + F_UY] = buy; data[o + F_UZ] = buz;
     data[o + F_RX] = brx; data[o + F_RY] = bry; data[o + F_RZ] = brz;
-    if (flags[i]! & TrackFlag.ROLL && rollAxes.length) {
-      // Barrel roll: transport twists along the helix, so the surface faces the roll's axis exactly instead
-      // (from the road point straight to the nearest point of the axis line), and the carried frame restarts level.
-      const px = data[o + F_PX]!, py = data[o + F_PY]!, pz = data[o + F_PZ]!;
-      let best = Infinity;
-      let vx = 0, vy = 0, vz = 0;
-      for (const a of rollAxes) {
-        const k = (px - a.x) * a.dx + (pz - a.z) * a.dz;
-        const wx = a.x + a.dx * k - px, wy = a.y - py, wz = a.z + a.dz * k - pz;
-        const dist = Math.hypot(wx, wy, wz);
-        if (dist < best) { best = dist; vx = wx; vy = wy; vz = wz; }
-      }
-      const vt = vx * tx + vy * ty + vz * tz;
-      vx -= tx * vt; vy -= ty * vt; vz -= tz * vt;
-      const lv = Math.hypot(vx, vy, vz) || 1;
-      vx /= lv; vy /= lv; vz /= lv;
-      data[o + F_UX] = vx; data[o + F_UY] = vy; data[o + F_UZ] = vz;
-      data[o + F_RX] = ty * vz - tz * vy; data[o + F_RY] = tz * vx - tx * vz; data[o + F_RZ] = tx * vy - ty * vx;
-      ux = -tx * ty; uy = 1 - ty * ty; uz = -tz * ty;
-      const ll = Math.hypot(ux, uy, uz) || 1;
-      ux /= ll; uy /= ll; uz /= ll;
-    }
     ptx = tx; pty = ty; ptz = tz;
   }
   // Curvature from tangent derivative, then smoothed.

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createSample, ROADBLOCK, Rng, sampleTrack, type TimeOfDay, type Track, type TrackSample } from '@apex/shared';
+import { createSample, ROADBLOCK, Rng, sampleTrack, surfacePoint, type TimeOfDay, type Track, type TrackSample } from '@apex/shared';
 import { roadIsWet, SKIES, THEMES, type SkyStyle, type ThemeStyle } from './themes';
 import { createLighting, createSky, skyEnvironment, type Lighting } from './sky';
 import { photoHorizon, photoSkyFor, photoSkyReady, withPhotoSun } from './photoSky';
@@ -29,12 +29,14 @@ const _e = new THREE.Euler();
 /** Matrix for an object sitting on the track at (s, d, y), oriented with the track frame. */
 export function frameMatrix(track: Track, s: number, d: number, y: number, out: THREE.Matrix4, scale = 1, f: TrackSample = _S): THREE.Matrix4 {
   sampleTrack(track, s, f);
-  _r.set(f.rx, f.ry, f.rz);
-  _u.set(f.ux, f.uy, f.uz);
+  // Past the road edges of a wall-ride tube, items sit on its curved walls.
+  const tp = surfacePoint(track, f, s, d, y, _p);
+  const ca = Math.cos(tp.a), sa = Math.sin(tp.a);
+  _r.set(f.rx * ca + f.ux * sa, f.ry * ca + f.uy * sa, f.rz * ca + f.uz * sa);
+  _u.set(f.ux * ca - f.rx * sa, f.uy * ca - f.ry * sa, f.uz * ca - f.rz * sa);
   _b.set(-f.tx, -f.ty, -f.tz);
   out.makeBasis(_r, _u, _b);
   _q.setFromRotationMatrix(out);
-  _p.set(f.px + f.rx * d + f.ux * y, f.py + f.ry * d + f.uy * y, f.pz + f.rz * d + f.uz * y);
   _sc.set(scale, scale, scale);
   return out.compose(_p, _q, _sc);
 }

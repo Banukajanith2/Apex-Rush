@@ -7,7 +7,7 @@ import type { PeerId, Transport } from './transport.js';
  * 2 added the balanced-cars and catch-up-items settings, 3 the Downtown track, 4 the player card (id and record),
  * 5 the lobby: profile faces, chat and the host removing a player, 6 the grid 20 m back from the line (every client
  * places the grid itself, so mixed versions would start 14 m apart) and Sunset as a canyon, 7 barrels out of the
- * coin and bottle lines (every client places them itself), 8 the Downtown barrel roll (a new layout).
+ * coin and bottle lines (every client places them itself), 8 the Downtown tunnel as a wall-ride tube.
  */
 export const PROTOCOL_VERSION = 8;
 export const MAX_PLAYERS = 3;

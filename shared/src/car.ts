@@ -2,6 +2,7 @@ import * as K from './constants.js';
 import type { CarStats } from './cars.js';
 import type { Input } from './input.js';
 import { clamp, loopDelta, wrapS } from './math.js';
+import { TUBE_RAMP_W, TUBE_WALKWAY, tubeHalfLen, tubeJoin, tubePoint, tubeRampK, tubeReach, type TubePoint } from './track/tube.js';
 import { createSample, hasSurface, rampFlank, ROADBLOCK, sampleTrack, surfaceHeight, TrackFlag, type Track } from './track/track.js';
 
 /** Bit flags raised by a step; consumers (audio, particles, camera) react to them. */
@@ -20,6 +21,8 @@ export const CarEvent = {
   BUMP: 2048,
   /** Pulled out of a slipstream: the slingshot started. */
   SLINGSHOT: 4096,
+  /** Rode a wall-ride tube's wall over the crown (a full barrel roll). */
+  WALL_RIDE: 8192,
 } as const;
 
 export const TrickKind = { NONE: 0, SPIN: 1, ROLL: 2 } as const;
@@ -55,6 +58,8 @@ export interface CarState {
   trickT: number;
   pendingTricks: number;
   tricksLanded: number;
+  /** Wall-ride tube: back on the road since the last roll over the crown (the next one pays again). */
+  tubeArmed: boolean;
   trickHeld: boolean;
   resetHeld: boolean;
   lastPad: number;
@@ -94,7 +99,7 @@ export function createCarState(): CarState {
     nitro: 0, nitroActive: false, drifting: false, driftDir: 0, driftTime: 0,
     airborne: false, airTime: 0, falling: false, fallTime: 0,
     boostTime: 0, slowTime: 0, hazardCooldown: 0,
-    trick: 0, trickDir: 1, trickT: 0, pendingTricks: 0, tricksLanded: 0, trickHeld: false, resetHeld: false,
+    trick: 0, trickDir: 1, trickT: 0, pendingTricks: 0, tricksLanded: 0, tubeArmed: true, trickHeld: false, resetHeld: false,
     lastPad: -1, slip: 0, fallS: 0, blink: 0, steerVis: 0, latAcc: 0, draftTarget: 0, draftSpeed: 0, draftGap: 0, draftD: 0, draft: 0, draftPeak: 0, slingshot: 0, towPower: 1, events: 0, eventStrength: 0,
   };
 }
@@ -143,6 +148,17 @@ function startFall(c: CarState, hop: number): void {
 }
 
 const S = createSample();
+const _tp: TubePoint = { x: 0, y: 0, a: 0 };
+/** Up a wall ride's vault (or a support ramp): where the car sits on the cross section, or null on the floor. */
+function wallPoint(track: Track, s: number, hw: number, d: number): TubePoint | null {
+  if (Math.abs(d) <= hw + TUBE_WALKWAY - TUBE_RAMP_W) return null;
+  tubePoint(hw, tubeRampK(track, s, d < 0 ? -1 : 1), d, _tp);
+  return _tp.a === 0 ? null : _tp;
+}
+/** Coming down the vault where there is no ramp, a car this far up it (m) drops off onto the road. */
+const WALL_DROP = 1.2;
+/** A support ramp takes a car up onto the vault only where it is at least this tall (strength 0..1). */
+const RAMP_CLIMB = 0.5;
 
 function minLoopSpeed(curvU: number): number {
   return Math.sqrt(K.GRAVITY / Math.max(curvU, 0.01)) * K.LOOP_MIN_SPEED_FACTOR;
@@ -242,9 +258,10 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
   // No steering assist: yawOffset is the car's heading relative to the road. With no input the car
   // keeps its world heading, so in a bend the road turns away beneath it and it drifts to the outside.
   const av = Math.abs(c.v);
-  // Loops and barrel rolls: the car is held to the road through them (lanes stay free).
-  const inLoopNow = (S.flags & (TrackFlag.LOOP | TrackFlag.ROLL)) !== 0;
-  let denom = clamp(1 - S.curvR * c.d, 0.6, 1.4);
+  const inLoopNow = (S.flags & TrackFlag.LOOP) !== 0;
+  // Wall ride: up a support ramp or the vault (tube.ts).
+  const wallAt = S.flags & TrackFlag.TUBE && !c.airborne && !c.falling ? wallPoint(track, c.s, S.width / 2, c.d) : null;
+  let denom = clamp(1 - S.curvR * (wallAt ? wallAt.x : c.d), 0.6, 1.4);
   let yawRate = 0;
   if (!c.falling) {
     let steerEff = input.steer;
@@ -259,6 +276,8 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
     // A loop's sideways shift (so its exit clears its entry) is not a bend to steer through: the car follows it.
     const roadRate = inLoopNow && !c.airborne ? 0 : (S.curvR * c.v) / denom;
     c.yawOffset += (yawRate - roadRate) * dt;
+    // Up on a wall gravity turns the heading back down the slope (none on the floor or right on the crown).
+    if (wallAt) c.yawOffset += (-Math.sign(c.d) * K.TUBE_PULL * Math.abs(Math.sin(wallAt.a)) * dt) / Math.max(av, 12);
     c.yawOffset = clamp(c.yawOffset, -1.3, 1.3);
   }
   // Loops steer like any road (change lanes, overtake); only the minimum speed below keeps a car going round.
@@ -271,13 +290,69 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
   c.slip += (slipTarget - c.slip) * Math.min(1, 7 * dt);
 
   // ---- Progress along the track (inside line is shorter) -----------------
-  denom = clamp(1 - S.curvR * c.d, 0.6, 1.4);
+  denom = clamp(1 - S.curvR * (wallAt ? wallAt.x : c.d), 0.6, 1.4);
   c.s = wrapS(c.s + ((c.v * Math.cos(c.yawOffset)) / denom) * dt, L);
   sampleTrack(track, c.s, S);
 
   // ---- Edges: scrape along the wall, or go over the rail when hit steep and fast ----
   const halfW = S.width / 2 - K.CAR_HALF_WIDTH;
-  if (!c.falling && Math.abs(c.d) > halfW) {
+  const reachNow = S.flags & TrackFlag.TUBE && !c.falling ? tubeReach(track, c.s) : 0;
+  let tubeHandled = false;
+  if (reachNow > 0) {
+    // Wall ride: the kerb stays a wall for a car on the road, except at a support ramp, which takes it up onto the
+    // vault. Up there it rides as far as the walls are drivable here (all the way round in the middle, where lateral
+    // position wraps at the crown; towards the ride's ends they come down, and so does the car). Coming down where
+    // there is no ramp, it drops off the wall onto the road.
+    const hw = S.width / 2;
+    const A = hw + TUBE_WALKWAY;
+    const side = c.d < 0 ? -1 : 1;
+    const k = tubeRampK(track, c.s, side);
+    if (Math.abs(c.d) <= hw) c.tubeArmed = true;
+    if (!(k < 0 && Math.abs(prevD) <= halfW + 0.01)) {
+      tubeHandled = true;
+      if (k < 0 && Math.abs(c.d) < A + WALL_DROP) {
+        if (Math.abs(c.d) > halfW) {
+          if (Math.abs(prevD) > A + 0.3) {
+            c.v *= 0.88;
+            c.slowTime = Math.max(c.slowTime, 0.5);
+            c.events |= CarEvent.LAND_BAD;
+            c.eventStrength = Math.max(c.eventStrength, 6);
+            endDrift(c);
+          }
+          c.d = side * halfW;
+          if (side * Math.sin(c.yawOffset) > 0) c.yawOffset *= 0.3;
+        }
+      } else if (k >= 0 && k < RAMP_CLIMB && Math.abs(prevD) <= tubeJoin(hw, k) + 0.05 && Math.abs(c.d) > tubeJoin(hw, k)) {
+        // The ramp's low ends are a wedge, not a way up: the vault above them is a wall.
+        c.d = side * tubeJoin(hw, k);
+        if (side * Math.sin(c.yawOffset) > 0) {
+          c.eventStrength = Math.max(c.eventStrength, c.v * side * Math.sin(c.yawOffset));
+          c.events |= CarEvent.WALL;
+          c.yawOffset = -c.yawOffset * 0.3;
+        }
+      } else if (reachNow >= 1) {
+        const halfR = tubeHalfLen(hw, tubeRampK(track, c.s, 1));
+        const halfL = tubeHalfLen(hw, tubeRampK(track, c.s, -1));
+        if (c.d > halfR || c.d < -halfL) {
+          c.d += c.d > 0 ? -(halfR + halfL) : halfR + halfL;
+          if (c.tubeArmed) {
+            c.tubeArmed = false;
+            c.tricksLanded++;
+            c.nitro += K.TUBE_ROLL_NITRO;
+            c.events |= CarEvent.WALL_RIDE;
+          }
+        }
+      } else {
+        const half = tubeHalfLen(hw, k);
+        const lim = Math.max(halfW, A + (half - A) * reachNow);
+        if (Math.abs(c.d) > lim) {
+          c.d = side * lim;
+          if (side * Math.sin(c.yawOffset) > 0) c.yawOffset *= 0.5;
+        }
+      }
+    }
+  }
+  if (!tubeHandled && !c.falling && Math.abs(c.d) > halfW) {
     const side = Math.sign(c.d);
     const into = side * Math.sin(c.yawOffset); // > 0 when heading into the wall
     // A loop's rails always hold (going over one upside down would drop the car out of the sky).
@@ -315,9 +390,16 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
   }
 
   // ---- Vertical ----------------------------------------------------------
-  const inLoop = (S.flags & (TrackFlag.LOOP | TrackFlag.ROLL)) !== 0;
+  const inLoop = (S.flags & TrackFlag.LOOP) !== 0;
+  // Up a tube wall (past the support curve) the car is held to it, but not below the minimum speed.
+  const highWall = reachNow > 0 && !c.airborne ? wallPoint(track, c.s, S.width / 2, c.d) : null;
+  const highOnWall = highWall !== null && Math.abs(highWall.a) > 0.9;
+  if (highOnWall && c.v < K.TUBE_MIN_SPEED) {
+    c.v = K.TUBE_MIN_SPEED;
+    c.events |= CarEvent.LOOP_ASSIST;
+  }
   if (inLoop && !c.airborne) {
-    const minV = S.flags & TrackFlag.LOOP ? minLoopSpeed(S.curvU) : K.ROLL_MIN_SPEED;
+    const minV = minLoopSpeed(S.curvU);
     if (c.v < minV) {
       c.v = minV;
       c.events |= CarEvent.LOOP_ASSIST;
@@ -336,7 +418,7 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
       c.airborne = true;
       c.events |= CarEvent.TAKEOFF;
       c.eventStrength = Math.max(c.eventStrength, c.vy);
-    } else if (!inLoop && normalAcc > 6 && c.v > 25) {
+    } else if (!inLoop && !highOnWall && normalAcc > 6 && c.v > 25) {
       // Cresting too fast: the car lifts off.
       c.airborne = true;
       c.vy = 0.5;

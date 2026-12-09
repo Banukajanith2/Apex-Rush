@@ -11,7 +11,7 @@ export const TIME_TRIAL_SEED = 7;
 /**
  * Bumped when a physics or track change makes old recordings replay off their line. 2: cars steer freely in loops
  * (Neon). 3: barrels moved out of the coin and bottle lines (all tracks but Downtown, where none moved). 4: the
- * Downtown barrel roll (Downtown only). 2026-12-09.
+ * Downtown tunnel's walls became a wall-ride tube (a line that touched them now rides up). 2026-12-09.
  */
 export const GHOST_PHYSICS = 4;
 
