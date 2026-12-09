@@ -99,11 +99,17 @@ describe('car step', () => {
     brush.airborne = true;
     brush.y = 1.8;
     brush.vy = 3;
+    let crashed = false;
+    let crashV = 0;
     for (let i = 0; i < 120; i++) {
       stepCar(brush, createInput(), sky, carStats('rookie'), SIM_DT);
       expect(brush.falling).toBe(false);
+      if (brush.events & CarEvent.CRASH && !crashed) { crashed = true; crashV = brush.v; expect(Math.abs(brush.d)).toBeLessThanOrEqual(9 - 1.05 + 1e-6); }
     }
     expect(brush.airborne).toBe(false);
+    // It came down with its side over the barrier: thrown back in as a crash, losing a lot of speed.
+    expect(crashed).toBe(true);
+    expect(crashV).toBeLessThan(40 * 0.6);
     // Mid-jump the barrier doesn't matter: a car out past it that comes back over the road before it is down to the
     // barrier's height lands on the road.
     const back = createCarState();
@@ -113,9 +119,10 @@ describe('car step', () => {
     back.airborne = true;
     back.y = 3;
     back.vy = 0;
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < 120 && back.airborne; i++) {
       stepCar(back, createInput(), sky, carStats('rookie'), SIM_DT);
       expect(back.falling).toBe(false);
+      expect(back.events & CarEvent.CRASH).toBe(0); // lands inside: no crash
     }
     expect(back.airborne).toBe(false);
     expect(Math.abs(back.d)).toBeLessThan(9);

@@ -207,6 +207,22 @@ function wallImpact(c: CarState, into: number, dt: number, side: number): void {
   if (c.drifting && impact > 5) endDrift(c);
 }
 
+/**
+ * A flying car that comes down with its side over the barrier (`over`: 0 just touching .. 0.5 half the car) hits
+ * it and is thrown back onto the road: always a crash, losing 45-65% of its speed, swung away from the wall.
+ */
+function barrierLanding(c: CarState, over: number, side: number): void {
+  const k = Math.min(1, over * 2);
+  const impact = Math.max(CRASH_IMPACT + 2, Math.abs(c.v) * (0.3 + 0.3 * k));
+  c.v *= 0.55 - 0.2 * k;
+  c.vd = 0;
+  swing(c, -side * (0.15 + 0.15 * k), 0.45 + 0.25 * k);
+  c.slowTime = Math.max(c.slowTime, 0.6 + 0.4 * k);
+  c.events |= CarEvent.CRASH | CarEvent.WALL | (side > 0 ? CarEvent.HIT_RIGHT : 0);
+  c.eventStrength = Math.max(c.eventStrength, impact);
+  if (c.drifting) endDrift(c);
+}
+
 /** Turn the car to heading `to` (yawOffset) over `time` seconds, easing out. */
 function swing(c: CarState, to: number, time: number): void {
   c.swingTo = to;
@@ -347,6 +363,11 @@ export function stepCar(c: CarState, input: Input, track: Track, stats: CarStats
     } else if (c.airborne && !holds && Math.abs(c.d) > S.width / 2) {
       // Came down to the barrier's height with its middle outside it: off the track.
       startFall(c, c.vy);
+    } else if (c.airborne && !holds && Math.abs(prevD) > halfW) {
+      // Came down half over the barrier (only a car above its top gets there): it lands on it and is thrown back
+      // onto the road, a crash (user), the harder the further over it was.
+      c.d = side * halfW;
+      barrierLanding(c, (Math.abs(prevD) - halfW) / (2 * K.CAR_HALF_WIDTH), side);
     } else {
       c.d = side * halfW;
       wallImpact(c, into, dt, side);
