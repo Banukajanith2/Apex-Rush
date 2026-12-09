@@ -1066,7 +1066,8 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
     // (it burned white 1.6 m under a light over the beam).
     for (const sx of [-1, 1]) spot(pt(1.2, sx * (ghw - 0.7), 8.35), pt(0, sx * ghw * 0.45, 0), START_LUX * 3, 0.5, 8, 0.5);
     const towerS = -GRID_FRONT - GRID_SPACING * 1.1;
-    for (const [s0, side] of [[towerS, 1], [towerS, -1]] as const) {
+    // The towers are brought in for night races only (user): none by day or at dusk.
+    for (const [s0, side] of sky.lampsOn && !sky.sky ? ([[towerS, 1], [towerS, -1]] as const) : []) {
       const s = (s0 + L) % L;
       const hw = hwAt(s);
       const m = at(s, side * (hw + 2.3), KERB_H, side > 0 ? Math.PI : 0);
@@ -1172,7 +1173,8 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
           uv.setXY(i, (col + u) / 4, (1 - row + uv.getY(i)) / 2);
         }
         if (mirror) g.rotateY(Math.PI);
-        g.translate(0, 0, mirror ? -0.012 : 0.012);
+        // Both faces in front of the post (radius 0.038), which then stands behind the plate.
+        g.translate(0, 0, mirror ? 0.046 : 0.058);
         return g;
       };
       instanced(plane(false), fm, signs[k]!);
@@ -1234,8 +1236,9 @@ export function buildDowntown(scene: THREE.Scene, track: Track, theme: ThemeStyl
           putF(h < 0.5 ? 'hydrant' : 'hydrant-aged', at(s, side * (hw + 0.6), KERB_H, side > 0 ? Math.PI / 2 : -Math.PI / 2));
         } else if (roll < 0.9 && free(s, side, 1.2, 'wall')) {
           take(s, side, 1.2, 'wall');
-          // Back to the buildings, facing the street (the slats' back is on their -z).
-          const m = at(s, side * (hw + sw - 0.7), KERB_H, side > 0 ? Math.PI / 2 : -Math.PI / 2);
+          // Back to the buildings, facing the street (the slats' back is on their -z; local +z must point at the road,
+          // i.e. -side: the first version had them facing the wall, user).
+          const m = at(s, side * (hw + sw - 0.7), KERB_H, side > 0 ? -Math.PI / 2 : Math.PI / 2);
           putF('bench-frame', m);
           putF('bench', m.clone().multiply(new THREE.Matrix4().makeTranslation(1.16, 0, 0)));
         }
