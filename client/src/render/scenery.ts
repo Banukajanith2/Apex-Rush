@@ -259,7 +259,9 @@ export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sk
   const lampHead = new THREE.BoxGeometry(0.9, 0.16, 0.36).translate(-2.5, 9.15, 0);
   const steel = new THREE.MeshStandardMaterial({ color: theme.steel, metalness: 0.8, roughness: 0.45 });
   const on = sky.lampsOn;
-  const headMat = new THREE.MeshBasicMaterial({ color: on ? new THREE.Color(0xffe2b0).multiplyScalar(5) : new THREE.Color(0x8a8d92), toneMapped: !on });
+  // Frostpeak (winter, user): off by day, lit at dusk but softer than at night (dusk keeps its sky light), full at night.
+  const level = theme.scenery === 'winter' && sky.sky ? 0.45 : 1;
+  const headMat = new THREE.MeshBasicMaterial({ color: on ? new THREE.Color(0xffe2b0).multiplyScalar(5 * level) : new THREE.Color(0x8a8d92), toneMapped: !on });
   const poles = new THREE.InstancedMesh(pole, steel, spots.length);
   const arms = new THREE.InstancedMesh(arm, steel, spots.length);
   const heads = new THREE.InstancedMesh(lampHead, headMat, spots.length);
@@ -291,7 +293,7 @@ export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sk
     // Pools of light on the asphalt.
     const dot = haloTexture();
     const pg = new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2);
-    const pm = new THREE.MeshBasicMaterial({ map: dot, color: new THREE.Color(0xffc98a).multiplyScalar(0.35), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
+    const pm = new THREE.MeshBasicMaterial({ map: dot, color: new THREE.Color(0xffc98a).multiplyScalar(0.35 * level), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 });
     const pools = new THREE.InstancedMesh(pg, pm, pool.length);
     pool.forEach((p, i) => {
       sampleTrack(track, spots[i]!.s, S);

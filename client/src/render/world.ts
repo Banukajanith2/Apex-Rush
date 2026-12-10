@@ -92,11 +92,13 @@ export function buildWorld(
 
   const valley = theme.scenery === 'valley';
   const canyon = theme.scenery === 'canyon';
-  // On real ground (terrain.ts): valley or canyon.
-  const land = valley || canyon;
+  const winter = theme.scenery === 'winter';
+  // On real ground (terrain.ts): valley, canyon or the winter pass.
+  const land = valley || canyon || winter;
   const harbourSet = theme.scenery === 'harbour';
   // Valley tracks reflect green-brown ground, the canyon red earth, the harbour dark sea water, the rest a cloud sea.
-  const envGround = valley ? (sky.sky ? 0x3d4632 : 0x0c0f0c) : canyon ? (sky.sky ? 0x6a3f2a : 0x100a08) : harbourSet ? (sky.sky ? 0x1a2830 : 0x05080b) : undefined;
+  // Winter: snow under the sky (bright by day, blue-grey at night).
+  const envGround = winter ? (sky.sky ? 0xb8c3cf : 0x1a2130) : valley ? (sky.sky ? 0x3d4632 : 0x0c0f0c) : canyon ? (sky.sky ? 0x6a3f2a : 0x100a08) : harbourSet ? (sky.sky ? 0x1a2830 : 0x05080b) : undefined;
   let env = skyEnvironment(renderer, sky, envGround, photo);
   // Photo not loaded yet: reflections and fog are redone once it is (see update).
   let photoPending = !!photo && !photoSkyReady(photo);

@@ -1,4 +1,4 @@
-import { preloadCanyonSkies, preloadPhotoSkies } from './photoSky';
+import { preloadCanyonSkies, preloadPhotoSkies, preloadWinterSkies } from './photoSky';
 import { DETAIL_TEXTURES, ROAD_TEXTURES, preloadDetail } from './photoDetail';
 import * as THREE from 'three';
 import { KICKER_TEXTURES } from './kickers';
@@ -81,6 +81,7 @@ export function preloadEnv(): void {
     preloadCanyonSkies();
     for (const f of cityTextures()) envTexture(f);
     void loadEnvPack('dress').catch(() => undefined);
+    preloadWinterSkies();
   };
   void loadEnvPack().then(canyon, canyon);
   for (const f of TERRAIN_TEXTURES) envTexture(f);
@@ -168,7 +169,8 @@ export function envFilesReady(files: readonly string[], onEach?: (file: string) 
 export function trackAssets(scenery: string, photoSkyFile: string | null): { pack: PackName | null; files: string[] } {
   // Every track has kickers and the photo asphalt.
   const sky = [...(photoSkyFile ? [photoSkyFile] : []), ...KICKER_TEXTURES, ...ROAD_TEXTURES];
-  if (scenery === 'valley') return { pack: 'env', files: [...TERRAIN_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
+  // Winter builds the valley's ground and trees until its own (Frostpeak step 3).
+  if (scenery === 'valley' || scenery === 'winter') return { pack: 'env', files: [...TERRAIN_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
   if (scenery === 'canyon') return { pack: 'canyon', files: [...CANYON_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
   if (scenery === 'street') return { pack: 'dress', files: [...cityTextures(), ...sky] };
   return { pack: null, files: sky };

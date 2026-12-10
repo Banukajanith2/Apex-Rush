@@ -38,12 +38,26 @@ export const CANYON_SKIES: Partial<Record<TimeOfDay, PhotoSky>> = {
 };
 
 /**
+ * Frostpeak (winter): a clear, cold mountain day, a blue-hour dusk, and the only photographed night sky (stars and the
+ * Milky Way over our own moonlit gradient: `tools/skybake.py --regrade --flat-below 6`). Baked by tools/skybake.py.
+ */
+export const WINTER_SKIES: Partial<Record<TimeOfDay, PhotoSky>> = {
+  // Pizzo Pernice (Pure Sky), Poly Haven.
+  day: { file: 'winter/sky-day.jpg', sunU: 0.6007, sunElev: 53.1, minElev: -8, gain: 1.25, envGain: 4.4 },
+  // Qwantani Dusk 1 (Pure Sky), Poly Haven: the sun sits behind a cloud just over the horizon (the glow over it reads ~20 deg).
+  dusk: { file: 'winter/sky-dusk.jpg', sunU: 0.5946, sunElev: 10, minElev: -8, gain: 1.1, envGain: 2 },
+  // Qwantani Night (Pure Sky), Poly Haven, regraded.
+  night: { file: 'winter/sky-night.jpg', sunU: 0.5, sunElev: 40, minElev: -8, gain: 0.09, envGain: 1.5 },
+};
+
+/**
  * The photographed sky for a track's scenery and time, if it has one. The valley and the canyon use photos at day and
  * dusk; by day the open tracks (harbour, mesas) use one too: the simulated sky's pale horizon and matching fog washed
  * their long views over the water / cloud sea to white. Downtown's streets hide the horizon.
  */
 export function photoSkyFor(scenery: string, time: TimeOfDay): PhotoSky | undefined {
   if (scenery === 'canyon') return CANYON_SKIES[time];
+  if (scenery === 'winter') return WINTER_SKIES[time];
   if (scenery === 'valley' || (time === 'day' && (scenery === 'harbour' || scenery === 'mesas'))) return PHOTO_SKIES[time];
   return undefined;
 }
@@ -74,6 +88,10 @@ export function preloadPhotoSkies(): void {
 
 export function preloadCanyonSkies(): void {
   for (const p of Object.values(CANYON_SKIES)) if (p) photoSkyTexture(p);
+}
+
+export function preloadWinterSkies(): void {
+  for (const p of Object.values(WINTER_SKIES)) if (p) photoSkyTexture(p);
 }
 
 /** A camera-centred dome drawing the photo (behind everything, like the physical sky). */

@@ -538,30 +538,137 @@ export function trackCards(ctx: MenuCtx, current: string, onPick: (id: string) =
   return wrap;
 }
 
+/** Picker art per track: a race shot behind the stage and the tiles (Frostpeak has none yet: its gradient shows). */
+const TRACK_SHOTS: Record<string, string> = { skyline: 'shot-06', neon: 'shot-07', sunset: 'shot-03', downtown: 'shot-05' };
+const TRACK_TAGS: Record<string, string> = {
+  skyline: 'Mountain valley', neon: 'Harbour docks', sunset: 'Desert canyon', downtown: 'City streets', frostpeak: 'Snowy mountain pass',
+};
+
+interface TrackFacts { km: string; climb: number; jumps: number; extra: string }
+const factCache = new Map<string, TrackFacts>();
+function trackFacts(id: string): TrackFacts {
+  const hit = factCache.get(id);
+  if (hit) return hit;
+  const track = buildTrack(getTrackDef(id), { reversed: false, hazardDensity: 0, seed: 1 });
+  const f = createSample();
+  let lo = Infinity, hi = -Infinity;
+  for (let d = 0; d < track.length; d += 10) {
+    sampleTrack(track, d, f);
+    lo = Math.min(lo, f.py);
+    hi = Math.max(hi, f.py);
+  }
+  const extra = track.loops.length ? `${track.loops.length} loop${track.loops.length > 1 ? 's' : ''}` : track.tunnels.length ? 'Tunnel' : track.gaps.length ? `${track.gaps.length} gaps` : '';
+  const facts = { km: (track.length / 1000).toFixed(2), climb: Math.round(hi - lo), jumps: track.jumps.filter((j) => j.d0 === undefined).length, extra };
+  factCache.set(id, facts);
+  return facts;
+}
+
+function shotStyle(id: string): string {
+  const shot = TRACK_SHOTS[id];
+  return shot ? `background-image: url("${import.meta.env.BASE_URL}img/loading/${shot}.jpg")` : '';
+}
+
+/**
+ * Event screen track picker (Quick Race, Time Trial): a big showcase of the chosen track (race shot, glowing
+ * outline, name, facts) over a strip of track tiles. `chips(id)` adds the mode's own facts (best lap, time).
+ */
+function trackStage(ctx: MenuCtx, current: string, onPick: (id: string) => void, chips: (id: string) => [string, string][]): { el: HTMLElement; refresh: () => void } {
+  const s = ctx.save;
+  let cur = current;
+  const bg = h('div', { class: 'ev-bg' });
+  const map = h('div', { class: 'ev-map' });
+  const num = h('div', { class: 'ev-num' });
+  const name = h('div', { class: 'ev-name' });
+  const tag = h('div', { class: 'ev-tag' });
+  const facts = h('div', { class: 'ev-facts' });
+  const stage = h('div', { class: 'ev-stage' }, bg, h('div', { class: 'ev-shade' }), map,
+    h('div', { class: 'ev-title' }, num, name, tag), facts);
+  const fact = (label: string, value: string): HTMLElement => h('div', { class: 'ev-fact' }, h('b', null, value), h('span', null, label));
+  const show = (id: string, animate: boolean): void => {
+    const t = TRACKS.find((x) => x.id === id)!;
+    const f = trackFacts(id);
+    stage.style.setProperty('--tc', TRACK_COLORS[id]!);
+    bg.className = `ev-bg tc-art ${id}`;
+    bg.setAttribute('style', shotStyle(id));
+    map.innerHTML = trackOutline(id);
+    map.querySelector('path')?.setAttribute('pathLength', '1');
+    num.textContent = `${String(TRACKS.indexOf(t) + 1).padStart(2, '0')} / ${String(TRACKS.length).padStart(2, '0')}`;
+    name.textContent = t.name;
+    tag.textContent = TRACK_TAGS[id] ?? '';
+    facts.replaceChildren(
+      fact('Length', `${f.km} km`), ...(f.climb >= 5 ? [fact('Climb', `${f.climb} m`)] : []), fact('Jumps', String(f.jumps)),
+      ...(f.extra ? [fact('Feature', f.extra)] : []),
+      ...chips(id).map(([l, v]) => fact(l, v)),
+    );
+    if (animate) {
+      stage.classList.remove('swap');
+      void stage.offsetWidth;
+      stage.classList.add('swap');
+    }
+  };
+  const strip = h('div', { class: 'ev-strip' });
+  TRACKS.forEach((t, i) => {
+    const unlocked = trackUnlocked(s, t.id);
+    const tile = h('button', { class: `ev-tile${t.id === cur ? ' sel' : ''}${unlocked ? '' : ' locked'}`, 'data-nav': true, disabled: !unlocked, style: `--tc:${TRACK_COLORS[t.id]}; --i:${i}` },
+      h('div', { class: `ev-tile-art tc-art ${t.id}`, style: shotStyle(t.id) }),
+      h('div', { class: 'ev-tile-map', html: trackOutline(t.id) }),
+      h('div', { class: 'ev-tile-name' }, t.name),
+      unlocked ? null : h('div', { class: 'ev-tile-lock' }, svgEl(ICONS.lock), ` Level ${TRACK_UNLOCK_LEVEL[t.id]}`),
+    );
+    tile.addEventListener('click', () => {
+      if (t.id === cur) return;
+      ctx.audio.click();
+      strip.querySelectorAll('.ev-tile').forEach((c) => c.classList.remove('sel'));
+      tile.classList.add('sel');
+      cur = t.id;
+      onPick(t.id);
+      show(t.id, true);
+    });
+    strip.append(tile);
+  });
+  show(cur, false);
+  return { el: h('div', { class: 'ev-left' }, stage, strip), refresh: () => show(cur, false) };
+}
+
+/** An option block on the event screen: label above its control. */
+function evOpt(label: string, control: Node): HTMLElement {
+  return h('div', { class: 'ev-opt' }, h('div', { class: 'label' }, label), control);
+}
+
 export function quickRace(ctx: MenuCtx): void {
   const o: QuickOptions = { trackId: 'skyline', laps: 2, difficulty: 'normal', timeOfDay: 'day', reversed: false };
   const def = (id: string): TimeOfDay => TRACKS.find((t) => t.id === id)!.defaultTime;
   o.timeOfDay = def(o.trackId);
   const timeSeg = h('div');
+  let stage: { refresh: () => void } | null = null;
   const renderTime = (): void => {
-    timeSeg.replaceChildren(segmented<TimeOfDay>(ctx, [{ value: 'day', label: 'Day' }, { value: 'dusk', label: 'Dusk' }, { value: 'night', label: 'Night' }], o.timeOfDay, (v) => (o.timeOfDay = v)));
+    timeSeg.replaceChildren(segmented<TimeOfDay>(ctx, [{ value: 'day', label: 'Day' }, { value: 'dusk', label: 'Dusk' }, { value: 'night', label: 'Night' }], o.timeOfDay, (v) => {
+      o.timeOfDay = v;
+      stage?.refresh();
+    }));
   };
   renderTime();
-  const el = h('div', { class: 'screen setup' },
+  const st = trackStage(ctx, o.trackId, (id) => {
+    o.trackId = id;
+    o.timeOfDay = def(id);
+    renderTime();
+  }, () => [['Time', TIME_LABEL[o.timeOfDay]]]);
+  stage = st;
+  const el = h('div', { class: 'screen setup event' },
     header(ctx, 'Quick Race', () => mainMenu(ctx)),
-    h('div', { class: 'setup-body panel' },
-      trackCards(ctx, o.trackId, (id) => {
-        o.trackId = id;
-        o.timeOfDay = def(id);
-        renderTime();
-      }, (id) => `${TRACKS.find((t) => t.id === id)!.defaultTime === 'night' ? 'Night' : 'Classic'} theme`),
-      row('Laps', segmented(ctx, [1, 2, 3].map((n) => ({ value: n, label: String(n) })), o.laps, (v) => (o.laps = v))),
-      row('Opponents', segmented<Difficulty>(ctx, [{ value: 'easy', label: 'Easy' }, { value: 'normal', label: 'Normal' }, { value: 'hard', label: 'Hard' }], o.difficulty, (v) => (o.difficulty = v))),
-      row('Time of day', timeSeg),
-      row('Direction', segmented(ctx, [{ value: 0, label: 'Forward' }, { value: 1, label: 'Reverse' }], 0, (v) => (o.reversed = v === 1))),
-      h('div', { class: 'setup-foot' },
-        h('div', { class: 'dim' }, `Car: ${getCarDef(ctx.save.selectedCar).name}. Earn coins from pickups and placing.`),
-        btn(ctx, 'Race', () => ctx.startQuick(o), { icon: ICONS.play, cls: 'primary', auto: true }),
+    h('div', { class: 'ev-body' },
+      st.el,
+      h('div', { class: 'ev-side panel' },
+        h('div', { class: 'ev-side-head' }, 'Race setup'),
+        evOpt('Laps', segmented(ctx, [1, 2, 3].map((n) => ({ value: n, label: String(n) })), o.laps, (v) => (o.laps = v))),
+        evOpt('Opponents', segmented<Difficulty>(ctx, [{ value: 'easy', label: 'Easy' }, { value: 'normal', label: 'Normal' }, { value: 'hard', label: 'Hard' }], o.difficulty, (v) => (o.difficulty = v))),
+        evOpt('Time of day', timeSeg),
+        evOpt('Direction', segmented(ctx, [{ value: 0, label: 'Forward' }, { value: 1, label: 'Reverse' }], 0, (v) => (o.reversed = v === 1))),
+        h('div', { class: 'ev-go' },
+          h('div', { class: 'ev-car' }, h('span', { class: 'label' }, 'Your car'), h('b', null, getCarDef(ctx.save.selectedCar).name)),
+          h('div', { class: 'dim' }, 'Earn coins from pickups and placing.'),
+          btn(ctx, 'Race', () => ctx.startQuick(o), { icon: ICONS.play, cls: 'primary wide', auto: true }),
+        ),
       ),
     ),
   );
@@ -578,16 +685,23 @@ export function timeTrial(ctx: MenuCtx): void {
     ghostInfo.textContent = g ? `Ghost: ${fmtTime(g.lapTime)} in the ${getCarDef(g.carId).name}` : 'No ghost yet. Set a lap to create one.';
   };
   update();
-  const el = h('div', { class: 'screen setup' },
+  const st = trackStage(ctx, trackId, (id) => {
+    trackId = id;
+    update();
+  }, (id) => [['Best lap', s.bestLaps[id] ? fmtTime(s.bestLaps[id]!) : '--:--']]);
+  const el = h('div', { class: 'screen setup event' },
     header(ctx, 'Time Trial', () => mainMenu(ctx)),
-    h('div', { class: 'setup-body panel' },
-      trackCards(ctx, trackId, (id) => {
-        trackId = id;
-        update();
-      }, (id) => (s.bestLaps[id] ? `Best lap ${fmtTime(s.bestLaps[id]!)}` : 'No time set')),
-      row('Race your ghost', toggle(ctx, ghost, (v) => (ghost = v))),
-      h('div', { class: 'tt-note' }, ghostInfo, h('div', { class: 'dim' }, '3 laps, no opponents. Your best lap is saved as a ghost. A new personal best pays a bonus.')),
-      h('div', { class: 'setup-foot' }, h('div'), btn(ctx, 'Start', () => ctx.startTimeTrial(trackId, ghost), { icon: ICONS.play, cls: 'primary', auto: true })),
+    h('div', { class: 'ev-body' },
+      st.el,
+      h('div', { class: 'ev-side panel' },
+        h('div', { class: 'ev-side-head' }, 'Time trial'),
+        evOpt('Race your ghost', toggle(ctx, ghost, (v) => (ghost = v))),
+        h('div', { class: 'tt-note' }, ghostInfo, h('div', { class: 'dim' }, '3 laps, no opponents. Your best lap is saved as a ghost. A new personal best pays a bonus.')),
+        h('div', { class: 'ev-go' },
+          h('div', { class: 'ev-car' }, h('span', { class: 'label' }, 'Your car'), h('b', null, getCarDef(s.selectedCar).name)),
+          btn(ctx, 'Start', () => ctx.startTimeTrial(trackId, ghost), { icon: ICONS.play, cls: 'primary wide', auto: true }),
+        ),
+      ),
     ),
   );
   ctx.show(el, () => mainMenu(ctx));

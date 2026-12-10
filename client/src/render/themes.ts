@@ -22,8 +22,9 @@ export interface ThemeStyle {
    * 'street': ground-level city streets (kerbs, pavements, buildings on both sides; see downtown.ts).
    * 'valley': real ground under the deck, forest, rocks, a lake and mountains (see terrain.ts).
    * 'canyon': real ground too, desert: red rock walls, mesas, dry riverbeds, scrub and dead wood (terrain.ts, canyon.ts).
+   * 'winter': real ground, a snowy mountain pass (Frostpeak). Until its own ground (step 3) it builds the valley's.
    */
-  scenery: 'harbour' | 'mesas' | 'street' | 'valley' | 'canyon';
+  scenery: 'harbour' | 'mesas' | 'street' | 'valley' | 'canyon' | 'winter';
   /** Road roughness (lower = wetter, more reflective). */
   roadRough: number;
 }
@@ -114,7 +115,7 @@ export const THEMES: Record<ThemeId, ThemeStyle> = {
     scenery: 'street',
     roadRough: 0.8,
   },
-  // Frostpeak Pass. Placeholder until step 2 (own 'winter' scenery): the valley look with cold colours.
+  // Frostpeak Pass: a cold, slightly darker asphalt, white/red kerbs, cold LEDs.
   winter: {
     asphalt: 0x37393d,
     paint: 0xe9ebee,
@@ -125,7 +126,7 @@ export const THEMES: Record<ThemeId, ThemeStyle> = {
     rumbleA: 0xb8302a,
     rumbleB: 0xeef0f2,
     hazard: 'cone',
-    scenery: 'valley',
+    scenery: 'winter',
     roadRough: 0.86,
   },
 };
@@ -192,7 +193,7 @@ export const SKIES: Record<TimeOfDay, SkyStyle> = {
 
 /** Tracks on real ground (terrain.ts): tyre walls, photo detail on the road, grandstands, roadside chevrons. */
 export function onGround(theme: ThemeStyle): boolean {
-  return theme.scenery === 'valley' || theme.scenery === 'canyon';
+  return theme.scenery === 'valley' || theme.scenery === 'canyon' || theme.scenery === 'winter';
 }
 
 /** Whether the road is wet: the Neon theme always, the valley at night (a rain-washed mountain road under the lamps). */

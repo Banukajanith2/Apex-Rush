@@ -17,8 +17,8 @@ test('title screen, menu, quick race, results', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/');
 
-  // Title screen: wait for the loading bar, then any key opens the menu.
-  await expect(page.locator('.mm-press')).toContainText('Press any key', { timeout: 60_000 });
+  // Title screen: wait for the loading bar (it also builds the 3 menu maps: slow on SwiftShader), then any key opens the menu.
+  await expect(page.locator('.mm-press')).toContainText('Press any key', { timeout: 150_000 });
   await page.keyboard.press('Space');
   const quick = page.locator('.mm-item', { hasText: 'Quick Race' });
   await expect(quick).toBeVisible();
