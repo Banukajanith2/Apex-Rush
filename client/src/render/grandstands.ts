@@ -439,6 +439,7 @@ export function addGrandstands(
   disp.push(bodyGeo, headGeo, seatGeo);
 
   const garlands: { len: number; at: (a: number) => THREE.Vector3 }[] = [];
+  const lips: { len: number; at: (a: number) => THREE.Vector3 }[] = [];
   const seats: THREE.Matrix4[] = [];
   const seatCols: THREE.Color[] = [];
   const bodies: THREE.Matrix4[] = [];
@@ -572,6 +573,9 @@ export function addGrandstands(
       const gy = roofY + (over / 2) * 0.05 - 0.25 - 0.45;
       const gb = frontEdge - 0.2;
       garlands.push({ len: p.len + 1.6, at: (a: number) => at(p, a - 0.8, gb, gy) });
+      // The roof lip above the fascia: a second, straight string of warm lights runs along it.
+      const ly = roofY + (over / 2) * 0.05 - 0.25 + 0.5;
+      lips.push({ len: p.len + 1.6, at: (a: number) => at(p, a - 0.8, frontEdge - 0.16, ly) });
     }
     const strip = new THREE.BoxGeometry(p.len - 1, 0.06, 0.25);
     strip.applyMatrix4(new THREE.Matrix4().makeBasis(p.along, up, p.out.clone().negate()));
@@ -663,6 +667,68 @@ export function addGrandstands(
       ballMat.customProgramCacheKey = () => 'tint-emissive';
       disp.push(geo, mat, ballGeo, ballMat);
       inst(ballGeo, ballMat, balls, ballCols, false);
+    }
+
+    // Warm fairy lights: wound round every garland swag and strung along the roof lip above the fascia. Dim by day,
+    // softer at dusk, full at night; each bulb twinkles slowly on its own beat.
+    const fairy: THREE.Matrix4[] = [];
+    const one = new THREE.Quaternion();
+    const unit = new THREE.Vector3(1, 1, 1);
+    for (const g of garlands) {
+      const n = Math.max(1, Math.round(g.len / 4));
+      const per = Math.round(g.len / n / 0.3);
+      for (let i = 0; i < n; i++) {
+        for (let k = 0; k < per; k++) {
+          const t = k / per;
+          const a = (i + t) * (g.len / n);
+          const ang = k * 2.3;
+          const pt = g.at(a);
+          pt.y += -0.32 * Math.sin(Math.PI * t) + Math.sin(ang) * 0.085;
+          // Round the tube: the sideways part goes towards / away from the road (any horizontal normal reads the same).
+          const side = g.at(Math.min(g.len, a + 0.1)).sub(g.at(Math.max(0, a - 0.1))).normalize();
+          pt.addScaledVector(new THREE.Vector3(-side.z, 0, side.x), Math.cos(ang) * 0.085);
+          fairy.push(new THREE.Matrix4().compose(pt, one, unit));
+        }
+      }
+    }
+    for (const g of lips) {
+      const n = Math.max(1, Math.round(g.len / 1.8));
+      const per = 5;
+      for (let i = 0; i < n; i++) {
+        for (let k = 0; k < per; k++) {
+          const t = (k + 0.5) / per;
+          const pt = g.at((i + t) * (g.len / n));
+          pt.y -= 0.07 * Math.sin(Math.PI * t);
+          fairy.push(new THREE.Matrix4().compose(pt, one, unit));
+        }
+      }
+    }
+    if (fairy.length) {
+      const lit = night ? (sky.sky ? 2.2 : 3.4) : 0.25;
+      const fGeo = new THREE.SphereGeometry(0.05, 6, 4);
+      const fMat = new THREE.MeshStandardMaterial({ color: 0xfff1cf, roughness: 0.4, emissive: 0xffc977, emissiveIntensity: lit });
+      fMat.onBeforeCompile = (sh) => {
+        sh.uniforms['wTime'] = timeU;
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nuniform float wTime;\nvarying float vTw;')
+          .replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+            vec3 wO = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+            float wPh = fract(sin(dot(wO.xz + wO.y, vec2(12.9898, 78.233))) * 43758.5453);
+            vTw = 0.45 + 0.55 * smoothstep(-0.6, 0.6, sin(wTime * (0.9 + 0.8 * wPh) + wPh * 6.2832));`,
+          );
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying float vTw;')
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vTw;');
+      };
+      fMat.customProgramCacheKey = () => 'stand-fairy';
+      disp.push(fGeo, fMat);
+      const im = new THREE.InstancedMesh(fGeo, fMat, fairy.length);
+      fairy.forEach((m, i) => im.setMatrixAt(i, m));
+      im.computeBoundingSphere();
+      im.name = 'stand-fairy';
+      scene.add(im);
     }
   }
 
