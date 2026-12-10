@@ -19,7 +19,7 @@ const SAG = 0.14;
 /** Bulbs per span between posts (none at the posts). */
 const PER_SPAN = 6;
 /** Bulb scale over the baked size (~5 cm long): a C9-sized bulb. */
-const BULB_SCALE = 2.4;
+const BULB_SCALE = 3.2;
 const CHUNK = 60;
 const WREATH_STEP = 104;
 const WREATH_SCALE = 1.0;
