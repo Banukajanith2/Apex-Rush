@@ -22,6 +22,9 @@ const BOOST = spec({ color: 0x52f2ff, life: 0.35, size0: 0.5, size1: 0.1, alpha:
 const FIRE_FLASH = spec({ color: 0xff8a30, life: 0.09, size0: 1.8, size1: 0.6, alpha: 0.9, drag: 12 });
 const FIRE_CORE = spec({ color: 0xfff2c8, life: 0.06, size0: 1.1, size1: 0.4, alpha: 1, drag: 12 });
 const WALL_DUST = spec({ color: 0xa8a296, life: 1.2, size0: 0.8, size1: 3.4, alpha: 0.29, gravity: -0.4, drag: 2.4 });
+// Frostpeak's edge snow (render/roadSnow.ts): chunks thrown up and back that fall, and a fine powder cloud.
+const SNOW_SPRAY = spec({ color: 0xe6ebf2, life: 0.8, size0: 0.45, size1: 1.8, alpha: 0.7, gravity: 6, drag: 3.2 });
+const SNOW_POWDER = spec({ color: 0xe2e8f0, life: 1.3, size0: 1.0, size1: 4.2, alpha: 0.32, gravity: -0.2, drag: 2.8 });
 const CRASH_SMOKE = spec({ color: 0xd0ced4, life: 1.3, size0: 0.8, size1: 3.6, alpha: 0.26, gravity: -1.2, drag: 2.2 });
 /** Bits of plastic, carbon, glass and trim (the car's own paint is added per car). */
 const DEBRIS_COLORS = [0x1a1b1e, 0x2c2e33, 0x4a4d52, 0x9fb7c4, 0x0e0f10];
@@ -33,7 +36,7 @@ const _back = new THREE.Vector3();
 
 export class Effects {
   /** Smoke and dust: billowy puffs from a 2x2 atlas, each turning slowly. */
-  readonly smoke = new ParticleSystem(900, false, smokeAtlasTexture(), 2);
+  readonly smoke = new ParticleSystem(1400, false, smokeAtlasTexture(), 2);
   readonly glow = new ParticleSystem(1800, true);
   /** Debris from wall hits: 3D shards that tumble, bounce on the road and shrink away. */
   readonly debris = new Debris(360);
@@ -79,7 +82,16 @@ export class Effects {
   /** Crash dust and smoke are unlit sprites: dim them at dusk and night so they don't glow white in the dark. */
   private wallDust = WALL_DUST;
   private crashSmokeFx = CRASH_SMOKE;
+  private snowSpray = SNOW_SPRAY;
+  private snowPowder = SNOW_POWDER;
+  /** Frostpeak: is (s, d) in the edge snow? */
+  private snowAt: ((s: number, d: number) => boolean) | null = null;
+  setSnow(fn: ((s: number, d: number) => boolean) | null): void {
+    this.snowAt = fn;
+  }
   setLight(k: number): void {
+    this.snowSpray = { ...SNOW_SPRAY, color: SNOW_SPRAY.color.clone().multiplyScalar(Math.max(0.35, k)) };
+    this.snowPowder = { ...SNOW_POWDER, color: SNOW_POWDER.color.clone().multiplyScalar(Math.max(0.35, k)) };
     this.wallDust = { ...WALL_DUST, color: WALL_DUST.color.clone().multiplyScalar(k) };
     this.crashSmokeFx = { ...CRASH_SMOKE, color: CRASH_SMOKE.color.clone().multiplyScalar(k) };
   }
@@ -116,14 +128,35 @@ export class Effects {
       const sliding = grounded && (st.drifting || Math.abs(st.slip) > 0.15) && st.v > 12;
       // Rubber: darker the harder the car slides (a full drift near the maximum).
       const rubber = st.drifting ? 0.7 + Math.min(0.3, Math.abs(st.slip)) : Math.min(1, Math.abs(st.slip) * 2.2);
+      const f = view.frame;
       view.model.rearContacts.forEach((c, k) => {
         const trail = this.trails[i]![k]!;
+        // A wheel in the edge snow: snow spray instead of smoke, and only a faint mark in the slush.
+        let inSnow = false;
+        if (this.snowAt && grounded) {
+          _v.copy(c).applyMatrix4(m);
+          const wd = (_v.x - f.px) * f.rx + (_v.y - f.py) * f.ry + (_v.z - f.pz) * f.rz;
+          inSnow = this.snowAt(st.s, wd);
+          if (inSnow && st.v > 5) {
+            const kick = Math.min(1, st.v / 35) * (sliding ? 1.6 : 1);
+            if (this.chance(0.75 * kick)) {
+              // Thrown up off the tyre: keeps much of the car's speed, then drags to a stop behind it.
+              const sp = st.v * (0.45 + Math.random() * 0.25);
+              const out = (wd >= 0 ? 1 : -1) * (1 + Math.random() * 3);
+              this.smoke.emit(_v.x, _v.y + 0.15, _v.z, -_back.x * sp + f.rx * out, 2.5 + Math.random() * 3.5, -_back.z * sp + f.rz * out, this.snowSpray);
+            }
+            if (this.chance(0.3 * kick)) {
+              const sp = st.v * (0.35 + Math.random() * 0.2);
+              this.smoke.emit(_v.x, _v.y + 0.3, _v.z, -_back.x * sp + (Math.random() - 0.5) * 2, 0.8 + Math.random(), -_back.z * sp + (Math.random() - 0.5) * 2, this.snowPowder);
+            }
+          }
+        }
         if (sliding) {
           _v.copy(c).applyMatrix4(m);
-          this.marks.add(i * 2 + k, _w.copy(_v).addScaledVector(view.up, 0.015), _side, rubber);
+          this.marks.add(i * 2 + k, _w.copy(_v).addScaledVector(view.up, 0.015), _side, inSnow ? rubber * 0.3 : rubber);
           _w.copy(view.up).multiplyScalar(0.03);
           trail.add(_v.add(_w), _side, 0.18, st.drifting ? 1 : 0.5);
-          if (this.chance(0.5)) {
+          if (!inSnow && this.chance(0.5)) {
             this.smoke.emit(_v.x, _v.y + 0.2, _v.z, _back.x * 3 + (Math.random() - 0.5) * 2, 1 + Math.random(), _back.z * 3 + (Math.random() - 0.5) * 2, this.smokeFx[i]!);
           }
         } else {

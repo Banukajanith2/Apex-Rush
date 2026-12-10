@@ -14,6 +14,7 @@ import { addRoadDetail } from './roadDetail';
 import { addWetStreaks, type WetLight } from './wetStreaks';
 import { addRoadside } from './roadside';
 import { planGallery, buildGallery } from './gallery';
+import { buildRoadSnow } from './roadSnow';
 import { buildSnowfall, type Snowfall, type SnowLight } from './snowfall';
 import { buildVillage, planVillage, type Village } from './village';
 import { buildTerrain, type Terrain } from './terrain';
@@ -50,6 +51,8 @@ export interface World {
   sky: SkyStyle;
   /** Built with the Christmas decorations (December or the F3 season override). */
   festive: boolean;
+  /** Frostpeak: is (s, d) in the snow along the road edges (render/roadSnow.ts)? Null elsewhere. */
+  snowAt: ((s: number, d: number) => boolean) | null;
   lighting: Lighting;
   trackVisual: TrackVisual;
   coins: THREE.InstancedMesh;
@@ -152,6 +155,9 @@ export function buildWorld(
   scene.add(trackVisual.group);
   disposables.push(trackVisual);
   addRoadDetail(scene, track, theme, sky, disposables);
+  // Frostpeak: snow along the road edges (overlay, banks at the barrier foot, crest caps).
+  const roadSnow = winter ? buildRoadSnow(scene, track, sky, quality.scenery) : null;
+  if (roadSnow) disposables.push(roadSnow);
 
   const passBys: PassBy[] = [];
   let roadLamps: WetLight[] = [];
@@ -392,6 +398,7 @@ export function buildWorld(
     theme,
     sky,
     festive,
+    snowAt: roadSnow ? (s, d) => roadSnow.snowAt(s, d) : null,
     lighting,
     trackVisual,
     coins,
