@@ -14,7 +14,7 @@ import { addRoadDetail } from './roadDetail';
 import { addWetStreaks, type WetLight } from './wetStreaks';
 import { addRoadside } from './roadside';
 import { planGallery, buildGallery } from './gallery';
-import { buildSnowfall, type Snowfall } from './snowfall';
+import { buildSnowfall, type Snowfall, type SnowLight } from './snowfall';
 import { buildVillage, planVillage, type Village } from './village';
 import { buildTerrain, type Terrain } from './terrain';
 import { buildHarbour, type Harbour } from './harbour';
@@ -203,12 +203,17 @@ export function buildWorld(
     disposables.push(terrain);
     stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans);
     disposables.push(stands);
-    villageView = village ? buildVillage(scene, track, village, terrain.heightAt, sky, quality.shadowSize > 0, disposables) : null;
+    // Lights the falling snow catches: road lamps, porch lamps, the gallery mouths.
+    const snowLights: SnowLight[] = winter && sky.lampsOn
+      ? roadLamps.map((l) => ({ pos: l.pos, color: new THREE.Color(0xffc98a).multiplyScalar(sky.sky ? 0.6 : 1.4), radius: 12 }))
+      : [];
+    villageView = village ? buildVillage(scene, track, village, terrain.heightAt, sky, quality.shadowSize > 0, disposables, snowLights) : null;
+    if (gallery) disposables.push(buildGallery(scene, track, gallery, terrain.heightAt, sky, quality.shadowSize > 0, passBys, snowLights));
     if (winter) {
       snow = buildSnowfall(scene, track, sky, quality.scenery, track.tunnels, festive);
+      snow.addLights(snowLights);
       disposables.push(snow);
     }
-    if (gallery) disposables.push(buildGallery(scene, track, gallery, terrain.heightAt, sky, quality.shadowSize > 0, passBys));
   }
   if (valley && terrain) {
     // The city: a cluster of towers on the valley floor where the mountains open up.

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { SnowLight } from './snowfall';
 import { createSample, inRange, Rng, sampleTrack, type Range, type Track } from '@apex/shared';
 import type { SkyStyle } from './themes';
 import { envPackIfReady, envTexture, loadEnvPack, type EnvPack } from './envPack';
@@ -457,7 +458,7 @@ function gatePostGeometry(): THREE.BufferGeometry {
 }
 const GATEWAY = { scale: 0.85, len: 17.11 };
 
-export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan, heightAt: (x: number, z: number) => number, sky: SkyStyle, shadows: boolean, disp: Disp): Village {
+export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan, heightAt: (x: number, z: number) => number, sky: SkyStyle, shadows: boolean, disp: Disp, snowLights: SnowLight[] = []): Village {
   const group = new THREE.Group();
   group.name = 'village';
   scene.add(group);
@@ -698,6 +699,8 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
       snowMat?.color.multiplyScalar(0.4);
       if (washMat && snowMat) own.push(washMat, snowMat);
       porches.forEach((pl, i) => {
+        // Falling snow catches the lamp (render/snowfall.ts).
+        if (lampGain > 0) snowLights.push({ pos: pl.pos.clone().addScaledVector(pl.n, 0.3), color: new THREE.Color(1, 0.8, 0.4).multiplyScalar(night ? 1.2 : 0.7), radius: 4.5 });
         Q.setFromAxisAngle(UP, pl.yaw);
         const at = (dy: number, out: number): THREE.Vector3 => pl.pos.clone().addScaledVector(pl.n, out).setY(pl.pos.y + dy);
         caps.setMatrixAt(i, M.compose(at(0.16, 0.13), Q, one));

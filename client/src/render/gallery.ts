@@ -7,6 +7,7 @@ import { haloTexture } from './textures';
 import { snowOnTop } from './village';
 import { artRect, galleryArtTexture, POSTERS, TAGS, BANNERS } from './galleryArt';
 import { buildBoard } from './galleryBoard';
+import type { SnowLight } from './snowfall';
 
 /**
  * Frostpeak's snow-shed gallery (improvements.md "Frostpeak Pass"): an avalanche gallery over the tunnel range of the
@@ -280,6 +281,7 @@ export function buildGallery(
   sky: SkyStyle,
   shadows: boolean,
   pass: PassBy[],
+  snowLights: SnowLight[] = [],
 ): Gallery {
   const disp: Disp = [];
   const { span, hill } = plan;
@@ -489,6 +491,12 @@ export function buildGallery(
   for (let i = 0; i < colS.length - 1; i++) lampS.push((colS[i]! + colS[i + 1]!) / 2);
   const lit = sky.lampsOn;
   const level = sky.sky ? 0.45 : 1;
+  // The mouths' light on the falling snow (render/snowfall.ts): the first lamps' glow spilling out.
+  if (lit) {
+    for (const ms of [span.s0 + 2, span.s1 - 2]) {
+      snowLights.push({ pos: centreAt(ms, 0, SOFFIT - 1).clone(), color: new THREE.Color(1, 0.88, 0.69).multiplyScalar(1.3 * level), radius: 11 });
+    }
+  }
   const housingGeo = new THREE.BoxGeometry(0.42, 0.16, 1.5).translate(0, -0.08, 0);
   const lensGeo = new THREE.PlaneGeometry(0.32, 1.36).rotateX(Math.PI / 2).translate(0, -0.165, 0);
   const steel = new THREE.MeshStandardMaterial({ color: 0x4a4e54, roughness: 0.5, metalness: 0.6 });
