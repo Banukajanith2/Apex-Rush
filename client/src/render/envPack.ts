@@ -82,6 +82,7 @@ export function preloadEnv(): void {
     for (const f of cityTextures()) envTexture(f);
     void loadEnvPack('dress').catch(() => undefined);
     preloadWinterSkies();
+    for (const f of WINTER_TEXTURES) envTexture(f);
   };
   void loadEnvPack().then(canyon, canyon);
   for (const f of TERRAIN_TEXTURES) envTexture(f);
@@ -96,6 +97,9 @@ export const TERRAIN_TEXTURES = [
   'bark-pine.jpg', 'bark-pine-n.jpg', 'bark-birch.jpg', 'bark-birch-n.jpg',
   'leaves-pine.png', 'leaves-aspen.png', 'trees-impostor.png',
 ];
+
+/** Frostpeak's ground: fresh snow and snow over dirt (the valley's cliff rock, trees and rocks come from 'env'). */
+export const WINTER_TEXTURES = ['winter/ground-snow.jpg', 'winter/ground-snow-n.jpg', 'winter/ground-slush.jpg', 'winter/ground-slush-n.jpg'];
 
 /** The canyon's ground layers, rock and wood props (each a colour and a normal map) and the plant billboards. */
 export const CANYON_GROUND = ['soil', 'gravel', 'sand', 'bed', 'cliff', 'cliff2'] as const;
@@ -169,8 +173,9 @@ export function envFilesReady(files: readonly string[], onEach?: (file: string) 
 export function trackAssets(scenery: string, photoSkyFile: string | null): { pack: PackName | null; files: string[] } {
   // Every track has kickers and the photo asphalt.
   const sky = [...(photoSkyFile ? [photoSkyFile] : []), ...KICKER_TEXTURES, ...ROAD_TEXTURES];
-  // Winter builds the valley's ground and trees until its own (Frostpeak step 3).
-  if (scenery === 'valley' || scenery === 'winter') return { pack: 'env', files: [...TERRAIN_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
+  if (scenery === 'valley') return { pack: 'env', files: [...TERRAIN_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
+  // Winter: its snow ground, plus the valley's pack, cliff rock, rocks and pines (snowy trees come in step 5).
+  if (scenery === 'winter') return { pack: 'env', files: [...WINTER_TEXTURES, ...TERRAIN_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
   if (scenery === 'canyon') return { pack: 'canyon', files: [...CANYON_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
   if (scenery === 'street') return { pack: 'dress', files: [...cityTextures(), ...sky] };
   return { pack: null, files: sky };

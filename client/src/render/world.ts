@@ -69,6 +69,9 @@ export interface PickupsTaken {
   boxes: Uint8Array;
 }
 
+/** Winter haze tint, mixed into the photo sky's horizon colour. */
+const WINTER_FOG = new THREE.Color(0x9db3cc);
+
 export function buildWorld(
   track: Track,
   timeOfDay: TimeOfDay,
@@ -104,7 +107,10 @@ export function buildWorld(
   let photoPending = !!photo && !photoSkyReady(photo);
   const photoFog = (): void => {
     const h = photo ? photoHorizon(photo) : null;
-    if (h) (scene.fog as THREE.FogExp2).color.copy(h);
+    if (!h) return;
+    const fog = (scene.fog as THREE.FogExp2).color.copy(h);
+    // Winter: the haze is colder and a little bluer than the photo's horizon.
+    if (winter) fog.lerp(WINTER_FOG, sky.sky ? 0.35 : 0.2);
   };
   scene.environment = env;
   scene.environmentIntensity = sky.envIntensity;
@@ -128,7 +134,8 @@ export function buildWorld(
   // Street level: haze sets in sooner, so the far cells can be dropped without a visible edge.
   if (street) (scene.fog as THREE.FogExp2).density = sky.fogDensity * 2.4;
   // Valley: the mountains need to read through the haze (at dusk the full density turned them to orange smoke).
-  if (land) (scene.fog as THREE.FogExp2).density = sky.fogDensity * 0.75;
+  // Winter: a little denser (cold air, snow haze), still clear enough for the peaks.
+  if (land) (scene.fog as THREE.FogExp2).density = sky.fogDensity * (winter ? 0.95 : 0.75);
   const cloudY = box.min.y - 48;
   // The harbour's sea sits 12 m under the lowest road (harbour.ts); piers go down into it.
   const groundY = harbourSet ? box.min.y - 16 : cloudY - 140;
@@ -168,7 +175,7 @@ export function buildWorld(
     terrain = buildTerrain(scene, track, sky, quality, center, radius, () => rng.next(), (ground) => {
       standPlans = planGrandstands(track, ground);
       return { keepOut: standKeepOut(standPlans), pad: standPad(standPlans) };
-    }, canyon ? 'canyon' : 'valley');
+    }, canyon ? 'canyon' : winter ? 'winter' : 'valley');
     addRoadside(scene, track, theme, sky, quality.scenery, disposables, passBys, standPlans);
     disposables.push(terrain);
     stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans);

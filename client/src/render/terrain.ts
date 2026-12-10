@@ -6,6 +6,7 @@ import type { QualityProfile } from './renderer';
 import { fbm2, ridged } from './scenery';
 import { envPackIfReady, envTexture, loadEnvPack, type EnvPack } from './envPack';
 import { buildCanyonFlora, canyonGroundMaterial, canyonLand, placeCanyon } from './canyon';
+import { winterGroundMaterial } from './winterGround';
 
 /**
  * A valley around a raised highway (Skyline): a height field that stays under the deck near the road and climbs into
@@ -123,10 +124,12 @@ export function buildTerrain(
   rand: () => number,
   /** Given the ground, returns what to keep clear of trees, rocks and grass (the grandstands it places there). */
   keepOutFrom: (ground: GroundProbe) => GroundUse = () => ({ keepOut: () => false }),
-  /** 'valley' (Skyline: forest, lakes, mountains) or 'canyon' (Sunset: desert, see canyon.ts). */
-  biome: 'valley' | 'canyon' = 'valley',
+  /** 'valley' (Skyline: forest, lakes, mountains), 'canyon' (Sunset: desert, see canyon.ts) or 'winter' (Frostpeak:
+   * the valley's shape under snow, snow banks on the verges, see winterGround.ts). */
+  biome: 'valley' | 'canyon' | 'winter' = 'valley',
 ): Terrain {
   const canyon = biome === 'canyon';
+  const winter = biome === 'winter';
   const disp: Disp = [];
   let minY = Infinity;
   let maxY = -Infinity;
@@ -176,7 +179,8 @@ export function buildTerrain(
     const rc = Math.sqrt(dx * dx + dz * dz);
     let da = Math.atan2(dz, dx) - cityAngle;
     da = Math.atan2(Math.sin(da), Math.cos(da));
-    const open = Math.exp(-(da * da) / 0.22);
+    // The valley opens towards its city; the winter pass has mountains all round.
+    const open = winter ? 0 : Math.exp(-(da * da) / 0.22);
     // Mountains stand back from the road everywhere, also where the lap runs along the edge of the map.
     const m = smooth(rc, radius + 150, radius + 1700) * (1 - 0.85 * open) * smooth(d, 300, 1100);
     const peaks = m * (220 + 1000 * ridged(x / 1400 + 3.7, z / 1400 - 1.9, 503));
@@ -215,6 +219,8 @@ export function buildTerrain(
     const w = 1 - smooth(fd.y - n, 9, 18);
     let h = bridge + (emb - bridge) * w;
     if (land) h = land.carve(x, z, h);
+    // Winter: a ploughed snow bank piled along the barrier foot where the road sits on the ground (not on bridges).
+    if (winter && w > 0) h += snowBank(fd.d, x, z) * w;
     const p = pad ? pad(x, z) : 0;
     // A pad: filled ground at the road's foot (the main grandstand stands on it even where the road crosses water).
     return p > 0 ? h + (Math.max(h, fd.y - 0.9) - h) * p : h;
@@ -231,6 +237,13 @@ export function buildTerrain(
     const band = (1 - smooth(fd.d, 80, 170)) * smooth(fd.d, VERGE - 4, VERGE + 6);
     if (band <= 0) return 0;
     return band * (0.3 + 0.7 * smooth(fbm2(x / 200 + 40, z / 200, 610, 3), 0.36, 0.52));
+  };
+  // Winter: snow over dirt by the road (spray from the traffic) and under the trees, broken up by noise.
+  const slushAt = (x: number, z: number): number => {
+    const forest = forestAt(x, z);
+    const n = fbm2(x / 23, z / 23, 630, 2);
+    const road = 1 - smooth(fd.d + (n - 0.5) * 8, 13, 21);
+    return Math.max(road, forest * smooth(n, 0.45, 0.7) * 0.7);
   };
   // The canyon's stands only need dry, level ground (rock and scrub behind them everywhere): the woods rule is the valley's.
   const use = keepOutFrom({ heightAt, forestAt: canyon ? () => 1 : forestAt, waterY });
@@ -250,7 +263,7 @@ export function buildTerrain(
       pos[k * 3] = x;
       pos[k * 3 + 1] = heightAt(x, z);
       pos[k * 3 + 2] = z;
-      aux[k * 2] = land ? land.bedAt(x, z) : forestAt(x, z);
+      aux[k * 2] = land ? land.bedAt(x, z) : winter ? slushAt(x, z) : forestAt(x, z);
       aux[k * 2 + 1] = fbm2(x / 90, z / 90, 620, 3);
     }
   }
@@ -268,7 +281,8 @@ export function buildTerrain(
   geo.setAttribute('aux', new THREE.BufferAttribute(aux, 2));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.computeVertexNormals();
-  const ground = new THREE.Mesh(geo, canyon ? canyonGroundMaterial(quality.scenery < 0.8) : groundMaterial(waterY, quality.scenery < 0.8));
+  const lowGround = quality.scenery < 0.8;
+  const ground = new THREE.Mesh(geo, canyon ? canyonGroundMaterial(lowGround) : winter ? winterGroundMaterial(lowGround) : groundMaterial(waterY, lowGround));
   ground.receiveShadow = true;
   ground.frustumCulled = false;
   scene.add(ground);
@@ -333,7 +347,7 @@ export function buildTerrain(
       const sl = slope(px, pz);
       if (sl.ny < 0.78) continue;
       const low = h < waterY + 26;
-      const aspen = rand() < (low ? 0.45 : 0.08);
+      const aspen = !winter && rand() < (low ? 0.45 : 0.08);
       const variant = aspen ? 4 + Math.floor(rand() * 2) : Math.floor(rand() * 4);
       const height = (aspen ? 13 : 15) + rand() * (aspen ? 7 : 13);
       trees.push({ x: px, y: h - 0.4, z: pz, variant, height, yaw: rand() * Math.PI * 2 });
@@ -374,7 +388,7 @@ export function buildTerrain(
     // Tree shadows only on High: the shadow pass draws every near tree again.
     flora = canyonSpots
       ? buildCanyonFlora(scene, pack, canyonSpots, sky, quality.shadowSize > 0, quality.scenery < 0.8)
-      : buildFlora(scene, pack, trees, rocks, sky, nearR, quality.shadowSize > 0, quality.shadowSize >= 2048);
+      : buildFlora(scene, pack, trees, rocks, sky, nearR, quality.shadowSize > 0, quality.shadowSize >= 2048, winter);
   };
   const packName = canyon ? 'canyon' : 'env';
   const pack = envPackIfReady(packName);
@@ -382,7 +396,7 @@ export function buildTerrain(
   else void loadEnvPack(packName).then(attach, (e: unknown) => console.warn('Environment pack failed to load', e));
 
   // ---- Grass on the verges and the forest floor, on the rendered ground triangles (meshHeight, above).
-  const grass = quality.scenery >= 0.8 ? buildGrass(scene, field, meshHeight, tb, waterY, quality.scenery >= 1, rand, keepOut, canyon) : null;
+  const grass = quality.scenery >= 0.8 && !winter ? buildGrass(scene, field, meshHeight, tb, waterY, quality.scenery >= 1, rand, keepOut, canyon) : null;
 
   return {
     // The rendered surface (cars that fall off land on what you see).
@@ -885,7 +899,7 @@ export function billboards(spots: BillboardSpot[], atlas: THREE.Texture, tiles: 
   };
 }
 
-function buildFlora(scene: THREE.Scene, pack: EnvPack, trees: TreeSpot[], rocks: RockSpot[], sky: SkyStyle, nearR: number, shadows: boolean, treeShadows: boolean): Flora {
+function buildFlora(scene: THREE.Scene, pack: EnvPack, trees: TreeSpot[], rocks: RockSpot[], sky: SkyStyle, nearR: number, shadows: boolean, treeShadows: boolean, snowy = false): Flora {
   const disp: Disp = [];
   const group = new THREE.Group();
   group.name = 'flora';
@@ -967,8 +981,15 @@ function buildFlora(scene: THREE.Scene, pack: EnvPack, trees: TreeSpot[], rocks:
   };
 
   // Rocks: six mossy boulders and a rock face, instanced per shape.
-  const rockMat = new THREE.MeshStandardMaterial({ map: envTexture('rock-moss.jpg'), normalMap: envTexture('rock-moss-n.jpg'), roughness: 0.92 });
-  const faceMat = new THREE.MeshStandardMaterial({ map: envTexture('rock-face.jpg'), normalMap: envTexture('rock-face-n.jpg'), roughness: 0.9, side: THREE.DoubleSide });
+  // Winter: no moss; grey rock with snow on whatever faces up.
+  const rockMat = snowy
+    ? new THREE.MeshStandardMaterial({ map: envTexture('rock-face.jpg'), normalMap: envTexture('rock-face-n.jpg'), roughness: 0.92, color: 0xb4bac2 })
+    : new THREE.MeshStandardMaterial({ map: envTexture('rock-moss.jpg'), normalMap: envTexture('rock-moss-n.jpg'), roughness: 0.92 });
+  const faceMat = new THREE.MeshStandardMaterial({ map: envTexture('rock-face.jpg'), normalMap: envTexture('rock-face-n.jpg'), roughness: 0.9, side: THREE.DoubleSide, color: snowy ? 0xb4bac2 : 0xffffff });
+  if (snowy) {
+    snowCap(rockMat);
+    snowCap(faceMat);
+  }
   disp.push(rockMat, faceMat);
   for (let kind = 0; kind <= 6; kind++) {
     const list = rocks.filter((r) => r.kind === kind);
@@ -994,4 +1015,33 @@ function buildFlora(scene: THREE.Scene, pack: EnvPack, trees: TreeSpot[], rocks:
       for (const d of disp) d.dispose();
     },
   };
+}
+
+/** Winter rocks: snow lies on the faces that look up (after the normal map, so it follows the rock's relief). */
+function snowCap(mat: THREE.MeshStandardMaterial): void {
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <normal_fragment_maps>',
+      /* glsl */ `#include <normal_fragment_maps>
+      {
+        float up = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+        float cap = smoothstep(0.38, 0.62, up);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.91, 0.96), cap);
+        roughnessFactor = mix(roughnessFactor, 0.85, cap);
+      }`,
+    );
+  };
+  mat.customProgramCacheKey = () => 'snowcap';
+}
+
+/**
+ * Height (m) of the ploughed snow bank at distance d from the road's centre line: it rises against the barrier foot,
+ * crests ~1.5 m out at about road height and tapers into the verge; its height wanders along the road.
+ */
+function snowBank(d: number, x: number, z: number): number {
+  if (d < EMBANK_EDGE - 0.6 || d > EMBANK_EDGE + 8) return 0;
+  const u = d - (EMBANK_EDGE - 0.6);
+  const shape = u < 2.1 ? smooth(u, 0, 2.1) : 1 - smooth(u, 2.1, 8.6);
+  const vary = 0.7 + 0.5 * (Math.sin(x * 0.041 + z * 0.023) * 0.5 + 0.5) + 0.2 * Math.sin(x * 0.17 - z * 0.13);
+  return 0.95 * shape * vary;
 }

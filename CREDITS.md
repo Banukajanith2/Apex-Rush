@@ -157,3 +157,14 @@ Baked by `client/tools/citytex.py` into `client/public/env/city/`.
   [Tree Small 02](https://polyhaven.com/a/tree_small_02) by Rico Cilliers and
   [Jacaranda Tree](https://polyhaven.com/a/jacaranda_tree) by Rob Tuytel and Rico Cilliers (Poly Haven, CC0); the
   jacaranda's branch bark is the bark on both trunks.
+
+## Frostpeak Pass
+
+All from [Poly Haven](https://polyhaven.com/), CC0 (public domain).
+
+- Skies (`winter/sky-day.jpg`, `sky-dusk.jpg`, `sky-night.jpg`, the upper half re-graded by `client/tools/skybake.py`):
+  [Pizzo Pernice (Pure Sky)](https://polyhaven.com/a/pizzo_pernice_puresky) by Andreas Mischok and Jarod Guest;
+  [Qwantani Dusk 1 (Pure Sky)](https://polyhaven.com/a/qwantani_dusk_1_puresky) and
+  [Qwantani Night (Pure Sky)](https://polyhaven.com/a/qwantani_night_puresky) by Greg Zaal and Jarod Guest.
+- Snow ground (`winter/ground-snow*.jpg`, `ground-slush*.jpg`, resized by `client/tools/wintertex.py`):
+  [Snow 02](https://polyhaven.com/a/snow_02) and [Snow 03](https://polyhaven.com/a/snow_03) by Rob Tuytel.

@@ -548,20 +548,19 @@ function shotStyle(id: string): string {
 }
 
 /**
- * Event screen track picker (Quick Race, Time Trial): a big showcase of the chosen track (race shot, glowing
- * outline, name, facts) over a strip of track tiles. `chips(id)` adds the mode's own facts (best lap, time).
+ * Event screen track picker (Quick Race, Time Trial): a big showcase of the chosen track (race shot, name,
+ * facts; the outline is on the tiles) over a strip of track tiles. `chips(id)` adds the mode's own facts (best lap, time).
  * `allOpen`: every track can be picked (multiplayer: the room's host picks for everyone).
  */
 export function trackStage(ctx: MenuCtx, current: string, onPick: (id: string) => void, chips: (id: string) => [string, string][], allOpen = false): { el: HTMLElement; refresh: () => void } {
   const s = ctx.save;
   let cur = current;
   const bg = h('div', { class: 'ev-bg' });
-  const map = h('div', { class: 'ev-map' });
   const num = h('div', { class: 'ev-num' });
   const name = h('div', { class: 'ev-name' });
   const tag = h('div', { class: 'ev-tag' });
   const facts = h('div', { class: 'ev-facts' });
-  const stage = h('div', { class: 'ev-stage' }, bg, h('div', { class: 'ev-shade' }), map,
+  const stage = h('div', { class: 'ev-stage' }, bg, h('div', { class: 'ev-shade' }),
     h('div', { class: 'ev-title' }, num, name, tag), facts);
   const fact = (label: string, value: string): HTMLElement => h('div', { class: 'ev-fact' }, h('b', null, value), h('span', null, label));
   const show = (id: string, animate: boolean): void => {
@@ -570,8 +569,6 @@ export function trackStage(ctx: MenuCtx, current: string, onPick: (id: string) =
     stage.style.setProperty('--tc', TRACK_COLORS[id]!);
     bg.className = `ev-bg tc-art ${id}`;
     bg.setAttribute('style', shotStyle(id));
-    map.innerHTML = trackOutline(id);
-    map.querySelector('path')?.setAttribute('pathLength', '1');
     num.textContent = `${String(TRACKS.indexOf(t) + 1).padStart(2, '0')} / ${String(TRACKS.length).padStart(2, '0')}`;
     name.textContent = t.name;
     tag.textContent = TRACK_TAGS[id] ?? '';
