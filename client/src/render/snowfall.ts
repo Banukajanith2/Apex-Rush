@@ -265,7 +265,7 @@ export function buildSnowfall(
           float r = dot(dq, dq) / (rad * rad);
           float tail = mix(1.0, 0.55 * mix(0.25, 1.0, k), st);
           // A streak spreads the flake's light along its path.
-          float spread = mix(1.0, clamp(vPx * 1.6 / (len + vPx), 0.12, 1.0), st);
+          float spread = mix(1.0, clamp(vPx * 1.6 / (len + vPx), 0.3, 1.0), st);
           #ifdef GLOW
             float a = exp(-r * 5.0) * vAlpha * (0.65 + 0.35 * sin(vLook.z)) * spread * tail;
             if (a < 0.004) discard;
@@ -298,12 +298,12 @@ export function buildSnowfall(
   };
 
   // Count by quality (scenery 0.5 Low / 0.8 Medium / 1 High). Sizes like the model's crystals (4-15 cm).
-  layer(quality >= 1 ? 7000 : quality >= 0.8 ? 3600 : 1500, 0.05, 0.13, false, 9091);
+  layer(quality >= 1 ? 13000 : quality >= 0.8 ? 6500 : 2700, 0.05, 0.13, false, 9091);
   // Depth (user: "only round my car"): the near box ends ~25 m out, so two sparser layers of bigger specks carry the
   // snow into the distance (a far flake can't be resolved anyway; these read as the fine texture of falling snow).
-  layer(quality >= 1 ? 13000 : quality >= 0.8 ? 8000 : 3500, 0.12, 0.22, false, 7177, new THREE.Vector3(140, 60, 140), new THREE.Vector4(14, 24, 50, 64));
-  layer(quality >= 1 ? 11000 : quality >= 0.8 ? 7000 : 3500, 0.3, 0.5, false, 3313, new THREE.Vector3(360, 110, 360), new THREE.Vector4(46, 64, 130, 170), 0.85);
-  if (festive) layer(quality >= 1 ? 900 : quality >= 0.8 ? 550 : 250, 0.01, 0.02, true, 4471);
+  layer(quality >= 1 ? 23000 : quality >= 0.8 ? 14000 : 6200, 0.12, 0.22, false, 7177, new THREE.Vector3(140, 60, 140), new THREE.Vector4(14, 24, 50, 64));
+  layer(quality >= 1 ? 19000 : quality >= 0.8 ? 12000 : 6000, 0.3, 0.5, false, 3313, new THREE.Vector3(360, 110, 360), new THREE.Vector4(46, 64, 130, 170), 0.85);
+  if (festive) layer(quality >= 1 ? 1500 : quality >= 0.8 ? 900 : 420, 0.01, 0.02, true, 4471);
 
   layers[0]!.points.onBeforeRender = (renderer, _scene, camera) => {
     renderer.getDrawingBufferSize(res.value);
@@ -327,7 +327,8 @@ export function buildSnowfall(
         else vel.value.lerp(step, Math.min(1, dt * 12));
         const v = vel.value.length();
         const x = Math.min(1, Math.max(0, (v - 8) / 47));
-        const want = 1 - 0.7 * x * x * (3 - 2 * x);
+        // User: "too much when speeding up", then "almost disappears at full speed": down to 65% at top speed.
+        const want = 1 - 0.35 * x * x * (3 - 2 * x);
         keep.value += (want - keep.value) * Math.min(1, dt * 2.5);
       }
       if (dt !== 0) {
