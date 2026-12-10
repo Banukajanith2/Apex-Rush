@@ -43,6 +43,22 @@ const PIECES = [
   { name: 'santa_hat', url: url('dlB/santa_hat_3dpauer.glb'), tris: 900, nodes: ['Object_4'], frame: ['*'], height: 0.5, texSize: 256, tex: 'v-santa-hat' },
   { name: 'santa_fur', url: url('dlB/santa_hat_3dpauer.glb'), tris: 900, nodes: ['Object_6'], frame: ['*'], height: 0.5, texSize: 256, tex: 'v-santa-fur' },
   { name: 'santa_bobble', url: url('dlB/santa_hat_3dpauer.glb'), tris: 80, nodes: ['Object_8'], frame: ['*'], height: 0.5, texSize: 256, tex: 'v-santa-fur' },
+  // Yard props (user, 2026-12-11: the houses felt empty). Sketchfab CC-BY: swing set (Mehdi Shahsavan), picnic table
+  // (Memorie), park bench (Nikita Filimonov), well (Jose Garcia: six parts with their own textures, framed together),
+  // Christmas gifts (Saritasa: each box on its own, shown with the decorations).
+  { name: 'swing', url: url('dlY/seesaw_mehdi.glb'), tris: 2500, frame: ['*'], height: 2.3, texSize: 1024, tex: 'v-swing', permissive: false },
+  { name: 'picnic', url: url('dlY/bench_memorie.glb'), tris: 300, frame: ['*'], height: 0.78, texSize: 512, tex: 'v-picnic' },
+  { name: 'bench', url: url('dlY/bench_ussr_nikita.glb'), tris: 600, frame: ['*'], scale: 1, texSize: 512, tex: 'v-bench' },
+  { name: 'well_stone', url: url('dlY/well_jose.glb'), tris: 300, nodes: ['stone_tiles_Stone_tiles_0'], frame: ['*'], height: 2.9, texSize: 512, tex: 'v-well-stone', permissive: false },
+  { name: 'well_rim', url: url('dlY/well_jose.glb'), tris: 300, nodes: ['concrete1_concrete_0'], frame: ['*'], height: 2.9, texSize: 512, tex: 'v-well-rim', permissive: false },
+  { name: 'well_roof', url: url('dlY/well_jose.glb'), tris: 360, nodes: ['Wood_planks_wood_planks_0'], frame: ['*'], height: 2.9, texSize: 512, tex: 'v-well-roof', permissive: false },
+  { name: 'well_wood', url: url('dlY/well_jose.glb'), tris: 700, nodes: ['Wood_wood_0'], frame: ['*'], height: 2.9, texSize: 512, tex: 'v-well-wood', permissive: false },
+  { name: 'well_rope', url: url('dlY/well_jose.glb'), tris: 250, nodes: ['rope_Rope_0'], frame: ['*'], height: 2.9, texSize: 512, tex: 'v-well-rope', permissive: false },
+  { name: 'well_crank', url: url('dlY/well_jose.glb'), tris: 400, nodes: ['Crank_Crank1_0'], frame: ['*'], height: 2.9, texSize: 512, tex: 'v-well-crank', permissive: false },
+  { name: 'gift_1', url: url('dlY/gifts_saritasa.glb'), tris: 300, nodes: ['Christmas_Gift_01_Christmas_Gifts_0'], scale: 1, texSize: 1024, tex: 'v-gifts' },
+  { name: 'gift_2', url: url('dlY/gifts_saritasa.glb'), tris: 300, nodes: ['Christmas_Gift_02_Christmas_Gifts_0'], scale: 1, texSize: 1024, tex: 'v-gifts' },
+  { name: 'gift_3', url: url('dlY/gifts_saritasa.glb'), tris: 300, nodes: ['Christmas_Gift_03_Christmas_Gifts_0'], scale: 1, texSize: 1024, tex: 'v-gifts' },
+  { name: 'gift_4', url: url('dlY/gifts_saritasa.glb'), tris: 300, nodes: ['Christmas_Gift_04_Christmas_Gifts_0'], scale: 1, texSize: 1024, tex: 'v-gifts' },
   { name: 'gate_leaf', url: url('dlF/fence_chitts.glb'), tris: 120, nodes: [C[1], C[2], C[6]], originX: 'min', texSize: 512, tex: 'v-fence-split' },
 ];
 const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=d3d11', '--js-flags=--max-old-space-size=6144'] });

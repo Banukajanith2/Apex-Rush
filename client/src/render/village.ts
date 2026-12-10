@@ -54,6 +54,210 @@ export function yardSnowmen(track: Track, plan: VillagePlan, heightAt: (x: numbe
   return out;
 }
 
+type PropKind = 'swing' | 'picnic' | 'bench' | 'well' | 'gift_1' | 'gift_2' | 'gift_3' | 'gift_4';
+/** Baked pieces per yard thing (they share one frame), and the half footprint (x, z) round its origin. */
+const PROP_PIECES: Record<PropKind, string[]> = {
+  swing: ['swing'], picnic: ['picnic'], bench: ['bench'],
+  well: ['well_stone', 'well_rim', 'well_roof', 'well_wood', 'well_rope', 'well_crank'],
+  gift_1: ['gift_1'], gift_2: ['gift_2'], gift_3: ['gift_3'], gift_4: ['gift_4'],
+};
+const PROP_HALF: Record<PropKind, [number, number]> = {
+  swing: [0.68, 1.8], picnic: [0.79, 0.86], bench: [1.02, 0.36], well: [1.12, 1.1],
+  gift_1: [0.21, 0.21], gift_2: [0.22, 0.22], gift_3: [0.28, 0.25], gift_4: [0.28, 0.28],
+};
+/** Pieces that get a snow crust on top. */
+const PROP_SNOW: Partial<Record<PropKind, string[]>> = { picnic: ['picnic'], bench: ['bench'], well: ['well_roof'] };
+const propTex = (piece: string): string => 'winter/v-' + (piece.startsWith('gift') ? 'gifts' : piece.replace('_', '-'));
+const PROP_TEX = new Set(Object.values(PROP_PIECES).flat().map(propTex));
+
+export interface YardProp {
+  kind: PropKind;
+  pos: THREE.Vector3;
+  yaw: number;
+}
+
+/**
+ * Yard things beside the houses (user, 2026-12-11): 1-3 per house from a swing, picnic tables, benches and wells,
+ * plus a pile of gifts with the decorations. Each is placed in the tree-free strip next to the house, clear of the
+ * fence, the gate path, the house and its snow mound, the lamps, the yard snowmen and each other, and only where the
+ * drawn ground under its whole footprint is flat (within 12 cm); it stands on the lowest point (no floating).
+ */
+export function yardProps(track: Track, plan: VillagePlan, heightAt: (x: number, z: number) => number, festive: boolean, lamps: THREE.Vector3[]): YardProp[] {
+  const out: YardProp[] = [];
+  const rng = new Rng(0x7a4d5);
+  const men = yardSnowmen(track, plan, heightAt).map((m) => m.pos);
+  const placed: { x: number; z: number; r: number }[] = [];
+  const corners = (x: number, z: number, yaw: number, [hx, hz]: [number, number]): [number, number][] => {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const pts: [number, number][] = [[x, z]];
+    for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) {
+      const lx = u * hx, lz = v * hz;
+      pts.push([x + lx * c + lz * s, z - lx * s + lz * c]);
+    }
+    return pts;
+  };
+  const nearest = (x: number, z: number): (typeof plan.samples)[number] => {
+    let best = plan.samples[0]!;
+    let bd = Infinity;
+    for (const p of plan.samples) {
+      const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  };
+  /** Ground height to stand on, or null if (x, z) with this footprint is a bad spot. */
+  const fits = (x: number, z: number, yaw: number, half: [number, number], r: number, gap: number): number | null => {
+    const n = nearest(x, z);
+    if (n.s < plan.span.s0 + 8 || n.s > plan.span.s1 - 8) return null;
+    const lat = Math.abs((x - n.x) * n.rx + (z - n.z) * n.rz) - n.hw - FENCE_OUT;
+    // Behind the fence, inside the tree-free strip.
+    if (lat < 1.3 + r || lat > 12.6 - r) return null;
+    for (const hs of plan.houses) {
+      const def = HOUSES[hs.kind];
+      const dx = x - hs.x, dz = z - hs.z;
+      const c = Math.cos(hs.yaw), sn = Math.sin(hs.yaw);
+      const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+      const front = def.front[0] !== 0;
+      const hx = (front ? def.depth : def.width) / 2 + 0.5;
+      const hz = (front ? def.width : def.depth) / 2 + 0.5;
+      // Off the house and its snow mound.
+      if (Math.hypot(Math.max(Math.abs(lx) - hx, 0), Math.max(Math.abs(lz) - hz, 0)) < 4.8 + r) return null;
+      // Off the gate path (gate to the house's middle).
+      sampleTrack(track, hs.s, S);
+      const k = Math.hypot(S.rx, S.rz);
+      const gx = S.px + (S.rx / k) * (S.width / 2) * hs.side, gz = S.pz + (S.rz / k) * (S.width / 2) * hs.side;
+      const px = hs.x - gx, pz = hs.z - gz;
+      const t = Math.max(0, Math.min(1, ((x - gx) * px + (z - gz) * pz) / (px * px + pz * pz)));
+      if (Math.hypot(x - gx - px * t, z - gz - pz * t) < 2.2 + r) return null;
+    }
+    for (const m of men) if (Math.hypot(m.x - x, m.z - z) < r + 1.1) return null;
+    for (const l of lamps) if (Math.hypot(l.x - x, l.z - z) < r + 0.9) return null;
+    for (const p of placed) if (Math.hypot(p.x - x, p.z - z) < r + p.r + gap) return null;
+    let lo = Infinity, hi = -Infinity;
+    for (const [cx, cz] of corners(x, z, yaw, half)) {
+      if (!plan.keepOut(cx, cz)) return null;
+      const h = heightAt(cx, cz);
+      lo = Math.min(lo, h);
+      hi = Math.max(hi, h);
+    }
+    return hi - lo > 0.12 ? null : lo - 0.02;
+  };
+  let swings = 0, wells = 0;
+  for (const hs of plan.houses) {
+    sampleTrack(track, hs.s, S);
+    const k = Math.hypot(S.rx, S.rz);
+    const tl = Math.hypot(S.tx, S.tz);
+    const tx = S.tx / tl, tz = S.tz / tl;
+    const nx = (S.rx / k) * hs.side, nz = (S.rz / k) * hs.side;
+    const fx = S.px + nx * (S.width / 2 + FENCE_OUT), fz = S.pz + nz * (S.width / 2 + FENCE_OUT);
+    const toRoad = Math.atan2(-nx, -nz);
+    const count = 1 + Math.floor(rng.next() * 3);
+    for (let i = 0; i < count; i++) {
+      const bag: PropKind[] = ['picnic', 'bench', 'bench'];
+      if (swings < 2) bag.push('swing');
+      if (wells < 2) bag.push('well');
+      const kind = bag[Math.floor(rng.next() * bag.length)]!;
+      const half = PROP_HALF[kind];
+      const r = Math.hypot(half[0], half[1]);
+      for (let tries = 0; tries < 60; tries++) {
+        const a = rng.range(-22, 22), o = rng.range(1.5, 12.5);
+        const x = fx + tx * a + nx * o, z = fz + tz * a + nz * o;
+        const yaw = kind === 'swing' ? Math.atan2(tx, tz) + rng.range(-0.3, 0.3)
+          : kind === 'bench' ? toRoad + rng.range(-0.35, 0.35)
+          : rng.range(0, Math.PI * 2);
+        const y = fits(x, z, yaw, half, r, 0.8);
+        if (y === null) continue;
+        out.push({ kind, pos: new THREE.Vector3(x, y, z), yaw });
+        placed.push({ x, z, r });
+        if (kind === 'swing') swings++;
+        if (kind === 'well') wells++;
+        break;
+      }
+    }
+    if (!festive || rng.next() > 0.7) continue;
+    // A pile of gifts (user: close to the house): 3-4 boxes on the snow mound's flat top a metre in front of the
+    // house, to one side of the steps; one maybe stacked on the big one.
+    const def = HOUSES[hs.kind];
+    const [ffx, ffz] = def.front;
+    const c = Math.cos(hs.yaw), sn = Math.sin(hs.yaw);
+    const toWorld = (lx: number, lz: number): [number, number] => [hs.x + lx * c + lz * sn, hs.z - lx * sn + lz * c];
+    let x = 0, z = 0, ok = false;
+    for (let tries = 0; tries < 8 && !ok; tries++) {
+      const off = (rng.chance(0.5) ? 1 : -1) * rng.range(2, Math.min(3.6, def.width / 2 - 0.6));
+      const out1 = def.depth / 2 + 1.1;
+      [x, z] = toWorld(ffx * out1 - ffz * off, ffz * out1 + ffx * off);
+      ok = men.every((m) => Math.hypot(m.x - x, m.z - z) > 1.7) && lamps.every((l) => Math.hypot(l.x - x, l.z - z) > 1.4);
+    }
+    if (!ok) continue;
+    {
+      const kinds: PropKind[] = ['gift_3', 'gift_1', 'gift_4', 'gift_2'];
+      const n = 3 + (rng.chance(0.5) ? 1 : 0);
+      const ang0 = rng.range(0, Math.PI * 2);
+      let big: YardProp | null = null;
+      for (let j = 0; j < n; j++) {
+        const kind = kinds[j]!;
+        const ang = ang0 + (j * Math.PI * 2) / n;
+        const d = j === 0 ? 0 : 0.55 + rng.range(0, 0.1);
+        const gx = x + Math.cos(ang) * d, gz = z + Math.sin(ang) * d;
+        const yaw = rng.range(0, Math.PI * 2);
+        let lo = Infinity;
+        for (const [cx, cz] of corners(gx, gz, yaw, PROP_HALF[kind])) lo = Math.min(lo, heightAt(cx, cz));
+        const g = { kind, pos: new THREE.Vector3(gx, lo - 0.015, gz), yaw };
+        out.push(g);
+        if (j === 0) big = g;
+      }
+      if (big && rng.chance(0.6)) out.push({ kind: 'gift_1', pos: big.pos.clone().setY(big.pos.y + 0.332), yaw: big.yaw + rng.range(0.3, 1.2) });
+    }
+  }
+  return out;
+}
+
+/**
+ * A thin crust of snow on a mesh's up-facing triangles: those triangles lifted 2-4 cm (a little more in the middle of
+ * a patch, by a vertex hash), with walls down to the surface along the patch's open edges.
+ */
+function snowCap(src: THREE.BufferGeometry, minUp = 0.5, thick = 0.03): THREE.BufferGeometry {
+  const g = src.index ? src.toNonIndexed() : src;
+  const pos = g.getAttribute('position');
+  const key = (i: number): string => `${Math.round(pos.getX(i) * 500)},${Math.round(pos.getY(i) * 500)},${Math.round(pos.getZ(i) * 500)}`;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const keep: number[] = [];
+  const edges = new Map<string, number>();
+  const ek = (p: string, q: string): string => (p < q ? p + '|' + q : q + '|' + p);
+  for (let i = 0; i < pos.count; i += 3) {
+    a.fromBufferAttribute(pos, i); b.fromBufferAttribute(pos, i + 1); c.fromBufferAttribute(pos, i + 2);
+    const n = b.clone().sub(a).cross(c.clone().sub(a));
+    const l = n.length();
+    if (l < 1e-9 || n.y / l < minUp) continue;
+    keep.push(i);
+    const k = [key(i), key(i + 1), key(i + 2)];
+    for (let e = 0; e < 3; e++) {
+      const id = ek(k[e]!, k[(e + 1) % 3]!);
+      edges.set(id, (edges.get(id) ?? 0) + 1);
+    }
+  }
+  const lift = (i: number): number => {
+    const h = Math.abs(Math.sin(pos.getX(i) * 91.7 + pos.getZ(i) * 47.3 + pos.getY(i) * 13.1) * 43758.5) % 1;
+    return thick * (0.7 + 0.6 * h);
+  };
+  const out: number[] = [];
+  for (const i of keep) {
+    for (let v = 0; v < 3; v++) out.push(pos.getX(i + v), pos.getY(i + v) + lift(i + v), pos.getZ(i + v));
+    for (let e = 0; e < 3; e++) {
+      const p = i + e, q = i + ((e + 1) % 3);
+      if (edges.get(ek(key(p), key(q))) !== 1) continue;
+      const px = pos.getX(p), py = pos.getY(p), pz = pos.getZ(p);
+      const qx = pos.getX(q), qy = pos.getY(q), qz = pos.getZ(q);
+      const pt = py + lift(p), qt = qy + lift(q);
+      out.push(px, py, pz, qx, qy, qz, qx, qt, qz, px, py, pz, qx, qt, qz, px, pt, pz);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export function inVillage(track: Track, s: number, margin = 0): boolean {
   const v = villageSpan(track);
   return !!v && inRange(track, [v], s, margin);
@@ -618,9 +822,40 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
       }
     }
 
+    // Yard things (user, 2026-12-11: the houses felt empty): a swing, picnic tables, benches, wells and, with the
+    // decorations, gift piles, beside the houses inside the tree-free strip. Each stands on flat drawn ground only.
+    const yards = yardProps(track, plan, heightAt, festive, lampSpots.map((l) => l.pos));
+    // For test shots: where each yard thing stands.
+    group.userData.yards = yards.map((p) => [p.kind, p.pos.x, p.pos.y, p.pos.z, p.yaw]);
+    let capMat: THREE.MeshStandardMaterial | null = null;
+    const capMaterial = (): THREE.MeshStandardMaterial => {
+      if (!capMat) {
+        capMat = new THREE.MeshStandardMaterial({ color: 0xe8edf4, roughness: 0.82, metalness: 0, envMapIntensity: 0.5, side: THREE.DoubleSide });
+        own.push(capMat);
+      }
+      return capMat;
+    };
+    for (const p of yards) {
+      const m = new THREE.Matrix4().compose(p.pos, Q.setFromAxisAngle(Y, p.yaw), new THREE.Vector3(1, 1, 1));
+      for (const piece of PROP_PIECES[p.kind]) put(piece, propTex(piece), m);
+      if (p.kind in PROP_SNOW) for (const piece of PROP_SNOW[p.kind]!) put(piece + '#snow', '', m);
+    }
+
     for (const [k, list] of lists) {
       const [mesh, tex] = k.split('|') as [string, string];
-      const im = new THREE.InstancedMesh(pack.geometry(mesh), material(tex, tex.endsWith('split'), 0.85), list.length);
+      if (mesh.endsWith('#snow')) {
+        // A thin crust of snow on the up-facing parts (user: on the well roof, the table top and the bench).
+        const geo = snowCap(pack.geometry(mesh.slice(0, -5)));
+        const im = new THREE.InstancedMesh(geo, capMaterial(), list.length);
+        list.forEach((m, i) => im.setMatrixAt(i, m));
+        im.castShadow = shadows;
+        im.receiveShadow = true;
+        im.computeBoundingSphere();
+        group.add(im);
+        own.push(geo);
+        continue;
+      }
+      const im = new THREE.InstancedMesh(pack.geometry(mesh), material(tex, tex.endsWith('split') || PROP_TEX.has(tex), 0.85), list.length);
       list.forEach((m, i) => im.setMatrixAt(i, m));
       im.castShadow = shadows;
       im.receiveShadow = true;

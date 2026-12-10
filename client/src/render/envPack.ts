@@ -105,6 +105,8 @@ export const WINTER_TEXTURES = ['winter/ground-snow.jpg', 'winter/ground-snow-n.
   // The village (render/village.ts): houses and fences.
   'winter/v-house-a.jpg', 'winter/v-house-a-n.jpg', 'winter/v-house-b.jpg', 'winter/v-house-b-n.jpg',
   'winter/v-house-c.jpg', 'winter/v-house-c-n.jpg', 'winter/v-house-d.jpg', 'winter/v-house-d-n.jpg', 'winter/v-house-f.jpg', 'winter/v-house-f-n.jpg', 'winter/v-fence-rail.jpg', 'winter/v-fence-split.jpg', 'winter/v-fence-split-n.jpg',
+  // Yard things (village.ts yardProps): swing, picnic table, bench, well, gifts.
+  ...['swing', 'picnic', 'bench', 'well-stone', 'well-rim', 'well-roof', 'well-wood', 'well-rope', 'well-crank', 'gifts'].flatMap((n) => [`winter/v-${n}.jpg`, `winter/v-${n}-n.jpg`]),
   // The gallery's entrance billboard (render/galleryBoard.ts).
   'winter/billboard-c.jpg', 'winter/billboard-n.jpg', 'winter/billboard-r.jpg', 'winter/billboard-e.jpg',
   // Falling snow's crystal sprites (render/snowfall.ts).

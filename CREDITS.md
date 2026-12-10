@@ -198,6 +198,18 @@ All from [Poly Haven](https://polyhaven.com/), CC0 (public domain).
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
   [Snowman](https://sketchfab.com/3d-models/snowman-7d683ce4a9c54f158cc73d65a16a9a29) by alixor22; their Santa hats
   (`v-santa-*.jpg`): [Santa Hat](https://sketchfab.com/3d-models/santa-hat-73e47e8d858f4d5992508da5987951b2) by 3d-Pauer.
+- Village yard things (in `winter/village.json`), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+  the swing set (`v-swing*.jpg`) from
+  [Recreational place Play Children Seesaw](https://sketchfab.com/3d-models/recreational-place-play-children-seesaw-159f3bf2bc1f472da8a94d0dc5c8aa3f)
+  by Mehdi Shahsavan; the picnic table (`v-picnic*.jpg`) from
+  [Low-Poly Wooden Bench](https://sketchfab.com/3d-models/low-poly-wooden-bench-0d2edaf4b2ce4194b6b1af3e6385931b) by Memorie;
+  the bench (`v-bench*.jpg`) from
+  [Bench 5 USSR (Game ready)](https://sketchfab.com/3d-models/bench-5-ussr-game-ready-1ff1e215c1744192bb4ef2df9454927e)
+  by Nikita Filimonov; the well (`v-well-*.jpg`) from
+  [Old Well](https://sketchfab.com/3d-models/old-well-8c972a0bbf584228ace9bcf6371ff4a2) by Jose Garcia; the gifts
+  (`v-gifts*.jpg`) from
+  [Game Ready | Free Christmas Gifts](https://sketchfab.com/3d-models/game-ready-free-christmas-gifts-ad99e7faf07c45d9b57324b4a0e94c53)
+  by Saritasa.
 - Gallery entrance billboard (`winter/billboard.json`, `billboard-*.jpg`: only the board, its top rail and the three
   lamps, without the base; the logo on the face was painted out and replaced with our own lettering),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
