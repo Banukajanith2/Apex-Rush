@@ -152,6 +152,49 @@ export function steadyWindow(buf: AudioBuffer, from: number, to: number, len: nu
   return [a, Math.min(to, a + n * 0.1)];
 }
 
+/**
+ * A long loop [a, b] inside `from..to`, at least `minLen` long, whose two ends sound alike: the 0.6 s that follow `a`
+ * match the 0.6 s that follow `b` in loudness and pitch (zero crossings), so a fade from b back to a keeps the
+ * recording's own swell going instead of cutting it. For the long last-gear clips that rise and fall in waves.
+ */
+export function matchedLoop(buf: AudioBuffer, from: number, to: number, minLen: number): [number, number] {
+  const d = buf.getChannelData(0);
+  const sr = buf.sampleRate;
+  const hop = 0.05;
+  const fr = Math.round(sr * 0.1);
+  const zc: number[] = [];
+  const lv: number[] = [];
+  for (let t = from; (t + 0.1) * sr <= Math.min(d.length, to * sr); t += hop) {
+    const s = Math.floor(t * sr);
+    let c = 0, e = 0;
+    for (let i = s + 1; i < s + fr; i++) {
+      if (d[i - 1]! < 0 !== d[i]! < 0) c++;
+      e += d[i]! * d[i]!;
+    }
+    zc.push(c);
+    lv.push(Math.log(Math.sqrt(e / fr) + 1e-4));
+  }
+  const W = 12;
+  const minN = Math.round(minLen / hop);
+  let best: [number, number] = [from, to];
+  let bestScore = Infinity;
+  for (let i = 0; i + W < zc.length; i++) {
+    for (let j = i + minN; j + W <= zc.length; j++) {
+      let s = 0;
+      for (let k = 0; k < W; k++) {
+        s += Math.abs(lv[i + k]! - lv[j + k]!) * 2 + Math.abs(zc[i + k]! - zc[j + k]!) / Math.max(1, (zc[i + k]! + zc[j + k]!) / 2);
+      }
+      // A slight pull towards longer loops: the longer the repeat, the less it is heard.
+      s = s / W - (j - i) * hop * 0.004;
+      if (s < bestScore) {
+        bestScore = s;
+        best = [from + i * hop, from + j * hop];
+      }
+    }
+  }
+  return best;
+}
+
 /** Seconds always cut off a gear clip's end: the recordings often start the next shift there. */
 const GEAR_TAIL = 0.12;
 /** Seconds from the starter turning to the engine running (the crank part of start.mp3). */
@@ -416,7 +459,13 @@ export class PlayerEngine {
       // obvious on the short 4-gear clips, which still climb in pitch there); the others their last 0.8 s.
       if (clip === `gear-${this.top}`) {
         let w = this.steady.get(buf);
-        if (!w) this.steady.set(buf, (w = steadyWindow(buf, Math.max(e * 0.4, e - 6), e, SUSTAIN_LEN)));
+        if (!w) {
+          // Long 5/6-gear clips swell in waves: a long loop between two alike points (user: the random 1.5 s pieces
+          // still sounded stitched on the Rookie, Phantom and Apex). Short 4-gear clips keep the steady piece.
+          w = this.top >= 5 ? matchedLoop(buf, Math.max(0.8, e * 0.15), e, Math.min(8, (e - Math.max(0.8, e * 0.15)) * 0.55))
+            : steadyWindow(buf, Math.max(e * 0.4, e - 6), e, SUSTAIN_LEN);
+          this.steady.set(buf, w);
+        }
         return w;
       }
       return [e - Math.min(0.8, e * 0.5), e];
@@ -445,6 +494,11 @@ export class PlayerEngine {
     if (c.clip === `gear-${this.top}`) {
       // Last gear: before the stretch runs out, fade over to a fresh random point in it (long equal-power overlap).
       const [a, b] = c.sustain;
+      if (this.top >= 5) {
+        // Matched loop: fade so the new voice reaches a just as the old one reaches b.
+        if (c.pos >= b - XF_SUSTAIN * c.rate) this.crossfade(c.clip, Math.max(0, a - (b - c.pos)), XF_SUSTAIN, c.rate);
+        return;
+      }
       if (c.pos >= b - XF_SUSTAIN * c.rate - 0.05) {
         const room = Math.max(0, b - a - XF_SUSTAIN * 2 - 0.2);
         this.crossfade(c.clip, a + Math.random() * room, XF_SUSTAIN, c.rate);
