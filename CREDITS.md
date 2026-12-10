@@ -191,6 +191,9 @@ All from [Poly Haven](https://polyhaven.com/), CC0 (public domain).
   [Fence (Wood)](https://sketchfab.com/3d-models/fence-wood-e530c55db10348a3a547ef92149bdd10) and
   [Fence and Gate (Wood)](https://sketchfab.com/3d-models/fence-and-gate-wood-20e6b190adaa47aa883c93b490bda791) by trentspi;
   [Fence](https://sketchfab.com/3d-models/fence-4b0b440c232e4b7b8c410a79c776f34a) by Chitts.
+- Village street lamps (in `winter/village.json`, `v-lamp*.jpg`: the lamp post, its glass and its wreath; the
+  mailbox and the ground are not used), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+  [Small winter scene](https://sketchfab.com/3d-models/small-winter-scene-4596d5fb12124d949984ead1d53ef6eb) by danatomashevych.
 - Gallery entrance billboard (`winter/billboard.json`, `billboard-*.jpg`: only the board, its top rail and the three
   lamps, without the base; the logo on the face was painted out and replaced with our own lettering),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):

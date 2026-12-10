@@ -25,6 +25,10 @@ export interface PieceIn {
   permissive?: boolean;
   /** Uniform scale to metres. */
   scale?: number;
+  /** Scale so the frame (or the piece) is this tall, in metres (instead of `scale`). */
+  height?: number;
+  /** Centre, base and scale by these meshes' box instead of the piece's own (parts of one model that must line up). */
+  frame?: string[];
   /** Move so this x (after turning, before scaling) is the origin instead of the centre (gate leaves: the hinge). */
   originX?: 'min' | 'max';
   texSize: number;
@@ -138,10 +142,22 @@ export async function bake(pieces: PieceIn[]): Promise<{ json: string; bin: stri
       g.rotateY(ang);
       g.computeBoundingBox();
     }
-    const b = g.boundingBox!;
+    let b = g.boundingBox!;
+    if (pc.frame) {
+      const fb = new THREE.Box3();
+      root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || !pc.frame!.includes(m.name)) return;
+        const c = m.geometry.clone().applyMatrix4(m.matrixWorld);
+        c.computeBoundingBox();
+        fb.union(c.boundingBox!);
+      });
+      b = fb;
+    }
     const ox = pc.originX === 'min' ? b.min.x : pc.originX === 'max' ? b.max.x : (b.min.x + b.max.x) / 2;
     g.translate(-ox, -b.min.y, -(b.min.z + b.max.z) / 2);
-    if (pc.scale) g.scale(pc.scale, pc.scale, pc.scale);
+    const sc = pc.height ? pc.height / (b.max.y - b.min.y) : pc.scale;
+    if (sc) g.scale(sc, sc, sc);
     const before = g.getIndex()!.count / 3;
     g = await simplify(g, pc.tris, pc.permissive ?? true);
     // glTF uvs run top-down; the game's textures load flipped (three's default), so flip v here.

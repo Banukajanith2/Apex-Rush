@@ -5,6 +5,7 @@ import { createSample, inRange, sampleTrack, TrackFlag, type Rng, type Track } f
 import { onGround, type SkyStyle, type ThemeStyle } from './themes';
 import type { WetLight } from './wetStreaks';
 import { ledBoard, type LedBoard } from './ledBoard';
+import { villageSpan } from './village';
 import { concreteTexture, coneTexture, facadeTextures, haloTexture, signTexture } from './textures';
 
 const S = createSample();
@@ -246,15 +247,20 @@ export function addPiers(scene: THREE.Scene, track: Track, theme: ThemeStyle, gr
 /** Street lamps along the road; returns the lit lamps (for reflections on a wet road), none by day. */
 export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sky: SkyStyle, disp: Disp, pass: PassBy[] = []): WetLight[] {
   const spots: { s: number; side: number }[] = [];
+  const village = villageSpan(track);
   let side = 1;
   for (let s = 18; s < track.length - 10; s += 34) {
     sampleTrack(track, s, S);
     if (S.flags & (TrackFlag.LOOP | TrackFlag.GAP | TrackFlag.OPEN_EDGE | TrackFlag.RAMP) || S.uy < 0.95 || inRange(track, track.loops, s, 25) || inRange(track, track.tunnels, s, 22)) continue;
+    // Frostpeak's village has its own lanterns (village.ts).
+    if (village && inRange(track, [village], s, 6)) continue;
     spots.push({ s, side });
     pass.push({ s, d: side * (S.width / 2 + 0.36), size: 0 });
     side = -side;
   }
-  const pole = new THREE.CylinderGeometry(0.09, 0.14, 9, 8).translate(0, 4.5 + 0.9, 0);
+  // From under the barrier top down to the ground, hidden inside the barrier where there is one (Frostpeak's village has
+  // fences instead: standing on the barrier top, the poles floated there).
+  const pole = new THREE.CylinderGeometry(0.09, 0.14, 10.4, 8).translate(0, 5.2 - 0.5, 0);
   const arm = new THREE.BoxGeometry(2.6, 0.12, 0.12).translate(-1.3, 9.2, 0);
   const lampHead = new THREE.BoxGeometry(0.9, 0.16, 0.36).translate(-2.5, 9.15, 0);
   const steel = new THREE.MeshStandardMaterial({ color: theme.steel, metalness: 0.8, roughness: 0.45 });
@@ -339,7 +345,8 @@ export function addGantries(
     const hw = S.width / 2 + 0.36;
     const H = start ? 8.2 : 7.2;
     const grp = new THREE.Group();
-    const legGeo = new THREE.BoxGeometry(0.42, H, 0.42).translate(0, H / 2 + 0.9, 0);
+    // Down to the ground (inside the barrier where there is one; Frostpeak's village has none).
+    const legGeo = new THREE.BoxGeometry(0.42, H + 1.4, 0.42).translate(0, (H + 1.4) / 2 - 0.5, 0);
     const beamGeo = new THREE.BoxGeometry(hw * 2 + 0.6, 0.5, 0.5);
     const beam2Geo = new THREE.BoxGeometry(hw * 2 + 0.6, 0.18, 0.18);
     disp.push(legGeo, beamGeo, beam2Geo);
@@ -375,9 +382,12 @@ export function addGantries(
     grp.add(board);
     place(s, grp);
   };
+  const village = villageSpan(track);
   gantry(0, [], true);
   track.checkpoints.forEach((s, i) => {
     if (s < 30 || inRange(track, track.tunnels, s, 12)) return;
+    // No steel gantries in Frostpeak's village (user: the metal doesn't match it).
+    if (village && inRange(track, [village], s, 15)) return;
     gantry(s, [trackName.toUpperCase(), `SECTOR ${i + 1}`], false);
   });
   return { lights, board: led };

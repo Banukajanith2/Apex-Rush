@@ -29,6 +29,11 @@ const PIECES = [
   { name: 'fence_split', url: url('dlF/fence_chitts.glb'), tris: 400, nodes: C, alongX: true, texSize: 512, tex: 'v-fence-split' },
   { name: 'gate_post', url: url('dlF/fence_chitts.glb'), tris: 40, nodes: [C[0]], texSize: 512, tex: 'v-fence-split' },
   // A gate leaf: one panel's two rails and its far post, hinged at the near end.
+  // Village street lamp (danatomashevych's "Small winter scene": post, glass, wreath; the mailbox and floor not used).
+  // All three framed by the post, 4.2 m tall; the wreath is shown with the Christmas decorations.
+  { name: 'vlamp', url: url('dlB/winter_scene_lamp.glb'), tris: 2600, nodes: ['Object_9'], frame: ['Object_9'], height: 4.2, texSize: 1024, tex: 'v-lamp', permissive: false },
+  { name: 'vlamp_glass', url: url('dlB/winter_scene_lamp.glb'), tris: 300, nodes: ['Object_11'], frame: ['Object_9'], height: 4.2, texSize: 64, tex: 'v-lamp-glass' },
+  { name: 'vlamp_wreath', url: url('dlB/winter_scene_lamp.glb'), tris: 1800, nodes: ['Object_3'], frame: ['Object_9'], height: 4.2, texSize: 512, tex: 'v-lamp-wreath' },
   { name: 'gate_leaf', url: url('dlF/fence_chitts.glb'), tris: 120, nodes: [C[1], C[2], C[6]], originX: 'min', texSize: 512, tex: 'v-fence-split' },
 ];
 const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=d3d11', '--js-flags=--max-old-space-size=6144'] });

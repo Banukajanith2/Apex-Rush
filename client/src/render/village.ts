@@ -25,6 +25,8 @@ const smooth = (x: number, a: number, b: number): number => {
 const LEN = 330;
 /** Fence line: this far outside the road edge (the old barrier's foot is at the edge). */
 const FENCE_OUT = 0.75;
+/** Village street lamps: one every this many metres, both sides in turn. */
+const LAMP_STEP = 26;
 /** The plots' ground: this far under the road surface at its edge. */
 const SHELF = 0.35;
 
@@ -458,7 +460,7 @@ function gatePostGeometry(): THREE.BufferGeometry {
 }
 const GATEWAY = { scale: 0.85, len: 17.11 };
 
-export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan, heightAt: (x: number, z: number) => number, sky: SkyStyle, shadows: boolean, disp: Disp, snowLights: SnowLight[] = []): Village {
+export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan, heightAt: (x: number, z: number) => number, sky: SkyStyle, shadows: boolean, disp: Disp, snowLights: SnowLight[] = [], festive = false): Village {
   const group = new THREE.Group();
   group.name = 'village';
   scene.add(group);
@@ -576,6 +578,29 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
       });
     }
 
+    // Village street lamps (user, 2026-12-11: the road's steel lamps and gantries don't match the village; scenery.ts
+    // leaves them out here): danatomashevych's lantern post just outside the fence, both sides in turn, clear of the
+    // gates. Lit like the road lamps on Frostpeak: off by day, softer at dusk, full at night. Its wreath shows with
+    // the Christmas decorations.
+    const lampSpots: { pos: THREE.Vector3; road: THREE.Vector3 }[] = [];
+    if (pack.manifest.meshes.vlamp) {
+      const len = wrap(span.s1 - span.s0);
+      for (let k = 0, side = 1; k * LAMP_STEP + 8 < len; k++, side = -side) {
+        const s = span.s0 + 8 + k * LAMP_STEP;
+        if (plan.gates.some((g) => g.side === side && Math.abs(wrap(g.s - s + L / 2) - L / 2) < 7)) continue;
+        sampleTrack(track, wrap(s), S);
+        const h = Math.hypot(S.rx, S.rz);
+        const d = (S.width / 2 + FENCE_OUT + 0.55) * side;
+        const pos = new THREE.Vector3(S.px + (S.rx / h) * d, 0, S.pz + (S.rz / h) * d);
+        pos.y = heightAt(pos.x, pos.z) - 0.1;
+        const dr = (S.width / 2 - 2.5) * side;
+        lampSpots.push({ pos, road: new THREE.Vector3(S.px + (S.rx / h) * dr, S.py + S.ry * dr / h, S.pz + (S.rz / h) * dr) });
+        const m = new THREE.Matrix4().compose(pos, Q.setFromAxisAngle(Y, Math.atan2(S.tx, S.tz) + (side > 0 ? 0 : Math.PI)), new THREE.Vector3(1, 1, 1));
+        put('vlamp', 'winter/v-lamp', m);
+        if (festive) put('vlamp_wreath', 'winter/v-lamp-wreath', m);
+      }
+    }
+
     for (const [k, list] of lists) {
       const [mesh, tex] = k.split('|') as [string, string];
       const im = new THREE.InstancedMesh(pack.geometry(mesh), material(tex, tex.endsWith('split'), 0.85), list.length);
@@ -585,6 +610,38 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
       im.computeBoundingSphere();
       group.add(im);
       own.push(im.geometry);
+    }
+
+    if (lampSpots.length) {
+      // Lantern glass: warm and lit at dusk (softer) and night, pale by day; road and snow pools, no glow sprite.
+      const lvl = !sky.lampsOn ? 0 : sky.sky ? 0.45 : 1;
+      const glass = new THREE.MeshBasicMaterial({ color: lvl > 0 ? new THREE.Color(1, 0.8, 0.45).multiplyScalar(1.2 + 2.2 * lvl) : new THREE.Color(0.55, 0.55, 0.52) });
+      const im = new THREE.InstancedMesh(pack.geometry('vlamp_glass'), glass, lampSpots.length);
+      lists.get('vlamp|winter/v-lamp')!.forEach((m, i) => im.setMatrixAt(i, m));
+      im.computeBoundingSphere();
+      group.add(im);
+      own.push(glass);
+      if (lvl > 0) {
+        const pool = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+        const roadMat = new THREE.MeshBasicMaterial({
+          map: haloTexture(), color: new THREE.Color(1, 0.74, 0.4).multiplyScalar(0.34 * lvl),
+          transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3,
+        });
+        const snowMat = roadMat.clone();
+        snowMat.color.multiplyScalar(0.7);
+        own.push(pool, roadMat, snowMat);
+        for (const l of lampSpots) {
+          const r = new THREE.Mesh(pool, roadMat);
+          r.position.copy(l.road).setY(l.road.y + 0.04);
+          r.scale.setScalar(11);
+          group.add(r);
+          const sn = new THREE.Mesh(pool, snowMat);
+          sn.position.set(l.pos.x, l.pos.y + 0.15, l.pos.z);
+          sn.scale.setScalar(7);
+          group.add(sn);
+          snowLights.push({ pos: l.pos.clone().setY(l.pos.y + 3.7), color: new THREE.Color(1, 0.8, 0.45).multiplyScalar(lvl), radius: 7 });
+        }
+      }
     }
 
     if (gateLeaves.length) {

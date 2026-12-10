@@ -213,7 +213,7 @@ export function buildWorld(
     const snowLights: SnowLight[] = winter && sky.lampsOn
       ? roadLamps.map((l) => ({ pos: l.pos, color: new THREE.Color(0xffc98a).multiplyScalar(sky.sky ? 0.6 : 1.4), radius: 12 }))
       : [];
-    villageView = village ? buildVillage(scene, track, village, terrain.heightAt, sky, quality.shadowSize > 0, disposables, snowLights) : null;
+    villageView = village ? buildVillage(scene, track, village, terrain.heightAt, sky, quality.shadowSize > 0, disposables, snowLights, festive) : null;
     if (gallery) disposables.push(buildGallery(scene, track, gallery, terrain.heightAt, sky, quality.shadowSize > 0, passBys, snowLights));
     if (winter) {
       snow = buildSnowfall(scene, track, sky, quality.scenery, track.tunnels, festive);

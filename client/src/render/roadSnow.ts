@@ -60,6 +60,16 @@ export function buildRoadSnow(scene: THREE.Scene, track: Track, sky: SkyStyle, q
   // Per row and side (0 right, 1 left): snow width from the barrier face inwards (0 = none), bank height.
   const width = [new Float32Array(n), new Float32Array(n)];
   const bank = [new Float32Array(n), new Float32Array(n)];
+  // Village share per row (0..1, eased over 6 m at its ends): the banks there meet fences, not a barrier.
+  const vil = new Float32Array(n);
+  if (village) {
+    for (let i = 0; i < n; i++) {
+      const s = i * step;
+      const a = (((s - village.s0) % L) + L) % L;
+      const len = (((village.s1 - village.s0) % L) + L) % L;
+      vil[i] = a > len ? 0 : THREE.MathUtils.smoothstep(Math.min(a, len - a), 0, 6);
+    }
+  }
   const rampOn = (s: number, side: number): boolean =>
     track.jumps.some((j) => {
       const js = side === 0 ? 1 : -1;
@@ -162,7 +172,7 @@ export function buildRoadSnow(scene: THREE.Scene, track: Track, sky: SkyStyle, q
       // Concave, like snow drifted against a wall (user: "a bump, not a bank; curve it the other way"): flat at the
       // road, rising steeply into the barrier.
       const bw = 0.3 + h * 1.3;
-      return [
+      const wall: [number, number, number][] = [
         [hw - bw, KERB_Y, 1],
         [hw - bw * 0.62, KERB_Y + h * 0.1, 0.7],
         [hw - bw * 0.34, KERB_Y + h * 0.3, 0.45],
@@ -170,6 +180,20 @@ export function buildRoadSnow(scene: THREE.Scene, track: Track, sky: SkyStyle, q
         [hw - 0.02, KERB_Y + h, 0.05],
         [hw + 0.13, Math.max(KERB_Y + h, 0.27) + 0.03, 0],
       ];
+      const v = vil[i]!;
+      if (v <= 0) return wall;
+      // Village (no barrier, wooden fences 0.75 m out, the yards 0.35 m under the road; user: "a gap at the fences"):
+      // a low verge drift over the slab edge that buries the fence feet and runs down into the yard snow.
+      const hv = 0.1 + h * 0.45;
+      const fence: [number, number, number][] = [
+        [hw - 0.35 - h * 0.6, KERB_Y, 1],
+        [hw - 0.15 - h * 0.3, KERB_Y + hv * 0.35, 0.6],
+        [hw + 0.1, KERB_Y + hv * 0.8, 0.3],
+        [hw + 0.6, KERB_Y + hv, 0.1],
+        [hw + 1.1, KERB_Y + hv * 0.75 - 0.12, 0],
+        [hw + 2.2, -0.55, 0],
+      ];
+      return wall.map((p, c) => [p[0] + (fence[c]![0] - p[0]) * v, p[1] + (fence[c]![1] - p[1]) * v, p[2] + (fence[c]![2] - p[2]) * v]);
     }, (i) => H[i]! > 0.06);
     // Crest caps: on the barrier top, where there is a barrier.
     const nc = noise1(707 + side, 997);
