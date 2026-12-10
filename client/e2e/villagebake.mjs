@@ -63,6 +63,18 @@ const PIECES = [
   // glowing panes as their own piece (lit at dusk and night in village.ts).
   { name: 'lantern', url: url('dlL/lantern_boybest.glb'), tris: 2100, nodes: ['Metal_Metal_Base_0'], frame: ['*'], height: 0.5, texSize: 512, tex: 'v-lantern', permissive: false },
   { name: 'lantern_light', url: url('dlL/lantern_boybest.glb'), tris: 20, nodes: ['Light_Light_Base_0'], frame: ['*'], height: 0.5, texSize: 128, tex: 'v-lantern-light' },
+  // Step 10 (user: tronk's Christmas Lights and Jerovdl's wreath along the walls, both Sketchfab CC-BY): one C7 bulb
+  // (its glass and its socket, framed together; the string's wire is drawn by roadLights.ts) and the wreath's parts
+  // (no textures: roadLights.ts colours each part).
+  { name: 'xbulb', url: url('dlD/lights_tronk.glb'), tris: 60, nodes: ['bulb_0_RS_Material_1_0_0'], frame: ['bulb_0_RS_Material_1_0_0', 'bulb_0_RS_Material_1_2_0'], scale: 1, texSize: 64, tex: 'v-xbulb' },
+  { name: 'xbulb_cap', url: url('dlD/lights_tronk.glb'), tris: 40, nodes: ['bulb_0_RS_Material_1_2_0'], frame: ['bulb_0_RS_Material_1_0_0', 'bulb_0_RS_Material_1_2_0'], scale: 1, texSize: 64, tex: 'v-xbulb' },
+  { name: 'wreath_base', url: url('dlD/wreath_jerovdl.glb'), tris: 150, nodes: ['Object_4'], frame: ['*'], scale: 1, texSize: 64, tex: 'v-wreath' },
+  { name: 'wreath_pine1', url: url('dlD/wreath_jerovdl.glb'), tris: 300, nodes: ['Object_5'], frame: ['*'], scale: 1, texSize: 64, tex: 'v-wreath', permissive: true },
+  { name: 'wreath_pine2', url: url('dlD/wreath_jerovdl.glb'), tris: 360, nodes: ['Object_6'], frame: ['*'], scale: 1, texSize: 64, tex: 'v-wreath', permissive: true },
+  { name: 'wreath_pine3', url: url('dlD/wreath_jerovdl.glb'), tris: 260, nodes: ['Object_7'], frame: ['*'], scale: 1, texSize: 64, tex: 'v-wreath', permissive: true },
+  { name: 'wreath_bauble', url: url('dlD/wreath_jerovdl.glb'), tris: 240, nodes: ['Object_8'], frame: ['*'], scale: 1, texSize: 64, tex: 'v-wreath' },
+  { name: 'wreath_ribbon', url: url('dlD/wreath_jerovdl.glb'), tris: 200, nodes: ['Object_9'], frame: ['*'], scale: 1, texSize: 64, tex: 'v-wreath' },
+  { name: 'wreath_gold', url: url('dlD/wreath_jerovdl.glb'), tris: 200, nodes: ['Object_10'], frame: ['*'], scale: 1, texSize: 64, tex: 'v-wreath' },
   { name: 'gate_leaf', url: url('dlF/fence_chitts.glb'), tris: 120, nodes: [C[1], C[2], C[6]], originX: 'min', texSize: 512, tex: 'v-fence-split' },
 ];
 const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=d3d11', '--js-flags=--max-old-space-size=6144'] });

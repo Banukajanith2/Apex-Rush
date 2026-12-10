@@ -555,7 +555,17 @@ export function snowOnTop(mat: THREE.MeshStandardMaterial, key: string, amount: 
   mat.customProgramCacheKey = () => 'villagesnow-' + key;
 }
 
+/** One fence piece along the road: its two end posts on the ground, the fence's top height, the way to the road. */
+export interface FenceSpan {
+  a: THREE.Vector3;
+  b: THREE.Vector3;
+  top: number;
+  toRoad: THREE.Vector3;
+}
+
 export interface Village {
+  /** The fence pieces (filled once the village is built; Christmas lights hang along them). */
+  fences: FenceSpan[];
   update(time: number): void;
   dispose(): void;
 }
@@ -727,6 +737,7 @@ function gatePostGeometry(): THREE.BufferGeometry {
 const GATEWAY = { scale: 0.85, len: 17.11 };
 
 export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan, heightAt: (x: number, z: number) => number, sky: SkyStyle, shadows: boolean, disp: Disp, snowLights: SnowLight[] = [], festive = false): Village {
+  const fences: FenceSpan[] = [];
   const group = new THREE.Group();
   group.name = 'village';
   scene.add(group);
@@ -839,6 +850,9 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
           P(a, side, A);
           P(b, side, B);
           put(f.mesh, f.tex, between(A, B, f.scale, f.len));
+          sampleTrack(track, wrap((a + b) / 2), S);
+          const rh = Math.hypot(S.rx, S.rz) || 1;
+          fences.push({ a: A.clone(), b: B.clone(), top: f === RAIL ? 1.28 : 1.15, toRoad: new THREE.Vector3((-S.rx / rh) * side, 0, (-S.rz / rh) * side) });
           a = b;
         }
       });
@@ -1143,6 +1157,7 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
   if (ready) build(ready);
   else void loadEnvPack('village').then(build, () => undefined);
   const v: Village = {
+    fences,
     update(time: number) {
       if (smoke) (smoke.material as THREE.ShaderMaterial).uniforms.uTime.value = time;
     },

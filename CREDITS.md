@@ -212,6 +212,11 @@ All from [Poly Haven](https://polyhaven.com/), CC0 (public domain).
   by Saritasa.
 - Village ground lanterns (in `winter/village.json`, `v-lantern*.jpg`), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
   [Lantern](https://sketchfab.com/3d-models/lantern-cda18f4050cb4bd68d63abe7c77a771e) by Boy Best.
+- Christmas lights on the barriers and village fences (in `winter/village.json`: one bulb and its cap, instanced along
+  our own wire), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+  [Christmas Lights](https://sketchfab.com/3d-models/christmas-lights-6413f8ee17ed46199feca4ca4efe761b) by tronk.
+- Wreaths on the barriers (in `winter/village.json`, plain colours), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+  [Christmas Wreath | Crafted by jerovdl](https://sketchfab.com/3d-models/christmas-wreath-crafted-by-jerovdl-b4f80bd5266342ea8588557b0ca79dc0) by Jerovdl.
 - Gallery entrance billboard (`winter/billboard.json`, `billboard-*.jpg`: only the board, its top rail and the three
   lamps, without the base; the logo on the face was painted out and replaced with our own lettering),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):

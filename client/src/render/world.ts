@@ -14,6 +14,7 @@ import { addRoadDetail } from './roadDetail';
 import { addWetStreaks, type WetLight } from './wetStreaks';
 import { addRoadside } from './roadside';
 import { planGallery, buildGallery } from './gallery';
+import { buildRoadLights, type RoadLights } from './roadLights';
 import { buildRoadSnow } from './roadSnow';
 import { buildSnowfall, type Snowfall, type SnowLight } from './snowfall';
 import { buildSnowmen, type Snowmen } from './snowmen';
@@ -161,6 +162,7 @@ export function buildWorld(
   // Frostpeak: snow along the road edges (overlay, banks at the barrier foot, crest caps).
   const roadSnow = winter ? buildRoadSnow(scene, track, sky, quality.scenery) : null;
   if (roadSnow) disposables.push(roadSnow);
+  let roadLights: RoadLights | null = null;
   let snowmen: Snowmen | null = null;
 
   const passBys: PassBy[] = [];
@@ -218,6 +220,14 @@ export function buildWorld(
       ? roadLamps.map((l) => ({ pos: l.pos, color: new THREE.Color(0xffc98a).multiplyScalar(sky.sky ? 0.6 : 1.4), radius: 12 }))
       : [];
     villageView = village ? buildVillage(scene, track, village, terrain.heightAt, sky, quality.shadowSize > 0, disposables, snowLights, festive) : null;
+    // Frostpeak with the Christmas decorations: bulb strings and wreaths along the rail instead of the LED line, and
+    // strings along the village fences (built after the village: both wait for its pack, the village first).
+    if (winter && festive) {
+      const vv = villageView;
+      roadLights = buildRoadLights(scene, track, sky, (s, side) => trackVisual.walledAt(s, side), quality.scenery, () => vv?.fences ?? []);
+      disposables.push(roadLights);
+      if (trackVisual.led) trackVisual.led.visible = false;
+    }
     if (winter) {
       snowmen = buildSnowmen(scene, track, festive, quality.shadowSize > 0, village ? yardSnowmen(track, village, terrain.heightAt) : []);
       disposables.push(snowmen);
@@ -438,6 +448,7 @@ export function buildWorld(
       stands?.update(time);
       villageView?.update(time);
       snow?.update(time, cameraPos);
+      roadLights?.update(time, cameraPos);
       if (coins.count > 0) {
         spin.makeRotationY(time * 3);
         for (let i = 0; i < coinBase.length; i++) {

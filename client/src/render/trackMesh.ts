@@ -100,7 +100,10 @@ function both(gb: GeoBuilder, rows: Row[], right: (r: Row) => Sec, vScale: numbe
 export interface TrackVisual {
   group: THREE.Group;
   boostMaterial: THREE.MeshBasicMaterial;
-  /** Rail post positions (s, side) for instanced dressing. */
+  /** Whether a barrier with its steel rail stands at lap distance s on a side (-1 left, 1 right). */
+  walledAt(s: number, side: number): boolean;
+  /** The LED line along the rail (hidden when Christmas lights take its place). */
+  led: THREE.Mesh | null;
   update(time: number): void;
   dispose(): void;
 }
@@ -230,6 +233,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
     [led, ledMat, false, false],
     [deck, deckMat, false, false],
   ];
+  let ledMesh: THREE.Mesh | null = null;
   for (const [gb, mat, receive, cast] of meshes) {
     if (!gb.idx.length) continue;
     const geo = gb.build();
@@ -240,6 +244,7 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
     m.matrixAutoUpdate = false;
     m.updateMatrix();
     group.add(m);
+    if (gb === led) ledMesh = m;
   }
 
   // Rail posts (instanced) every 2.5 m where there is a barrier.
@@ -319,6 +324,12 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   return {
     group,
     boostMaterial: boostMat,
+    led: ledMesh,
+    walledAt(s: number, side: number): boolean {
+      const L = track.length;
+      const i = Math.floor((((s % L) + L) % L) / step) % rows.length;
+      return walled(rows[i]!, rows[(i + 1) % rows.length]!, side);
+    },
     update(time: number) {
       boostTex.offset.y = -time * 2.2;
       kickers.update(time);
