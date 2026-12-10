@@ -54,26 +54,31 @@ export function yardSnowmen(track: Track, plan: VillagePlan, heightAt: (x: numbe
   return out;
 }
 
-type PropKind = 'swing' | 'picnic' | 'bench' | 'well' | 'gift_1' | 'gift_2' | 'gift_3' | 'gift_4';
+type PropKind = 'swing' | 'picnic' | 'bench' | 'well' | 'lantern' | 'gift_1' | 'gift_2' | 'gift_3' | 'gift_4';
 /** Baked pieces per yard thing (they share one frame), and the half footprint (x, z) round its origin. */
 const PROP_PIECES: Record<PropKind, string[]> = {
-  swing: ['swing'], picnic: ['picnic'], bench: ['bench'],
+  swing: ['swing'], picnic: ['picnic'], bench: ['bench'], lantern: ['lantern'],
   well: ['well_stone', 'well_rim', 'well_roof', 'well_wood', 'well_rope', 'well_crank'],
   gift_1: ['gift_1'], gift_2: ['gift_2'], gift_3: ['gift_3'], gift_4: ['gift_4'],
 };
 const PROP_HALF: Record<PropKind, [number, number]> = {
-  swing: [0.68, 1.8], picnic: [0.79, 0.86], bench: [1.02, 0.36], well: [1.12, 1.1],
+  swing: [0.68, 1.8], picnic: [0.79, 0.86], bench: [1.02, 0.36], well: [1.12, 1.1], lantern: [0.15, 0.18],
   gift_1: [0.21, 0.21], gift_2: [0.22, 0.22], gift_3: [0.28, 0.25], gift_4: [0.28, 0.28],
 };
 /** Pieces that get a snow crust on top. */
+/** The bench seat's middle, front to back, in the baked bench's frame (its seat faces +z). */
+const SEAT_Z = 0.08;
 const PROP_SNOW: Partial<Record<PropKind, string[]>> = { picnic: ['picnic'], bench: ['bench'], well: ['well_roof'] };
 const propTex = (piece: string): string => 'winter/v-' + (piece.startsWith('gift') ? 'gifts' : piece.replace('_', '-'));
-const PROP_TEX = new Set(Object.values(PROP_PIECES).flat().map(propTex));
+/** Yard textures with a normal map (the lantern has none). */
+const PROP_TEX = new Set(Object.values(PROP_PIECES).flat().filter((p) => p !== 'lantern').map(propTex));
 
 export interface YardProp {
   kind: PropKind;
   pos: THREE.Vector3;
   yaw: number;
+  /** A lantern standing on a bench's seat: the bench's position and yaw, and the spot in the bench's frame. */
+  seat?: { bench: THREE.Vector3; yaw: number; lx: number; lz: number };
 }
 
 /**
@@ -142,7 +147,9 @@ export function yardProps(track: Track, plan: VillagePlan, heightAt: (x: number,
     }
     return hi - lo > 0.12 ? null : lo - 0.02;
   };
-  let swings = 0, wells = 0;
+  let swings = 0, wells = 0, benches = 0;
+  // Each house's first thing, so the village always has its wells and swing sets; the rest are drawn.
+  const FIRST: PropKind[] = ['well', 'swing', 'bench', 'picnic', 'well', 'swing', 'bench'];
   for (const hs of plan.houses) {
     sampleTrack(track, hs.s, S);
     const k = Math.hypot(S.rx, S.rz);
@@ -153,10 +160,13 @@ export function yardProps(track: Track, plan: VillagePlan, heightAt: (x: number,
     const toRoad = Math.atan2(-nx, -nz);
     const count = 1 + Math.floor(rng.next() * 3);
     for (let i = 0; i < count; i++) {
-      const bag: PropKind[] = ['picnic', 'bench', 'bench'];
+      const bag: PropKind[] = ['picnic'];
+      if (benches < 4) bag.push('bench', 'bench');
       if (swings < 2) bag.push('swing');
       if (wells < 2) bag.push('well');
-      const kind = bag[Math.floor(rng.next() * bag.length)]!;
+      const drawn = bag[Math.floor(rng.next() * bag.length)]!;
+      const first = FIRST[plan.houses.indexOf(hs) % FIRST.length]!;
+      const kind = i === 0 && bag.includes(first) ? first : drawn;
       const half = PROP_HALF[kind];
       const r = Math.hypot(half[0], half[1]);
       for (let tries = 0; tries < 60; tries++) {
@@ -171,6 +181,26 @@ export function yardProps(track: Track, plan: VillagePlan, heightAt: (x: number,
         placed.push({ x, z, r });
         if (kind === 'swing') swings++;
         if (kind === 'well') wells++;
+        if (kind === 'bench') benches++;
+        // One ground lantern beside each bench (at one end), well (outside the roof edge) and swing set (past an
+        // A-frame, out of the seats' path) (user, 2026-12-11), standing on its own lowest ground point.
+        const spot: [number, number] | null = kind === 'bench' ? [(rng.chance(0.5) ? 1 : -1) * rng.range(1.3, 1.45), rng.range(-0.1, 0.25)]
+          : kind === 'well' ? [1.1, (rng.chance(0.5) ? 1 : -1) * rng.range(0.7, 1.0)]
+          : kind === 'swing' ? [rng.range(-0.4, 0.4), (rng.chance(0.5) ? 1 : -1) * rng.range(2.1, 2.3)]
+          : null;
+        if (kind === 'bench' && benches === 1) {
+          // The first bench carries its lantern on the seat (user); buildVillage sets the height from the model.
+          const lx = (rng.chance(0.5) ? 1 : -1) * rng.range(0.55, 0.75);
+          const c = Math.cos(yaw), sn = Math.sin(yaw);
+          out.push({ kind: 'lantern', pos: new THREE.Vector3(x + lx * c + SEAT_Z * sn, y, z - lx * sn + SEAT_Z * c), yaw: yaw + rng.range(-0.4, 0.4), seat: { bench: new THREE.Vector3(x, y, z), yaw, lx, lz: SEAT_Z } });
+        } else if (spot) {
+          const c = Math.cos(yaw), sn = Math.sin(yaw);
+          const gx = x + spot[0] * c + spot[1] * sn, gz = z - spot[0] * sn + spot[1] * c;
+          const lyaw = rng.range(0, Math.PI * 2);
+          let lo = Infinity;
+          for (const [cx, cz] of corners(gx, gz, lyaw, PROP_HALF.lantern)) lo = Math.min(lo, heightAt(cx, cz));
+          out.push({ kind: 'lantern', pos: new THREE.Vector3(gx, lo - 0.01, gz), yaw: lyaw });
+        }
         break;
       }
     }
@@ -835,10 +865,59 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
       }
       return capMat;
     };
+    // A lantern on a bench stands on the seat's snow: the seat top found by casting down at the bench model.
+    for (const p of yards) {
+      if (!p.seat) continue;
+      const probeMesh = new THREE.Mesh(pack.geometry('bench'), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      const hits = new THREE.Raycaster(new THREE.Vector3(p.seat.lx, 0.7, p.seat.lz), new THREE.Vector3(0, -1, 0)).intersectObject(probeMesh);
+      const top = hits.find((h) => h.point.y < 0.65)?.point.y ?? 0.45;
+      p.pos.y = p.seat.bench.y + top + 0.025;
+      (probeMesh.material as THREE.Material).dispose();
+    }
     for (const p of yards) {
       const m = new THREE.Matrix4().compose(p.pos, Q.setFromAxisAngle(Y, p.yaw), new THREE.Vector3(1, 1, 1));
       for (const piece of PROP_PIECES[p.kind]) put(piece, propTex(piece), m);
       if (p.kind in PROP_SNOW) for (const piece of PROP_SNOW[p.kind]!) put(piece + '#snow', '', m);
+    }
+    const lanterns = yards.filter((p) => p.kind === 'lantern');
+    if (lanterns.length) {
+      // Their panes: off by day, half at dusk, full at night (user), with a soft glow round them and a warm pool on the
+      // snow; falling flakes catch the light.
+      const lvl = !sky.lampsOn ? 0 : sky.sky ? 0.5 : 1;
+      const tex = envTexture('winter/v-lantern-light.jpg');
+      const pane = new THREE.MeshBasicMaterial({ map: tex, color: lvl > 0 ? new THREE.Color(1, 0.86, 0.66).multiplyScalar(0.8 + 2.4 * lvl) : new THREE.Color(0.22, 0.21, 0.2) });
+      const im = new THREE.InstancedMesh(pack.geometry('lantern_light'), pane, lanterns.length);
+      const M = new THREE.Matrix4();
+      lanterns.forEach((p, i) => im.setMatrixAt(i, M.compose(p.pos, Q.setFromAxisAngle(Y, p.yaw), new THREE.Vector3(1, 1, 1))));
+      im.computeBoundingSphere();
+      group.add(im);
+      own.push(pane);
+      if (lvl > 0) {
+        const halo = new THREE.MeshBasicMaterial({
+          map: haloTexture(), color: new THREE.Color(1, 0.7, 0.38).multiplyScalar(0.22 * lvl),
+          transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+        });
+        const pool = new THREE.MeshBasicMaterial({
+          map: haloTexture(), color: new THREE.Color(1, 0.66, 0.34).multiplyScalar(0.3 * lvl),
+          transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3,
+        });
+        const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+        own.push(halo, pool, flat);
+        for (const p of lanterns) {
+          const c = p.pos.clone().setY(p.pos.y + 0.24);
+          const g = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo.map, color: halo.color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+          own.push(g.material);
+          g.position.copy(c);
+          g.scale.setScalar(1.1);
+          group.add(g);
+          const f = new THREE.Mesh(flat, pool);
+          // On the ground round its foot; a lantern on a bench lights the snow under the bench instead.
+          f.position.set(p.pos.x, p.seat ? heightAt(p.pos.x, p.pos.z) + 0.02 : Math.max(p.pos.y + 0.005, heightAt(p.pos.x, p.pos.z) + 0.02), p.pos.z);
+          f.scale.setScalar(3.2);
+          group.add(f);
+          snowLights.push({ pos: c, color: new THREE.Color(1, 0.75, 0.45).multiplyScalar(0.6 * lvl), radius: 2.5 });
+        }
+      }
     }
 
     for (const [k, list] of lists) {

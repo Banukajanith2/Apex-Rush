@@ -59,6 +59,10 @@ const PIECES = [
   { name: 'gift_2', url: url('dlY/gifts_saritasa.glb'), tris: 300, nodes: ['Christmas_Gift_02_Christmas_Gifts_0'], scale: 1, texSize: 1024, tex: 'v-gifts' },
   { name: 'gift_3', url: url('dlY/gifts_saritasa.glb'), tris: 300, nodes: ['Christmas_Gift_03_Christmas_Gifts_0'], scale: 1, texSize: 1024, tex: 'v-gifts' },
   { name: 'gift_4', url: url('dlY/gifts_saritasa.glb'), tris: 300, nodes: ['Christmas_Gift_04_Christmas_Gifts_0'], scale: 1, texSize: 1024, tex: 'v-gifts' },
+  // Ground lanterns by the benches (user, 2026-12-11; Sketchfab CC-BY "Lantern" by Boy Best): the iron frame, and the
+  // glowing panes as their own piece (lit at dusk and night in village.ts).
+  { name: 'lantern', url: url('dlL/lantern_boybest.glb'), tris: 2100, nodes: ['Metal_Metal_Base_0'], frame: ['*'], height: 0.5, texSize: 512, tex: 'v-lantern', permissive: false },
+  { name: 'lantern_light', url: url('dlL/lantern_boybest.glb'), tris: 20, nodes: ['Light_Light_Base_0'], frame: ['*'], height: 0.5, texSize: 128, tex: 'v-lantern-light' },
   { name: 'gate_leaf', url: url('dlF/fence_chitts.glb'), tris: 120, nodes: [C[1], C[2], C[6]], originX: 'min', texSize: 512, tex: 'v-fence-split' },
 ];
 const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=d3d11', '--js-flags=--max-old-space-size=6144'] });

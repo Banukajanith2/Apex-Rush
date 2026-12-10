@@ -210,6 +210,8 @@ All from [Poly Haven](https://polyhaven.com/), CC0 (public domain).
   (`v-gifts*.jpg`) from
   [Game Ready | Free Christmas Gifts](https://sketchfab.com/3d-models/game-ready-free-christmas-gifts-ad99e7faf07c45d9b57324b4a0e94c53)
   by Saritasa.
+- Village ground lanterns (in `winter/village.json`, `v-lantern*.jpg`), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+  [Lantern](https://sketchfab.com/3d-models/lantern-cda18f4050cb4bd68d63abe7c77a771e) by Boy Best.
 - Gallery entrance billboard (`winter/billboard.json`, `billboard-*.jpg`: only the board, its top rail and the three
   lamps, without the base; the logo on the face was painted out and replaced with our own lettering),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
