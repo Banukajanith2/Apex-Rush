@@ -1,10 +1,11 @@
-import { CARS, TRACKS, PAINTS, type CarId, type Difficulty, type TimeOfDay } from '@apex/shared';
+import { CARS, TRACKS, PAINTS, type CarId, type Difficulty, type SeasonOverride, type TimeOfDay } from '@apex/shared';
 import type * as THREE from 'three';
 import type { AudioEngine, SampleName } from '../audio/audio';
 import type { RaceScreen } from '../game/raceScreen';
 import { h } from './dom';
 import { FreeCam } from './devFreeCam';
 import type { GameRenderer } from '../render/renderer';
+import { seasonOverride, setSeasonOverride } from '../render/season';
 
 /** Options for a dev test race. */
 export interface DevRaceOptions {
@@ -127,6 +128,8 @@ export class DevPanel {
         select('Bots', [['0', 'None'], ['1', '1'], ['2', '2']], String(o.bots), (v) => (o.bots = Number(v))),
         select('Difficulty', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], o.difficulty, (v) => (o.difficulty = v as Difficulty)),
         select('Hazards', [['0', 'None'], ['0.5', 'Some'], ['1', 'Many']], String(o.hazards), (v) => (o.hazards = Number(v))),
+        // Winter map: Christmas decorations in December; forced either way here (applies to the next race built).
+        select('Season', [['auto', 'Auto (Dec = Christmas)'], ['winter', 'Winter'], ['christmas', 'Christmas']], seasonOverride(), (v) => setSeasonOverride(v as SeasonOverride)),
         check('Reversed', o.reversed, (v) => (o.reversed = v)),
         check('Coins', o.coins, (v) => (o.coins = v)),
         check('Balanced cars', o.balanced, (v) => (o.balanced = v)),
@@ -261,7 +264,7 @@ export class DevPanel {
         `draw calls ${info.render.calls}`,
         `triangles  ${(info.render.triangles / 1000).toFixed(0)}k`,
         `geometries ${info.memory.geometries}   textures ${info.memory.textures}`,
-        s ? `race       ${s.phase}  t=${s.raceTime.toFixed(1)}s  ${s.config.trackId} ${s.config.timeOfDay}` : 'race       none',
+        s ? `race       ${s.phase}  t=${s.raceTime.toFixed(1)}s  ${s.config.trackId} ${s.config.timeOfDay}${r?.rc.world.festive ? "  christmas" : ""}` : 'race       none',
         local ? `player     ${(local.car.v * 3.6).toFixed(0)} km/h  lap ${local.progress.lap + 1}  pos ${local.position}` : '',
       ].join('\n');
     }

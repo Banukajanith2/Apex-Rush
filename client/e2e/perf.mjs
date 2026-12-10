@@ -3,12 +3,13 @@
 // Needs the dev server on :5180. Vsync caps the result at the display rate unless the GPU is the bottleneck.
 import { chromium } from '@playwright/test';
 const [, , quality = 'high', secs = '12'] = process.argv;
-const runs = [
+// RUNS=skyline:day,skyline:night picks the track/time pairs; the default covers every track.
+const runs = process.env.RUNS ? process.env.RUNS.split(',').map((r) => r.split(':')) : [
   ['skyline', 'day'], ['skyline', 'dusk'], ['neon', 'night'], ['neon', 'day'], ['sunset', 'dusk'], ['sunset', 'day'], ['downtown', 'day'],
 ];
 const browser = await chromium.launch({
   headless: false,
-  args: ['--mute-audio', '--ignore-gpu-blocklist', '--use-angle=d3d11', process.env.IGPU ? '--force_low_power_gpu' : '--force_high_performance_gpu', ...(process.env.NOVSYNC ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []), '--window-size=1600,940', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'],
+  args: ['--mute-audio', '--ignore-gpu-blocklist', '--use-angle=d3d11', process.env.IGPU ? '--force_low_power_gpu' : '--force_high_performance_gpu', ...(process.env.NOVSYNC ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []), '--window-size=1600,940', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows'],
 });
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 const errors = [];
@@ -16,7 +17,7 @@ page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 await page.goto('http://localhost:5180/');
 await page.waitForFunction(() => window.__apex);
-await page.evaluate((q) => { const app = window.__apex; app.save.settings.quality = q; app.persist(); }, quality);
+await page.evaluate((q) => { const app = window.__apex; app.save.settings.quality = q; app.save.settings.autoQuality = false; app.persist(); }, quality);
 console.log('gpu:', await page.evaluate(() => {
   const gl = document.createElement('canvas').getContext('webgl2');
   const ext = gl?.getExtension('WEBGL_debug_renderer_info');

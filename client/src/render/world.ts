@@ -45,6 +45,8 @@ export interface World {
   track: Track;
   theme: ThemeStyle;
   sky: SkyStyle;
+  /** Built with the Christmas decorations (December or the F3 season override). */
+  festive: boolean;
   lighting: Lighting;
   trackVisual: TrackVisual;
   coins: THREE.InstancedMesh;
@@ -76,6 +78,8 @@ export function buildWorld(
   showBoxes = false,
   /** The cars in this race: the crowd's signs and flags carry their names and numbers. */
   fans: Fan[] = [],
+  /** Christmas decorations (December, see render/season.ts); read once per race. Only the winter map uses it. */
+  festive = false,
 ): World {
   const theme = THEMES[track.theme];
   // Photographed skies (valley, canyon; open tracks by day): the sun elevation comes from the photo.
@@ -344,6 +348,7 @@ export function buildWorld(
     track,
     theme,
     sky,
+    festive,
     lighting,
     trackVisual,
     coins,

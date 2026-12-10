@@ -22,3 +22,4 @@ export * from './net/lobby.js';
 export * from './net/raceNet.js';
 export * from './net/stats.js';
 export * from './profile.js';
+export * from './season.js';
