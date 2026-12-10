@@ -211,7 +211,7 @@ export function buildWorld(
     }, canyon ? 'canyon' : winter ? 'winter' : 'valley', festive);
     addRoadside(scene, track, theme, sky, quality.scenery, disposables, passBys, standPlans);
     disposables.push(terrain);
-    stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans);
+    stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans, { winter, festive });
     disposables.push(stands);
     // Lights the falling snow catches: road lamps, porch lamps, the gallery mouths.
     const snowLights: SnowLight[] = winter && sky.lampsOn

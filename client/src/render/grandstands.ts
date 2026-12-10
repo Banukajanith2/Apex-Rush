@@ -178,6 +178,15 @@ export function standKeepOut(plans: StandPlan[]): (x: number, z: number) => bool
 
 // Mostly dark and neutral clothes with some team colours, as in a real crowd (bright rainbows looked like toys).
 const SHIRTS = [0x1d1f24, 0x2a2d33, 0x3b3f46, 0x5a5e66, 0xbfbab0, 0xe6e2da, 0x23324f, 0x34465e, 0x4a3a2c, 0x6b2224, 0xa8231f, 0x2a5aa8, 0xd59a1a, 0x2f6b45, 0x1d1f24, 0x2a2d33];
+// Frostpeak (step 9): puffer jackets and parkas in a cold palette; with the decorations, Christmas red, green and white.
+const COATS = [0x1c2740, 0x2a2d33, 0x18191c, 0x9e1f22, 0x1f5f66, 0xb8861b, 0xd9dde2, 0x45502e, 0x5a1a26, 0x24489a, 0x5c6068, 0x1c2740, 0x18191c];
+const XMAS_COATS = [0xb3161c, 0x8a1118, 0x1d6b37, 0x14472a, 0xe8e6e0, 0xb3161c, 0x1d6b37, 0x1d1f24, 0x2a2d33, 0x1c2740];
+const KNITS = [0xb3161c, 0xe8e6e0, 0x1d6b37, 0x24489a, 0xd59a1a, 0x2a2d33, 0x6b2224, 0x1f5f66, 0x8a8f96];
+/** Christmas signs and flags held up with the decorations, next to the racers' own. */
+const XMAS_FANS: Fan[] = [
+  { name: 'MERRY CHRISTMAS', number: '25', color: 0xb3161c },
+  { name: 'HO HO HO', number: '25', color: 0x1d6b37 },
+];
 const SKIN = [0xf1c8a5, 0xd9a47c, 0xb57a52, 0x8a5636, 0x5e3a24, 0xe9b98f];
 
 /** Sponsor panels for the front wall and the roof fascia: made-up names on alternating grounds. */
@@ -320,7 +329,17 @@ function signTexture(fan: Fan): THREE.CanvasTexture {
     size -= 4;
     g.font = `italic 900 ${size}px "Barlow Condensed", "Arial Narrow", sans-serif`;
   }
-  g.fillText(text, W / 2, top + bh / 2 + 4);
+  if (size < 64 && text.includes(' ')) {
+    // A long message on two lines (MERRY / CHRISTMAS).
+    const [l1, ...rest] = text.split(' ');
+    const l2 = rest.join(' ');
+    size = 70;
+    const fit = (): void => { g.font = `italic 900 ${size}px "Barlow Condensed", "Arial Narrow", sans-serif`; };
+    fit();
+    while (Math.max(g.measureText(l1!).width, g.measureText(l2).width) > W - 36 && size > 26) { size -= 4; fit(); }
+    g.fillText(l1!, W / 2, top + bh / 2 - size * 0.48 + 4);
+    g.fillText(l2, W / 2, top + bh / 2 + size * 0.5 + 4);
+  } else g.fillText(text, W / 2, top + bh / 2 + 4);
   return finish(c, true, false);
 }
 
@@ -342,8 +361,14 @@ export function addGrandstands(
   quality: number,
   seed: number,
   racers: Fan[] = [],
+  /** Frostpeak's winter crowd (coats, hats, scarves) and, with the decorations, its Christmas look. */
+  look: { winter: boolean; festive: boolean } = { winter: false, festive: false },
 ): Grandstands {
-  const fans = racers.length ? racers : DEFAULT_FANS;
+  const { winter, festive } = look;
+  const own = racers.length ? racers : DEFAULT_FANS;
+  // Signs and flags: the racers' first, then the Christmas ones (their indices follow).
+  const fans = festive ? [...own, ...XMAS_FANS] : own;
+  const pickFan = (): number => (festive && rng.chance(0.4) ? own.length + rng.int(XMAS_FANS.length) : rng.int(own.length));
   const disp: Disp = [];
   const rng = new Rng(seed);
   const timeU = { value: 0 };
@@ -358,7 +383,7 @@ export function addGrandstands(
   seatMat.onBeforeCompile = tintEmissive;
   seatMat.customProgramCacheKey = () => 'tint-emissive';
   const front = bannerTexture(['APEX RUSH', 'VORTEX OIL', 'KESTREL TYRES', 'NOVA FUEL', 'APEX RUSH', 'HALCYON'], ['#14171c', '#c11b22', '#f0b51e', '#1d4fa8'], ['#ffb21a', '#ffffff', '#14171c', '#ffffff']);
-  const fascia = bannerTexture(['APEX RUSH', 'SKYLINE RUN', 'APEX RUSH', 'TITAN BRAKES'], ['#101317'], ['#ffb21a', '#ffffff']);
+  const fascia = bannerTexture(['APEX RUSH', winter ? 'FROSTPEAK PASS' : 'SKYLINE RUN', 'APEX RUSH', festive ? 'SEASON\'S GREETINGS' : 'TITAN BRAKES'], ['#101317'], ['#ffb21a', '#ffffff']);
   const frontMat = new THREE.MeshStandardMaterial({ map: front, roughness: 0.6, emissive: 0xffffff, emissiveMap: front, emissiveIntensity: night ? 0.35 : 0 });
   const fasciaMat = new THREE.MeshStandardMaterial({ map: fascia, roughness: 0.6, emissive: 0xffffff, emissiveMap: fascia, emissiveIntensity: night ? 0.5 : 0 });
   const stripMat = new THREE.MeshBasicMaterial({ color: night ? new THREE.Color(0xfff1d6).multiplyScalar(2.4) : new THREE.Color(0x8d9196), toneMapped: !night });
@@ -384,9 +409,36 @@ export function addGrandstands(
     new THREE.BoxGeometry(0.36, 0.16, 0.42).translate(0, 0.46, -0.1),
   ])!;
   const headGeo = new THREE.IcosahedronGeometry(0.11, 1).translate(0, 1.04, 0);
+  // Winter: a bulkier puffer torso with a quilted band, a scarf, and a hat (beanie with a bobble, or a Santa hat).
+  const coatGeo = mergeGeometries([
+    new THREE.BoxGeometry(0.46, 0.52, 0.32).translate(0, 0.67, 0),
+    new THREE.BoxGeometry(0.47, 0.05, 0.33).translate(0, 0.72, 0),
+    new THREE.BoxGeometry(0.38, 0.17, 0.44).translate(0, 0.46, -0.1),
+  ])!;
+  const scarfGeo = new THREE.BoxGeometry(0.3, 0.08, 0.27).translate(0, 0.94, 0);
+  const beanieGeo = mergeGeometries([
+    new THREE.SphereGeometry(0.118, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.15, 1).translate(0, 1.05, 0),
+    new THREE.CylinderGeometry(0.122, 0.122, 0.05, 10, 1, true).translate(0, 1.065, 0),
+  ])!;
+  const pomGeo = new THREE.IcosahedronGeometry(0.04, 0).translate(0, 1.2, 0);
+  // Santa hat: a cone drooping to one side, a white fur brim and bobble (two meshes: red and white).
+  const SANTA_TILT = -0.65;
+  const santaGeo = new THREE.ConeGeometry(0.118, 0.32, 10, 1, true).translate(0, 0.16, 0).rotateZ(SANTA_TILT).translate(0, 1.09, 0);
+  const tip = new THREE.Vector3(0, 0.32, 0).applyAxisAngle(new THREE.Vector3(0, 0, 1), SANTA_TILT);
+  const furGeo = mergeGeometries([
+    new THREE.CylinderGeometry(0.128, 0.128, 0.06, 10).translate(0, 1.09, 0).toNonIndexed(),
+    new THREE.IcosahedronGeometry(0.045, 0).translate(tip.x, 1.09 + tip.y, tip.z),
+  ])!;
+  disp.push(coatGeo, scarfGeo, beanieGeo, pomGeo, santaGeo, furGeo);
+  const scarves: THREE.Color[] = [];
+  const beanies: THREE.Matrix4[] = [];
+  const beanieCols: THREE.Color[] = [];
+  const poms: THREE.Color[] = [];
+  const santas: THREE.Matrix4[] = [];
   const seatGeo = mergeGeometries([new THREE.BoxGeometry(0.44, 0.06, 0.38).translate(0, 0.4, 0), new THREE.BoxGeometry(0.44, 0.42, 0.05).translate(0, 0.6, 0.2)])!;
   disp.push(bodyGeo, headGeo, seatGeo);
 
+  const garlands: { len: number; at: (a: number) => THREE.Vector3 }[] = [];
   const seats: THREE.Matrix4[] = [];
   const seatCols: THREE.Color[] = [];
   const bodies: THREE.Matrix4[] = [];
@@ -467,14 +519,26 @@ export function addGrandstands(
             // A flag: one of the racing cars' (number in its paint), now and then a chequered one.
             flags.push(bmx.clone().multiply(new THREE.Matrix4().makeRotationY(rng.range(-0.4, 0.4))));
             flagCols.push(new THREE.Color(1, 1, 1).multiplyScalar(rng.range(0.85, 1)));
-            flagKind.push(rng.chance(0.2) ? fans.length : rng.int(fans.length));
+            flagKind.push(rng.chance(festive ? 0.12 : 0.2) ? fans.length : pickFan());
           } else if (held < 0.08) {
             signs.push(bmx.clone().multiply(new THREE.Matrix4().makeRotationY(-rng.range(-0.25, 0.25))));
             signCols.push(new THREE.Color(1, 1, 1).multiplyScalar(rng.range(0.85, 1)));
-            signKind.push(rng.int(fans.length));
+            signKind.push(pickFan());
           }
-          bodyCols.push(new THREE.Color(SHIRTS[rng.int(SHIRTS.length)]!).multiplyScalar(rng.range(0.6, 0.9)));
+          const pal = festive ? XMAS_COATS : winter ? COATS : SHIRTS;
+          bodyCols.push(new THREE.Color(pal[rng.int(pal.length)]!).multiplyScalar(rng.range(0.6, 0.9)));
           heads.push(new THREE.Color(SKIN[rng.int(SKIN.length)]!).multiplyScalar(0.85));
+          if (winter) {
+            scarves.push(new THREE.Color(KNITS[rng.int(KNITS.length)]!).multiplyScalar(rng.range(0.65, 0.9)));
+            const hat = rng.next();
+            if (festive && hat < 0.4) santas.push(bmx);
+            else if (hat < 0.85) {
+              beanies.push(bmx);
+              const k = new THREE.Color(KNITS[rng.int(KNITS.length)]!).multiplyScalar(rng.range(0.65, 0.9));
+              beanieCols.push(k);
+              poms.push(rng.chance(0.5) ? new THREE.Color(0xe8e6e0).multiplyScalar(0.85) : k.clone().multiplyScalar(1.1));
+            }
+          }
         }
       }
     }
@@ -503,6 +567,12 @@ export function addGrandstands(
     fGeo.translate(...at(p, p.len / 2, frontEdge - 0.13, roofY + (over / 2) * 0.05 - 0.25).toArray());
     scene.add(new THREE.Mesh(fGeo, fasciaMat));
     disp.push(fGeo);
+    {
+      // The garland's line: just in front of the fascia board, along its lower edge.
+      const gy = roofY + (over / 2) * 0.05 - 0.25 - 0.45;
+      const gb = frontEdge - 0.2;
+      garlands.push({ len: p.len + 1.6, at: (a: number) => at(p, a - 0.8, gb, gy) });
+    }
     const strip = new THREE.BoxGeometry(p.len - 1, 0.06, 0.25);
     strip.applyMatrix4(new THREE.Matrix4().makeBasis(p.along, up, p.out.clone().negate()));
     strip.translate(...at(p, p.len / 2, frontEdge + 0.8, roofY + (over / 2 - 0.8) * 0.05 - 0.15).toArray());
@@ -546,8 +616,55 @@ export function addGrandstands(
     scene.add(im);
   };
   inst(seatGeo, seatMat, seats, seatCols, false);
-  inst(bodyGeo, bodyMat, bodies, bodyCols, quality >= 1);
+  inst(winter ? coatGeo : bodyGeo, bodyMat, bodies, bodyCols, quality >= 1);
   inst(headGeo, headMat, bodies, heads, false);
+  if (winter) {
+    inst(scarfGeo, bodyMat, bodies, scarves, false);
+    inst(beanieGeo, bodyMat, beanies, beanieCols, false);
+    inst(pomGeo, bodyMat, beanies, poms, false);
+    inst(santaGeo, bodyMat, santas, santas.map(() => new THREE.Color(0xb3161c).multiplyScalar(0.8)), false);
+    inst(furGeo, bodyMat, santas, santas.map(() => new THREE.Color(0xeeeeea).multiplyScalar(0.85)), false);
+  }
+  // Christmas garland along each roof fascia's lower edge (with the decorations): sagging green swags with baubles.
+  if (festive) {
+    const swags: THREE.BufferGeometry[] = [];
+    const balls: THREE.Matrix4[] = [];
+    const ballCols: THREE.Color[] = [];
+    const BAUBLES = [0xc0141c, 0xd8a420, 0xc9ccd2, 0x1d6b37, 0xc0141c, 0xd8a420];
+    for (const g of garlands) {
+      const span = 4;
+      const n = Math.max(1, Math.round(g.len / span));
+      for (let i = 0; i < n; i++) {
+        const pts: THREE.Vector3[] = [];
+        for (let k = 0; k <= 8; k++) {
+          const t = k / 8;
+          const a = (i + t) * (g.len / n);
+          pts.push(g.at(a).setY(g.at(a).y - 0.32 * Math.sin(Math.PI * t)));
+        }
+        swags.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.07, 5, false));
+        // Baubles hang at the swag's low point and where swags meet.
+        for (const [t, drop] of [[0.5, 0.36], [0, 0.12]] as const) {
+          const a = (i + t) * (g.len / n);
+          const p = g.at(a).setY(g.at(a).y - drop - 0.08);
+          balls.push(new THREE.Matrix4().compose(p, new THREE.Quaternion(), new THREE.Vector3(1, 1, 1).multiplyScalar(t ? 1 : 1.3)));
+          ballCols.push(new THREE.Color(BAUBLES[rng.int(BAUBLES.length)]!));
+        }
+      }
+    }
+    if (swags.length) {
+      const geo = mergeGeometries(swags)!;
+      swags.forEach((q) => q.dispose());
+      const mat = new THREE.MeshStandardMaterial({ color: 0x1f4a2a, roughness: 0.95 });
+      if (night) { mat.emissive.set(0x1f4a2a); mat.emissiveIntensity = 0.5; }
+      scene.add(new THREE.Mesh(geo, mat));
+      const ballGeo = new THREE.SphereGeometry(0.075, 10, 7);
+      const ballMat = new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0.6, emissive: 0xffffff, emissiveIntensity: night ? 0.25 : 0 });
+      ballMat.onBeforeCompile = tintEmissive;
+      ballMat.customProgramCacheKey = () => 'tint-emissive';
+      disp.push(geo, mat, ballGeo, ballMat);
+      inst(ballGeo, ballMat, balls, ballCols, false);
+    }
+  }
 
   // Signs: one instanced mesh per racing car. Each sways about the hands (local origin of the sign) on its own beat.
   if (signs.length) {
