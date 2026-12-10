@@ -27,7 +27,9 @@ export const SOUND_PROFILES: Record<string, SoundProfile> = {
   'car-2': { gears: 6, revs: 0, idle: false, start: false, release: false, presence: 5 },
   'car-3': { gears: 4, revs: 1, idle: false, start: false, release: false, presence: 2 },
   'car-5': { gears: 4, revs: 1, idle: false, start: false, release: false, presence: 0 },
-  'car-6': { gears: 5, revs: 2, idle: true, start: false, release: false, presence: 0 },
+  // car-6 has an idle.mp3 ("Neutral Gear"), but it is a revving engine (as bright as its 1st-gear pull), so a stopped
+  // Apex sounded like it was still driving (user, 2026-12-10). It idles on car-1's rumble like the others.
+  'car-6': { gears: 5, revs: 2, idle: false, start: false, release: false, presence: 0 },
   'car-7': { gears: 4, revs: 1, idle: false, start: false, release: false, presence: 5 },
 };
 
