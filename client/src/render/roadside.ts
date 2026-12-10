@@ -35,7 +35,7 @@ export function addRoadside(scene: THREE.Scene, track: Track, theme: ThemeStyle,
   const L = track.length;
   const blocked = (s: number): boolean => {
     sampleTrack(track, s, S);
-    return (S.flags & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.OPEN_EDGE | TrackFlag.RAMP)) !== 0 || S.uy < 0.95 || inRange(track, track.loops, s, 25);
+    return (S.flags & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.OPEN_EDGE | TrackFlag.RAMP)) !== 0 || S.uy < 0.95 || inRange(track, track.loops, s, 25) || inRange(track, track.tunnels, s, 6);
   };
 
   // ---- Tyre walls on the outside of the tight bends (in place of the barrier).

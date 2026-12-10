@@ -13,6 +13,7 @@ import { buildDowntown, type Downtown } from './downtown';
 import { addRoadDetail } from './roadDetail';
 import { addWetStreaks, type WetLight } from './wetStreaks';
 import { addRoadside } from './roadside';
+import { planGallery, buildGallery } from './gallery';
 import { buildVillage, planVillage, type Village } from './village';
 import { buildTerrain, type Terrain } from './terrain';
 import { buildHarbour, type Harbour } from './harbour';
@@ -176,13 +177,24 @@ export function buildWorld(
     let standPlans: StandPlan[] = [];
     // Frostpeak's village: level plots by the road, kept clear of trees (render/village.ts).
     const village = winter ? planVillage(track) : null;
+    // Frostpeak's snow-shed gallery: the hill filled up behind its wall (render/gallery.ts).
+    const gallery = winter ? planGallery(track) : null;
+    const vl = { w: 0, y: 0 };
+    const gl = { w: 0, y: 0 };
+    const levels = village || gallery ? (x: number, z: number, d: number, out: { w: number; y: number }): void => {
+      vl.w = gl.w = 0;
+      village?.level(x, z, d, vl);
+      gallery?.level(x, z, d, gl);
+      out.w = 1 - (1 - vl.w) * (1 - gl.w);
+      out.y = out.w > 0 ? (vl.y * vl.w * (1 - gl.w) + gl.y * gl.w) / out.w : 0;
+    } : undefined;
     terrain = buildTerrain(scene, track, sky, quality, center, radius, () => rng.next(), (ground) => {
       standPlans = planGrandstands(track, ground);
       const standOut = standKeepOut(standPlans);
       return {
-        keepOut: village ? (x, z) => standOut(x, z) || village.keepOut(x, z) : standOut,
+        keepOut: village || gallery ? (x, z) => standOut(x, z) || !!village?.keepOut(x, z) || !!gallery?.keepOut(x, z) : standOut,
         pad: standPad(standPlans),
-        level: village ? (x, z, d, out) => village.level(x, z, d, out) : undefined,
+        level: levels,
       };
     }, canyon ? 'canyon' : winter ? 'winter' : 'valley', festive);
     addRoadside(scene, track, theme, sky, quality.scenery, disposables, passBys, standPlans);
@@ -190,6 +202,7 @@ export function buildWorld(
     stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans);
     disposables.push(stands);
     villageView = village ? buildVillage(scene, track, village, terrain.heightAt, sky, quality.shadowSize > 0, disposables) : null;
+    if (gallery) disposables.push(buildGallery(scene, track, gallery, terrain.heightAt, sky, quality.shadowSize > 0, passBys));
   }
   if (valley && terrain) {
     // The city: a cluster of towers on the valley floor where the mountains open up.

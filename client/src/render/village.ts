@@ -262,7 +262,7 @@ export function planVillage(track: Track): VillagePlan | null {
 }
 
 /** Snow on the faces that look up (roofs, porch rails, fence rails), ragged with world-space noise. */
-function snowOnTop(mat: THREE.MeshStandardMaterial, key: string, amount: number): void {
+export function snowOnTop(mat: THREE.MeshStandardMaterial, key: string, amount: number): void {
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSnowW;')

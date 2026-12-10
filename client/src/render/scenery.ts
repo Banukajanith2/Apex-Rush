@@ -249,7 +249,7 @@ export function addLamps(scene: THREE.Scene, track: Track, theme: ThemeStyle, sk
   let side = 1;
   for (let s = 18; s < track.length - 10; s += 34) {
     sampleTrack(track, s, S);
-    if (S.flags & (TrackFlag.LOOP | TrackFlag.GAP | TrackFlag.OPEN_EDGE | TrackFlag.RAMP) || S.uy < 0.95 || inRange(track, track.loops, s, 25)) continue;
+    if (S.flags & (TrackFlag.LOOP | TrackFlag.GAP | TrackFlag.OPEN_EDGE | TrackFlag.RAMP) || S.uy < 0.95 || inRange(track, track.loops, s, 25) || inRange(track, track.tunnels, s, 22)) continue;
     spots.push({ s, side });
     pass.push({ s, d: side * (S.width / 2 + 0.36), size: 0 });
     side = -side;
