@@ -14,6 +14,8 @@ const WIPE = 0.35;
 
 /** 5x7 glyphs, one string of 5 bits per row ('#' lit). */
 const FONT: Record<string, string[]> = {
+  C: ['.####', '#....', '#....', '#....', '#....', '#....', '.####'],
+  M: ['#...#', '##.##', '#.#.#', '#.#.#', '#...#', '#...#', '#...#'],
   D: ['####.', '#...#', '#...#', '#...#', '#...#', '#...#', '####.'],
   E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
   G: ['.####', '#....', '#....', '#.###', '#...#', '#...#', '.###.'],
@@ -43,14 +45,24 @@ const FONT: Record<string, string[]> = {
   ' ': ['.....', '.....', '.....', '.....', '.....', '.....', '.....'],
 };
 
-/** Lit LEDs for a text: glyphs 5 wide with 1 column between, scaled, centred on the panel. */
+/**
+ * Lit LEDs for a text: glyphs 5 wide with 1 column between, scaled, centred on the panel. Two lines with '\n' (the
+ * Christmas greeting: the first line red, the second green); the mask holds the colour (1 amber, 2 red, 3 green).
+ */
 function raster(t: string): Uint8Array {
-  if (!t) return new Uint8Array(COLS * ROWS);
+  const m = new Uint8Array(COLS * ROWS);
+  if (!t) return m;
+  const lines = t.split('\n');
+  const gap = 2;
+  const top = Math.floor((ROWS - (lines.length * 7 * SCALE + (lines.length - 1) * gap)) / 2);
+  lines.forEach((line, li) => rasterLine(m, line, top + li * (7 * SCALE + gap), lines.length > 1 ? 2 + (li % 2) : 1));
+  return m;
+}
+
+function rasterLine(m: Uint8Array, t: string, y0: number, colour: number): void {
   const glyphs = [...t.toUpperCase()].map((ch) => FONT[ch] ?? FONT[' ']!);
   const w = (glyphs.length * 6 - 1) * SCALE;
   const x0 = Math.floor((COLS - w) / 2);
-  const y0 = Math.floor((ROWS - 7 * SCALE) / 2);
-  const m = new Uint8Array(COLS * ROWS);
   glyphs.forEach((g, k) => {
     for (let r = 0; r < 7; r++) {
       for (let c = 0; c < 5; c++) {
@@ -59,14 +71,16 @@ function raster(t: string): Uint8Array {
           for (let dx = 0; dx < SCALE; dx++) {
             const x = x0 + (k * 6 + c) * SCALE + dx;
             const y = y0 + r * SCALE + dy;
-            if (x >= 0 && x < COLS) m[y * COLS + x] = 1;
+            if (x >= 0 && x < COLS && y >= 0 && y < ROWS) m[y * COLS + x] = colour;
           }
         }
       }
     }
   });
-  return m;
 }
+
+/** LED colours by mask value: core and hot centre. */
+const LED_COLOURS: [string, string][] = [['', ''], ['#ff9c12', '#ffe3a8'], ['#ff2a1a', '#ffb3a0'], ['#22e04a', '#b8ffc4']];
 
 export interface LedBoard {
   object: THREE.Object3D;
@@ -90,15 +104,16 @@ export function ledBoard(width: number, height: number, night: boolean): LedBoar
     const r = PX * 0.36;
     for (let y = 0; y < ROWS; y++) {
       for (let x = 0; x < COLS; x++) {
-        const on = x <= upTo && mask[y * COLS + x] === 1;
+        const col = x <= upTo ? mask[y * COLS + x]! : 0;
+        const on = col > 0;
         const cx = x * PX + PX / 2;
         const cy = y * PX + PX / 2;
         if (on) {
-          g.fillStyle = '#ff9c12';
+          g.fillStyle = LED_COLOURS[col]![0];
           g.beginPath();
           g.arc(cx, cy, r, 0, Math.PI * 2);
           g.fill();
-          g.fillStyle = '#ffe3a8';
+          g.fillStyle = LED_COLOURS[col]![1];
           g.beginPath();
           g.arc(cx - 0.6, cy - 0.6, r * 0.45, 0, Math.PI * 2);
           g.fill();
