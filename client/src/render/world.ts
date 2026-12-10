@@ -14,6 +14,7 @@ import { addRoadDetail } from './roadDetail';
 import { addWetStreaks, type WetLight } from './wetStreaks';
 import { addRoadside } from './roadside';
 import { planGallery, buildGallery } from './gallery';
+import { buildSnowfall, type Snowfall } from './snowfall';
 import { buildVillage, planVillage, type Village } from './village';
 import { buildTerrain, type Terrain } from './terrain';
 import { buildHarbour, type Harbour } from './harbour';
@@ -172,6 +173,7 @@ export function buildWorld(
   let terrain: Terrain | null = null;
   let stands: Grandstands | null = null;
   let villageView: Village | null = null;
+  let snow: Snowfall | null = null;
   if (land) {
     // The terrain shows the stands its ground first, so they go on dry land by the woods, and it keeps them clear.
     let standPlans: StandPlan[] = [];
@@ -202,6 +204,10 @@ export function buildWorld(
     stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans);
     disposables.push(stands);
     villageView = village ? buildVillage(scene, track, village, terrain.heightAt, sky, quality.shadowSize > 0, disposables) : null;
+    if (winter) {
+      snow = buildSnowfall(scene, track, sky, quality.scenery, track.tunnels);
+      disposables.push(snow);
+    }
     if (gallery) disposables.push(buildGallery(scene, track, gallery, terrain.heightAt, sky, quality.shadowSize > 0, passBys));
   }
   if (valley && terrain) {
@@ -410,6 +416,7 @@ export function buildWorld(
       harbour?.update(time);
       stands?.update(time);
       villageView?.update(time);
+      snow?.update(time, cameraPos);
       if (coins.count > 0) {
         spin.makeRotationY(time * 3);
         for (let i = 0; i < coinBase.length; i++) {
