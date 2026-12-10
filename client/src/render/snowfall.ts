@@ -298,11 +298,11 @@ export function buildSnowfall(
   };
 
   // Count by quality (scenery 0.5 Low / 0.8 Medium / 1 High). Sizes like the model's crystals (4-15 cm).
-  layer(quality >= 1 ? 13000 : quality >= 0.8 ? 6500 : 2700, 0.05, 0.13, false, 9091);
+  layer(quality >= 1 ? 11500 : quality >= 0.8 ? 5700 : 2400, 0.05, 0.13, false, 9091);
   // Depth (user: "only round my car"): the near box ends ~25 m out, so two sparser layers of bigger specks carry the
   // snow into the distance (a far flake can't be resolved anyway; these read as the fine texture of falling snow).
-  layer(quality >= 1 ? 23000 : quality >= 0.8 ? 14000 : 6200, 0.12, 0.22, false, 7177, new THREE.Vector3(140, 60, 140), new THREE.Vector4(14, 24, 50, 64));
-  layer(quality >= 1 ? 19000 : quality >= 0.8 ? 12000 : 6000, 0.3, 0.5, false, 3313, new THREE.Vector3(360, 110, 360), new THREE.Vector4(46, 64, 130, 170), 0.85);
+  layer(quality >= 1 ? 20000 : quality >= 0.8 ? 12300 : 5500, 0.12, 0.22, false, 7177, new THREE.Vector3(140, 60, 140), new THREE.Vector4(14, 24, 50, 64));
+  layer(quality >= 1 ? 16700 : quality >= 0.8 ? 10500 : 5300, 0.3, 0.5, false, 3313, new THREE.Vector3(360, 110, 360), new THREE.Vector4(46, 64, 130, 170), 0.85);
   if (festive) layer(quality >= 1 ? 1500 : quality >= 0.8 ? 900 : 420, 0.01, 0.02, true, 4471);
 
   layers[0]!.points.onBeforeRender = (renderer, _scene, camera) => {
