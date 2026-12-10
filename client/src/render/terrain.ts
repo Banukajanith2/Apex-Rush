@@ -20,6 +20,8 @@ type Disp = { dispose(): void }[];
 const EMBANK_EDGE = 9 + 0.5 + 1;
 /** The grass verge between the road and the woods (no trees nearer than this to the centre line). */
 const VERGE = 21;
+/** Trees nearer the road's centre line than this are its front rows (Frostpeak's bulb pines crowd there). */
+const FRONT_ROW = 34;
 
 const smooth = (x: number, a: number, b: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -370,7 +372,7 @@ export function buildTerrain(
       if (sl.ny < 0.78) continue;
       const low = h < waterY + 26;
       const aspen = !winter && rand() < (low ? 0.45 : 0.08);
-      const variant = winter ? winterTree(rand, festive) : aspen ? 4 + Math.floor(rand() * 2) : Math.floor(rand() * 4);
+      const variant = winter ? winterTree(rand, festive, fd.d < FRONT_ROW) : aspen ? 4 + Math.floor(rand() * 2) : Math.floor(rand() * 4);
       const height = (aspen ? 13 : 15) + rand() * (aspen ? 7 : 13);
       // On the drawn ground (the grid rounds off sharp edges, so the formula's height can float a tree there, up to 6 m
       // on Frostpeak); where the two disagree a lot (a cut edge) no tree at all.
@@ -936,7 +938,23 @@ export function billboards(
       // Bulbs twinkle slowly, each tree on its own phase, and in two sets across the picture.
       .replace(
         '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
+        `#ifdef USE_EMISSIVEMAP
+        {
+          // Bulbs (user: glow like the Snow House's, big saturated yellow): each baked bulb is only a few texels, so
+          // it is grown into a round dot with a soft rim (the brightest of two rings of taps), then tinted yellow.
+          vec2 tx = vec2(1.0 / float(textureSize(emissiveMap, 0).x));
+          float core = 0.0, rim = 0.0;
+          for (int k = 0; k < 8; k++) {
+            float a = float(k) * 0.7854;
+            vec2 d = vec2(cos(a), sin(a));
+            core = max(core, dot(texture2D(emissiveMap, vEmissiveMapUv + d * tx * 2.8).rgb, vec3(0.333)));
+            rim = max(rim, dot(texture2D(emissiveMap, vEmissiveMapUv + d * tx * 5.5).rgb, vec3(0.333)));
+          }
+          core = max(core, dot(texture2D(emissiveMap, vEmissiveMapUv).rgb, vec3(0.333)));
+          float bulb = max(smoothstep(0.15, 0.6, core), 0.35 * smoothstep(0.2, 0.7, rim));
+          totalEmissiveRadiance *= vec3(1.0, 0.86, 0.0) * bulb * 1.5;
+        }
+        #endif
         totalEmissiveRadiance *= 0.6 + 0.4 * sin(uTwinkle * 1.7 + vPhase + step(0.5, fract(vMapUv.x * 97.0 + vMapUv.y * 53.0)) * 2.6);`,
       )
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (ign(gl_FragCoord.xy) >= vSwap) discard;')
@@ -1125,13 +1143,18 @@ function snowBank(d: number, x: number, z: number): number {
 const WINTER_ATLAS_COLS = 4;
 const WINTER_ATLAS_ROWS = 4;
 /** Tile picks: firs 0-5, scan 6-7, Snow House pines 8, 9, 11 (9 and 11 have lit twins 10 and 12). */
-function winterTree(rand: () => number, festive: boolean): number {
+function winterTree(rand: () => number, festive: boolean, front: boolean): number {
+  // The front rows by the road get many more of the bulb pines, so drivers see them (user); the woods behind keep the mix.
+  if (front && rand() < 0.4) {
+    const pine = rand() < 0.5 ? 9 : 11;
+    return festive ? pine + 1 : pine;
+  }
   const r = rand();
   if (r < 0.5) return Math.floor(rand() * 6);
   if (r < 0.62) return 6 + Math.floor(rand() * 2);
   const pine = [8, 9, 11][Math.floor(rand() * 3)]!;
-  // December: about half of the bulb-carrying pines are lit (user: lights only in December).
-  return festive && pine !== 8 && rand() < 0.5 ? pine + 1 : pine;
+  // With the decorations every bulb-carrying pine is lit (user: glow like the Snow House's pines).
+  return festive && pine !== 8 ? pine + 1 : pine;
 }
 
 /** The winter billboards (buildFlora skips the summer ones on snowy ground; it still makes the rocks). */
