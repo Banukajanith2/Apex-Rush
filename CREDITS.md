@@ -30,7 +30,7 @@ Files in `client/public/env/`, made by `client/tools/envbake.ts` (run with `node
 
 ## Environment (Sunset desert canyon)
 Files in `client/public/env/canyon/`, made by `client/tools/canyonbake.ts` (run with `node client/e2e/canyonbake.mjs <asset folder>`).
-All from [Poly Haven](https://polyhaven.com/), CC0 (public domain).
+Poly Haven and ambientCG assets are CC0 (public domain); the tree models are CC-BY 4.0 (credit below).
 - Ground textures: Red Laterite Soil Stones by Amal Kumar; Sandy Gravel 02 by Dario Barresi; Red Sand by Rohit Seervi;
   Mud Cracked Dry Riverbed 002 and Rock Boulder Cracked by Dario Barresi and Dimitrios Savva; Rock 06 by Rob Tuytel.
   Re-encoded at 1024 px (sand normal map 512 px).
@@ -169,3 +169,9 @@ All from [Poly Haven](https://polyhaven.com/), CC0 (public domain).
 - Snow ground (`winter/ground-snow*.jpg`, `ground-slush*.jpg`, resized by `client/tools/wintertex.py`):
   [Snow 02](https://polyhaven.com/a/snow_02) and [Snow 03](https://polyhaven.com/a/snow_03) by Rob Tuytel.
 - Frozen lake ice (`public/env/winter/ice*.jpg`): [Ice 002](https://ambientcg.com/a/Ice002) and [Ice 003](https://ambientcg.com/a/Ice003) from ambientCG, CC0.
+- Trees (`winter/trees.webp`, `trees-glow.webp`: billboard pictures rendered from the models by
+  `client/tools/winterbake.ts`, snow added to the firs of the pack, the scan tinted), all
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+  [Realistic fir trees pack (LODS, gameready)](https://sketchfab.com/3d-models/realistic-fir-trees-pack-lods-gameready-f58e8b6d733e4b0586e5b7db847b89e7) by LOLIPOP (lolipop_1707);
+  [Christmas Tree](https://sketchfab.com/3d-models/christmas-tree-037e1ac7f30543d1b0f2635b1d1e2e1a) by Marc Sawyer (whitewashstudio);
+  the pines with and without their bulbs from [Snow House](https://sketchfab.com/3d-models/snow-house-2e9f8449db05493c984ad95f3b950fa0) by kayacutt.

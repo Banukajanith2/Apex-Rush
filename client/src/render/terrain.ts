@@ -127,6 +127,8 @@ export function buildTerrain(
   /** 'valley' (Skyline: forest, lakes, mountains), 'canyon' (Sunset: desert, see canyon.ts) or 'winter' (Frostpeak:
    * the valley's shape under snow, snow banks on the verges, see winterGround.ts). */
   biome: 'valley' | 'canyon' | 'winter' = 'valley',
+  /** December: some of Frostpeak's pines carry lit bulbs. */
+  festive = false,
 ): Terrain {
   const canyon = biome === 'canyon';
   const winter = biome === 'winter';
@@ -351,7 +353,7 @@ export function buildTerrain(
       if (sl.ny < 0.78) continue;
       const low = h < waterY + 26;
       const aspen = !winter && rand() < (low ? 0.45 : 0.08);
-      const variant = aspen ? 4 + Math.floor(rand() * 2) : Math.floor(rand() * 4);
+      const variant = winter ? winterTree(rand, festive) : aspen ? 4 + Math.floor(rand() * 2) : Math.floor(rand() * 4);
       const height = (aspen ? 13 : 15) + rand() * (aspen ? 7 : 13);
       trees.push({ x: px, y: h - 0.4, z: pz, variant, height, yaw: rand() * Math.PI * 2 });
     }
@@ -392,6 +394,7 @@ export function buildTerrain(
     flora = canyonSpots
       ? buildCanyonFlora(scene, pack, canyonSpots, sky, quality.shadowSize > 0, quality.scenery < 0.8)
       : buildFlora(scene, pack, trees, rocks, sky, nearR, quality.shadowSize > 0, quality.shadowSize >= 2048, winter);
+      if (winter) flora = withWinterTrees(flora, scene, trees, sky);
   };
   const packName = canyon ? 'canyon' : 'env';
   const pack = envPackIfReady(packName);
@@ -409,7 +412,7 @@ export function buildTerrain(
     update(time, cam) {
       const wt = water ? (water.material as THREE.Material).userData['time'] : null;
       if (wt) wt.value = time;
-      flora?.update(cam);
+      flora?.update(cam, time);
       grass?.update(time, cam);
     },
     dispose() {
@@ -765,7 +768,7 @@ interface RockSpot {
 }
 
 interface Flora {
-  update(cam: THREE.Vector3): void;
+  update(cam: THREE.Vector3, time?: number): void;
   dispose(): void;
 }
 
@@ -836,19 +839,32 @@ export interface BillboardSpot {
  * gets the normal of that point; one flat normal left it darker and flatter). Within nearR of the camera they hide
  * (dithered, for the valley's old mesh swap; nearR 0 = always billboards).
  */
-export function billboards(spots: BillboardSpot[], atlas: THREE.Texture, tiles: number, color: number, nearU: { value: number } = { value: 0 }): { mesh: THREE.InstancedMesh; dispose(): void } {
+export function billboards(
+  spots: BillboardSpot[], atlas: THREE.Texture, tiles: number, color: number, nearU: { value: number } = { value: 0 },
+  /** Atlas rows (tiles counts across one row; tile n is column n % tiles, row n / tiles from the top). */
+  rows = 1,
+  /** Bulb glow: an atlas laid out like the colour one, its level, and a clock for the twinkle. */
+  glow?: { map: THREE.Texture; level: number; time: { value: number } },
+): { mesh: THREE.InstancedMesh; dispose(): void } {
   atlas.wrapS = atlas.wrapT = THREE.ClampToEdgeWrapping;
   const bbGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
   const tile = new Float32Array(Math.max(1, spots.length));
   const bbMat = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.45, roughness: 1, metalness: 0, envMapIntensity: 0.25, color });
+  if (glow) {
+    glow.map.wrapS = glow.map.wrapT = THREE.ClampToEdgeWrapping;
+    bbMat.emissiveMap = glow.map;
+    bbMat.emissive.set(0xffffff);
+    bbMat.emissiveIntensity = glow.level;
+  }
   bbMat.onBeforeCompile = (sh) => {
     sh.uniforms['nearR'] = nearU;
+    sh.uniforms['uTwinkle'] = glow?.time ?? { value: 0 };
     sh.vertexShader = sh.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
         attribute float aTile; uniform float nearR;
-        varying vec3 vBbFwd; varying vec3 vBbRight; varying vec2 vBbLocal; varying float vSwap;
+        varying vec3 vBbFwd; varying vec3 vBbRight; varying vec2 vBbLocal; varying float vSwap; varying float vPhase;
         vec3 bbOrigin() { return (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; }
         vec3 bbPos() {
           vec3 o = bbOrigin();
@@ -868,12 +884,27 @@ export function billboards(spots: BillboardSpot[], atlas: THREE.Texture, tiles: 
         vBbLocal = position.xy;
         vec3 transformedNormal = normalize((viewMatrix * vec4(vBbFwd, 0.0)).xyz);`,
       )
-      .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv.x = (aTile + vMapUv.x) / ${tiles}.0;`)
+      .replace(
+        '#include <uv_vertex>',
+        `#include <uv_vertex>
+        float bbCol = mod(aTile, ${tiles}.0); float bbRow = floor(aTile / ${tiles}.0 + 0.001);
+        vMapUv = vec2((bbCol + vMapUv.x) / ${tiles}.0, (${rows - 1}.0 - bbRow + vMapUv.y) / ${rows}.0);
+        #ifdef USE_EMISSIVEMAP
+        vEmissiveMapUv = vMapUv;
+        #endif
+        vPhase = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.283;`,
+      )
       .replace('#include <project_vertex>', 'vec4 mvPosition = viewMatrix * vec4(bbPos(), 1.0);\ngl_Position = projectionMatrix * mvPosition;');
     // Lit as a rounded crown: the picture is the front half of it, so each pixel gets the normal of the point on it
     // (one flat normal lit the whole picture alike and left it darker and flatter than the mesh it swaps with).
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vBbFwd; varying vec3 vBbRight; varying vec2 vBbLocal; varying float vSwap;\n${IGN}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vBbFwd; varying vec3 vBbRight; varying vec2 vBbLocal; varying float vSwap; varying float vPhase; uniform float uTwinkle;\n${IGN}`)
+      // Bulbs twinkle slowly, each tree on its own phase, and in two sets across the picture.
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance *= 0.6 + 0.4 * sin(uTwinkle * 1.7 + vPhase + step(0.5, fract(vMapUv.x * 97.0 + vMapUv.y * 53.0)) * 2.6);`,
+      )
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (ign(gl_FragCoord.xy) >= vSwap) discard;')
       .replace(
         '#include <normal_fragment_begin>',
@@ -911,17 +942,20 @@ function buildFlora(scene: THREE.Scene, pack: EnvPack, trees: TreeSpot[], rocks:
   const night = !sky.sky;
 
   // Far trees: one instanced billboard per tree, turned to the camera around its own vertical axis.
-  const atlas = envTexture('trees-impostor.png');
-  const aspects = TREE_IDS.map((id) => pack.manifest.impostors.trees[id]?.aspect ?? 0.5);
   const nearU = { value: nearR };
   // Debug/test handle: set to 0 to force billboards everywhere and compare them with the near meshes.
   group.userData['nearR'] = nearU;
-  const bb = billboards(
-    trees.map((t) => ({ x: t.x, y: t.y, z: t.z, tile: t.variant, w: t.height * aspects[t.variant]!, h: t.height })),
-    atlas, TREE_IDS.length, night ? 0x9aa4b0 : 0xffffff, nearU,
-  );
-  group.add(bb.mesh);
-  disp.push(bb);
+  // Winter: its own snowy atlas (withWinterTrees).
+  if (!snowy) {
+    const atlas = envTexture('trees-impostor.png');
+    const aspects = TREE_IDS.map((id) => pack.manifest.impostors.trees[id]?.aspect ?? 0.5);
+    const bb = billboards(
+      trees.map((t) => ({ x: t.x, y: t.y, z: t.z, tile: t.variant, w: t.height * aspects[t.variant]!, h: t.height })),
+      atlas, TREE_IDS.length, night ? 0x9aa4b0 : 0xffffff, nearU,
+    );
+    group.add(bb.mesh);
+    disp.push(bb);
+  }
 
   // Near trees: real meshes within nearR of the camera (picked from a grid a few times a second).
   const barkPine = new THREE.MeshStandardMaterial({ map: envTexture('bark-pine.jpg'), normalMap: envTexture('bark-pine-n.jpg'), roughness: 0.95 });
@@ -1048,4 +1082,45 @@ function snowBank(d: number, x: number, z: number): number {
   const shape = u < 2.1 ? smooth(u, 0, 2.1) : 1 - smooth(u, 2.1, 8.6);
   const vary = 0.7 + 0.5 * (Math.sin(x * 0.041 + z * 0.023) * 0.5 + 0.5) + 0.2 * Math.sin(x * 0.17 - z * 0.13);
   return 0.95 * shape * vary;
+}
+
+/**
+ * Frostpeak's trees (tools/winterbake.ts, 4 x 4 atlas): six fir-pack firs with snow, a scanned snowy fir from two
+ * sides, three Snow House pines and, for December, two of those pines with their bulbs (only those tiles glow).
+ */
+const WINTER_ATLAS_COLS = 4;
+const WINTER_ATLAS_ROWS = 4;
+/** Tile picks: firs 0-5, scan 6-7, Snow House pines 8, 9, 11 (9 and 11 have lit twins 10 and 12). */
+function winterTree(rand: () => number, festive: boolean): number {
+  const r = rand();
+  if (r < 0.5) return Math.floor(rand() * 6);
+  if (r < 0.62) return 6 + Math.floor(rand() * 2);
+  const pine = [8, 9, 11][Math.floor(rand() * 3)]!;
+  // December: about half of the bulb-carrying pines are lit (user: lights only in December).
+  return festive && pine !== 8 && rand() < 0.5 ? pine + 1 : pine;
+}
+
+/** The winter billboards (buildFlora skips the summer ones on snowy ground; it still makes the rocks). */
+function withWinterTrees(flora: Flora, scene: THREE.Scene, trees: TreeSpot[], sky: SkyStyle): Flora {
+  const group = scene.getObjectByName('flora');
+  const night = !sky.sky;
+  const time = { value: 0 };
+  const lamps = sky.lampsOn ? (night ? 1.2 : 0.7) : 0;
+  const bb = billboards(
+    // The pictures fill the square tile edge to edge in height (aspect 1.02 for every tile).
+    trees.map((t) => ({ x: t.x, y: t.y, z: t.z, tile: t.variant, w: t.height * 1.02, h: t.height })),
+    envTexture('winter/trees.webp'), WINTER_ATLAS_COLS, night ? 0x9aa4b0 : 0xffffff, { value: 0 }, WINTER_ATLAS_ROWS,
+    lamps > 0 ? { map: envTexture('winter/trees-glow.webp'), level: lamps, time } : undefined,
+  );
+  (group ?? scene).add(bb.mesh);
+  return {
+    update(cam, t) {
+      time.value = t ?? 0;
+      flora.update(cam, t);
+    },
+    dispose() {
+      bb.dispose();
+      flora.dispose();
+    },
+  };
 }

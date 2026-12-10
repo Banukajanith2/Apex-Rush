@@ -175,7 +175,7 @@ export function buildWorld(
     terrain = buildTerrain(scene, track, sky, quality, center, radius, () => rng.next(), (ground) => {
       standPlans = planGrandstands(track, ground);
       return { keepOut: standKeepOut(standPlans), pad: standPad(standPlans) };
-    }, canyon ? 'canyon' : winter ? 'winter' : 'valley');
+    }, canyon ? 'canyon' : winter ? 'winter' : 'valley', festive);
     addRoadside(scene, track, theme, sky, quality.scenery, disposables, passBys, standPlans);
     disposables.push(terrain);
     stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans);
