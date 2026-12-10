@@ -56,20 +56,22 @@ interface HouseDef {
   lamp: [number, number, number];
   /** Chimney top (model space), if it has one. */
   chimney?: [number, number, number];
+  /** Porch lamp beside the front door: across the front (right as you face it) and height, on the front wall. */
+  porch?: [number, number];
 }
 const HOUSES: Record<HouseKind, HouseDef> = {
   // Rooms, lamps and chimneys read off orthographic elevations of the baked models (scratch e2e/_helev.mjs).
   house_a: { tex: 'winter/v-house-a', normal: true, front: [0, -1], width: 8.8, depth: 11, sink: 0, snow: true,
-    room: [-3.5, 1.1, -2.3, 2.2, 6.6, 4.9], lamp: [-0.6, 2.9, 1.3] },
+    room: [-3.5, 1.1, -2.3, 2.2, 6.6, 4.9], lamp: [-0.6, 2.9, 1.3], porch: [1.1, 3.2] },
   house_b: { tex: 'winter/v-house-b', normal: true, front: [1, 0], width: 11, depth: 9.2, sink: 0, snow: true,
     room: [-3.5, 1.6, -3.9, 1.9, 5.2, 4.3], lamp: [-0.8, 3.2, 0.2] },
   house_c: { tex: 'winter/v-house-c', normal: true, front: [0, 1], width: 11, depth: 9.2, sink: 0, snow: true,
-    room: [-4.8, 1.0, -3.8, 3.8, 5.6, 1.0], lamp: [-0.5, 2.8, -1.4], chimney: [2.5, 6.95, -2.1] },
+    room: [-4.8, 1.0, -3.8, 3.8, 5.6, 1.0], lamp: [-0.5, 2.8, -1.4], chimney: [2.5, 6.95, -2.1], porch: [-1.45, 2.9] },
   // Two storeys with an outhouse: the farm (it gets the big gateway).
   house_d: { tex: 'winter/v-house-d', normal: true, front: [1, 0], width: 12, depth: 10.1, sink: 0, snow: true,
-    room: [-3.8, 2.0, -3.2, 3.2, 7.4, 2.4], lamp: [-0.3, 4.0, -0.4], chimney: [-1.3, 8.35, 1.8] },
+    room: [-3.8, 2.0, -3.2, 3.2, 7.4, 2.4], lamp: [-0.3, 4.0, -0.4], chimney: [-1.3, 8.35, 1.8], porch: [-0.6, 3.9] },
   house_f: { tex: 'winter/v-house-f', normal: true, front: [1, 0], width: 9.9, depth: 10.8, sink: 0, snow: true,
-    room: [-3.5, 1.4, -4, 2.3, 4.8, 4], lamp: [-0.6, 2.8, 0] },
+    room: [-3.5, 1.4, -4, 2.3, 4.8, 4], lamp: [-0.6, 2.8, 0], porch: [0.75, 3.2] },
 };
 
 /**
@@ -304,6 +306,9 @@ function interiorMaterial(map: THREE.Texture, def: HouseDef, gain: number): THRE
   });
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0);
+
 /** Chimney smoke: puffs from the atlas rising, growing and drifting downwind, all moved in the vertex shader. */
 const PUFFS = 14;
 function chimneySmoke(tops: THREE.Vector3[], sky: SkyStyle): THREE.Points {
@@ -508,6 +513,17 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
     const lampGain = night ? 9 : sky.lampsOn ? 3.5 : 0;
     const interiors = new Map<HouseKind, THREE.ShaderMaterial>();
     const smokeTops: THREE.Vector3[] = [];
+    const porches: { pos: THREE.Vector3; floor: THREE.Vector3; n: THREE.Vector3; yaw: number }[] = [];
+    const ray = new THREE.Raycaster();
+    const probes = new Map<THREE.BufferGeometry, THREE.Mesh>();
+    const probe = (g: THREE.BufferGeometry): THREE.Mesh => {
+      let pm = probes.get(g);
+      if (!pm) {
+        pm = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+        probes.set(g, pm);
+      }
+      return pm;
+    };
     const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     const poolMat = new THREE.MeshBasicMaterial({
       map: haloTexture(), color: new THREE.Color(1, 0.62, 0.3).multiplyScalar(night ? 0.22 : 0.09),
@@ -529,6 +545,26 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
       m.userData.kind = hs.kind;
       group.add(m);
       m.updateMatrixWorld();
+      if (def.porch) {
+        // Find the front wall under the lamp's spot (and the porch floor under it) by casting at the model.
+        const [fx, fz] = def.front;
+        const n = new THREE.Vector3(fx, 0, fz);
+        const local = new THREE.Vector3(fz, 0, -fx).multiplyScalar(def.porch[0]).setY(def.porch[1]).addScaledVector(n, 20);
+        ray.set(local, n.clone().negate());
+        const hit = ray.intersectObject(probe(geo), false)[0];
+        if (hit) {
+          const lp = hit.point.clone().addScaledVector(n, 0.02);
+          ray.set(lp.clone().addScaledVector(n, 0.5), DOWN);
+          const fl = ray.intersectObject(probe(geo), false)[0];
+          const floor = fl ? fl.point : lp.clone().setY(0);
+          porches.push({
+            pos: lp.applyMatrix4(m.matrixWorld),
+            floor: floor.applyMatrix4(m.matrixWorld),
+            n: n.transformDirection(m.matrixWorld),
+            yaw: hs.yaw + Math.atan2(fx, fz),
+          });
+        }
+      }
       if (def.chimney) smokeTops.push(new THREE.Vector3(...def.chimney).applyMatrix4(m.matrixWorld));
       if (lampGain > 0) {
         // The lamp inside, and a faint warm spill on the snow round the house.
@@ -543,6 +579,55 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
         pool.position.set(hs.x, m.position.y + 0.06, hs.z);
         pool.scale.setScalar(Math.max(def.width, def.depth) + 7);
         group.add(pool);
+      }
+    }
+    // Porch lamps (user, 2026-12-10): a small lantern on the wall beside the front door, yellow, lit at dusk and
+    // night: its glass, a wash on the wall round it, a pool on the porch floor and one on the snow before the steps.
+    if (porches.length) {
+      const metal = new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.55, metalness: 0.6 });
+      const glass = new THREE.MeshBasicMaterial({ color: lampGain > 0 ? new THREE.Color(1, 0.78, 0.3).multiplyScalar(night ? 3.2 : 2) : new THREE.Color(0.42, 0.38, 0.28) });
+      const parts = { cap: new THREE.BoxGeometry(0.22, 0.05, 0.22), cage: new THREE.BoxGeometry(0.2, 0.04, 0.2), arm: new THREE.BoxGeometry(0.04, 0.04, 0.2), glass: new THREE.BoxGeometry(0.15, 0.24, 0.15) };
+      own.push(metal, glass, ...Object.values(parts));
+      const caps = new THREE.InstancedMesh(parts.cap, metal, porches.length);
+      const cages = new THREE.InstancedMesh(parts.cage, metal, porches.length);
+      const arms = new THREE.InstancedMesh(parts.arm, metal, porches.length);
+      const glows = new THREE.InstancedMesh(parts.glass, glass, porches.length);
+      const M = new THREE.Matrix4();
+      const Q = new THREE.Quaternion();
+      const one = new THREE.Vector3(1, 1, 1);
+      const washMat = lampGain > 0 ? new THREE.MeshBasicMaterial({
+        map: haloTexture(), color: new THREE.Color(1, 0.72, 0.25).multiplyScalar(night ? 0.55 : 0.3),
+        transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+      }) : null;
+      const snowMat = washMat?.clone() ?? null;
+      snowMat?.color.multiplyScalar(0.4);
+      if (washMat && snowMat) own.push(washMat, snowMat);
+      porches.forEach((pl, i) => {
+        Q.setFromAxisAngle(UP, pl.yaw);
+        const at = (dy: number, out: number): THREE.Vector3 => pl.pos.clone().addScaledVector(pl.n, out).setY(pl.pos.y + dy);
+        caps.setMatrixAt(i, M.compose(at(0.16, 0.13), Q, one));
+        cages.setMatrixAt(i, M.compose(at(-0.14, 0.13), Q, one));
+        arms.setMatrixAt(i, M.compose(at(0.1, 0.05), Q, one));
+        glows.setMatrixAt(i, M.compose(at(0, 0.13), Q, one));
+        if (!washMat) return;
+        const wall = new THREE.Mesh(poolGeo, washMat);
+        wall.position.copy(at(-0.1, 0.02));
+        wall.quaternion.setFromUnitVectors(UP, pl.n);
+        wall.scale.setScalar(2.6);
+        group.add(wall);
+        const floor = new THREE.Mesh(poolGeo, washMat);
+        floor.position.copy(pl.floor).setY(pl.floor.y + 0.03);
+        floor.scale.setScalar(3.6);
+        group.add(floor);
+        const snow = new THREE.Mesh(poolGeo, snowMat!);
+        const sx = pl.pos.x + pl.n.x * 2, sz = pl.pos.z + pl.n.z * 2;
+        snow.position.set(sx, heightAt(sx, sz) + 0.06, sz);
+        snow.scale.setScalar(8);
+        group.add(snow);
+      });
+      for (const im of [caps, cages, arms, glows]) {
+        im.computeBoundingSphere();
+        group.add(im);
       }
     }
     if (smokeTops.length) {
