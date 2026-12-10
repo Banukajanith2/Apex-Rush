@@ -98,8 +98,9 @@ export const TERRAIN_TEXTURES = [
   'leaves-pine.png', 'leaves-aspen.png', 'trees-impostor.png',
 ];
 
-/** Frostpeak's ground: fresh snow and snow over dirt (the valley's cliff rock, trees and rocks come from 'env'). */
-export const WINTER_TEXTURES = ['winter/ground-snow.jpg', 'winter/ground-snow-n.jpg', 'winter/ground-slush.jpg', 'winter/ground-slush-n.jpg'];
+/** Frostpeak's ground: fresh snow, snow over dirt and the lake's ice (the valley's cliff rock, trees and rocks come from 'env'). */
+export const WINTER_TEXTURES = ['winter/ground-snow.jpg', 'winter/ground-snow-n.jpg', 'winter/ground-slush.jpg', 'winter/ground-slush-n.jpg',
+  'winter/ice.jpg', 'winter/ice-n.jpg', 'winter/ice-m.jpg'];
 
 /** The canyon's ground layers, rock and wood props (each a colour and a normal map) and the plant billboards. */
 export const CANYON_GROUND = ['soil', 'gravel', 'sand', 'bed', 'cliff', 'cliff2'] as const;

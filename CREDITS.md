@@ -168,3 +168,4 @@ All from [Poly Haven](https://polyhaven.com/), CC0 (public domain).
   [Qwantani Night (Pure Sky)](https://polyhaven.com/a/qwantani_night_puresky) by Greg Zaal and Jarod Guest.
 - Snow ground (`winter/ground-snow*.jpg`, `ground-slush*.jpg`, resized by `client/tools/wintertex.py`):
   [Snow 02](https://polyhaven.com/a/snow_02) and [Snow 03](https://polyhaven.com/a/snow_03) by Rob Tuytel.
+- Frozen lake ice (`public/env/winter/ice*.jpg`): [Ice 002](https://ambientcg.com/a/Ice002) and [Ice 003](https://ambientcg.com/a/Ice003) from ambientCG, CC0.

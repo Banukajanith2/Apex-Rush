@@ -106,3 +106,73 @@ export function winterGroundMaterial(low: boolean): THREE.MeshStandardMaterial {
   };
   return mat;
 }
+
+/**
+ * Frostpeak's frozen lake (replaces the valley's water): pale blue ice with the photo's cracked plates on top, two
+ * layers of cracks and trapped bubbles seen through it (parallax: sampled where the view ray reaches 0.35 m and 0.9 m
+ * down, fading with distance and depth), glossy where the wind swept it, matte snow drifts in patches and a few
+ * pressure ridges (snowy lines). No real transparency. Low: one layer under the surface.
+ */
+export function iceMaterial(night: boolean, low: boolean): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.2, metalness: 0, envMapIntensity: night ? 0.55 : 0.6 });
+  if (low) mat.defines = { ICE_LOW: '' };
+  const t = (f: string): { value: THREE.Texture } => ({ value: envTexture(f) });
+  const uniforms = { tIce: t('winter/ice.jpg'), nIce: t('winter/ice-n.jpg'), mIce: t('winter/ice-m.jpg') };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vIW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvIW = (modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        uniform sampler2D tIce, nIce, mIce;
+        varying vec3 vIW;
+        float iRough; vec3 iN;
+        float iHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+        float iNoise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(iHash(i), iHash(i + vec2(1, 0)), u.x), mix(iHash(i + vec2(0, 1)), iHash(i + vec2(1, 1)), u.x), u.y);
+        }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `
+        {
+          vec2 p = vIW.xz;
+          vec3 V = normalize(cameraPosition - vIW);
+          float dist = length(cameraPosition - vIW);
+          float near = 1.0 - smoothstep(60.0, 700.0, dist);
+          // Where the view ray is after sinking h metres into the ice.
+          vec2 dive = -V.xz / max(V.y, 0.12);
+          vec3 surf = texture2D(tIce, p / 5.0).rgb;
+          vec3 col = surf * vec3(0.85, 1.1, 1.35) + vec3(0.015, 0.035, 0.06);
+          float c0 = texture2D(mIce, p / 5.0).r;
+          col = mix(col, vec3(0.82, 0.9, 0.96), c0 * 0.35 * near);
+          #ifndef ICE_LOW
+          float c1 = texture2D(mIce, (p + dive * 0.35) / 5.0 + 0.31).r;
+          col += vec3(0.55, 0.7, 0.8) * c1 * 0.3 * near;
+          #endif
+          float web = texture2D(mIce, (p + dive * 0.9) / 8.0 + 0.57).g;
+          col += vec3(0.45, 0.62, 0.75) * web * 0.22 * near;
+          // Broad patches: snow drifts on top, wind-swept bare ice (glossy) between them.
+          float n = iNoise(p / 70.0) * 0.65 + iNoise(p / 19.0) * 0.35;
+          float drift = smoothstep(0.66, 0.8, n);
+          float swept = 1.0 - smoothstep(0.3, 0.5, n);
+          // Pressure ridges: long snowy lines where plates pushed together.
+          float r = abs(iNoise(p / 340.0 + 4.1) - 0.5);
+          float ridge = (1.0 - smoothstep(0.003, 0.012, r)) * 0.85;
+          float snow = max(drift, ridge);
+          col = mix(col, vec3(0.86, 0.9, 0.95) * (0.92 + n * 0.12), snow);
+          iRough = mix(mix(0.22, 0.07, swept), 0.88, snow);
+          vec3 tn = texture2D(nIce, p / 5.0).xyz * 2.0 - 1.0;
+          iN = normalize(vec3(0.0, 1.0, 0.0) + vec3(tn.x, 0.0, -tn.y) * 0.35 * near * (1.0 - snow));
+          diffuseColor.rgb *= col;
+        }`,
+      )
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = iRough;')
+      .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(iN, 0.0)).xyz);');
+  };
+  return mat;
+}

@@ -6,7 +6,7 @@ import type { QualityProfile } from './renderer';
 import { fbm2, ridged } from './scenery';
 import { envPackIfReady, envTexture, loadEnvPack, type EnvPack } from './envPack';
 import { buildCanyonFlora, canyonGroundMaterial, canyonLand, placeCanyon } from './canyon';
-import { winterGroundMaterial } from './winterGround';
+import { iceMaterial, winterGroundMaterial } from './winterGround';
 
 /**
  * A valley around a raised highway (Skyline): a height field that stays under the deck near the road and climbs into
@@ -141,7 +141,9 @@ export function buildTerrain(
     tb.expandByPoint(new THREE.Vector3(S.px, S.py, S.pz));
   }
   // The canyon has no water: its "water" sits far under everything, so the checks against it never fire.
-  const waterY = canyon ? minY - 200 : minY - 15;
+  // Winter: the frozen lake sits just under the lowest road (the start straight runs along it), so it shows from the
+  // road; 15 m down, as in the valley, it hid behind the barrier and the roadside trees (user, 2026-12-10).
+  const waterY = canyon ? minY - 200 : winter ? minY - 4 : minY - 15;
   const cityAngle = rand() * Math.PI * 2;
   // Fine grid near the road (cap, tree band), coarse one out to the mountains (hills grow with distance).
   const fine = new TrackField(track, tb.min.x - 320, tb.min.z - 320, tb.max.x + 320, tb.max.z + 320, 10, 280);
@@ -308,8 +310,8 @@ export function buildTerrain(
     return u + v <= 1 ? h00 + u * (h10 - h00) + v * (h01 - h00) : h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
   };
 
-  // ---- Lake.
-  const water = canyon ? null : new THREE.Mesh(new THREE.CircleGeometry(R, 64).rotateX(-Math.PI / 2), waterMaterial(sky));
+  // ---- Lake (frozen in winter).
+  const water = canyon ? null : new THREE.Mesh(new THREE.CircleGeometry(R, 64).rotateX(-Math.PI / 2), winter ? iceMaterial(!sky.sky, lowGround) : waterMaterial(sky));
   if (water) {
     water.position.set(center.x, waterY, center.z);
     water.frustumCulled = false;
@@ -343,7 +345,8 @@ export function buildTerrain(
       field.at(px, pz, fd);
       if (fd.d < VERGE || keepOut(px, pz)) continue;
       const h = heightAt(px, pz);
-      if (h < waterY + 2.2 || h > treeLine - rand() * 60) continue;
+      // Winter keeps an open snowy shore round the ice, so the lake is seen past the woods.
+      if (h < waterY + (winter ? 7 + rand() * 4 : 2.2) || h > treeLine - rand() * 60) continue;
       const sl = slope(px, pz);
       if (sl.ny < 0.78) continue;
       const low = h < waterY + 26;
@@ -404,7 +407,8 @@ export function buildTerrain(
     waterY,
     cityAngle,
     update(time, cam) {
-      if (water) (water.material as THREE.Material).userData['time'].value = time;
+      const wt = water ? (water.material as THREE.Material).userData['time'] : null;
+      if (wt) wt.value = time;
       flora?.update(cam);
       grass?.update(time, cam);
     },

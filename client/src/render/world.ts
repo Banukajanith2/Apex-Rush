@@ -362,7 +362,8 @@ export function buildWorld(
     trackVisual,
     coins,
     passBys: passBys.sort((a, b) => a.s - b.s),
-    groundAt: terrain ? (x, z) => Math.max(terrain!.heightAt(x, z), terrain!.waterY - 0.9) : harbour ? harbour.groundAt : null,
+    // A car that falls onto the frozen lake stops on the ice; on the valley's water it sinks a little.
+    groundAt: terrain ? (x, z) => Math.max(terrain!.heightAt(x, z), terrain!.waterY - (winter ? 0 : 0.9)) : harbour ? harbour.groundAt : null,
     setStartLights(step: number) {
       startLights?.set(step);
     },
