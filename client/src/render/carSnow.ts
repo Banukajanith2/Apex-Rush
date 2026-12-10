@@ -4,13 +4,14 @@ import * as THREE from 'three';
  * Snow on the cars (Frostpeak only, races only: not the garage or the lobby). The paint material (one per car, it
  * carries the car's own livery) gets snow on the panels that face up (roof, bonnet, boot deck, spoiler top), broken
  * into lumps by noise in the car's own frame (so it rides with the car), shaded at the rims, with no clearcoat or
- * metal under it. `amount` (1 = full cover) falls as the car drives: the lumps shrink away one by one as speed builds
- * and never come back during the race.
+ * metal under it. `amount` (1 = full cover) falls as the car drives: the lumps shrink away one by one as speed builds.
+ * When the car slows almost to a stop out in the open, the falling snow settles again and the lumps grow back (user:
+ * "make sure they come back if we slow down"); under the gallery roof nothing settles.
  */
 export interface CarSnow {
   amount: { value: number };
-  /** Blows snow off for a car going at speed v (m/s) for dt seconds. */
-  blow(v: number, dt: number): void;
+  /** Blows snow off a car going at speed v (m/s) for dt seconds, or lets it settle again when slow and not sheltered. */
+  blow(v: number, dt: number, sheltered: boolean): void;
 }
 
 export function addCarSnow(paint: THREE.MeshPhysicalMaterial): CarSnow {
@@ -62,11 +63,12 @@ export function addCarSnow(paint: THREE.MeshPhysicalMaterial): CarSnow {
   paint.needsUpdate = true;
   return {
     amount,
-    blow(v, dt) {
-      if (amount.value <= 0) return;
-      // Gone in about 30 s of normal racing: nothing at a standstill, more the faster the car goes.
+    blow(v, dt, sheltered) {
+      // Gone in about 30 s of normal racing: more the faster the car goes.
       const f = Math.min(1.2, Math.max(0, v - 6) / 40);
       amount.value = Math.max(0, amount.value - dt * f * f * 0.045);
+      // Settles again under ~15 km/h: full cover after about 40 s standing still.
+      if (!sheltered && v < 4) amount.value = Math.min(1, amount.value + dt * 0.025 * (1 - v / 4));
     },
   };
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { addSpotLine, HEADLIGHT_ONLY, sunOnCar, sunOnCars } from '../render/spotPatch';
-import { BotDriver, CARS, LocalRaceSession, SIM_DT, SLINGSHOT_TIME, createInput, type RaceConfig, type RaceEvent, type Racer, type RacerConfig } from '@apex/shared';
+import { BotDriver, CARS, inRange, LocalRaceSession, SIM_DT, SLINGSHOT_TIME, createInput, type RaceConfig, type RaceEvent, type Racer, type RacerConfig } from '@apex/shared';
 import { buildWorld, type World } from '../render/world';
 import { decorationsOn } from '../render/season';
 import { CarView } from '../render/carView';
@@ -133,7 +133,7 @@ export class RaceController {
       const v = this.views[i]!;
       v.braking = r.input.brake > 0;
       v.update(r.prev, r.car, alpha, this.paused ? 0 : dt, this.time);
-      if (!this.paused) this.snow.get(v)?.blow(Math.abs(r.car.v), dt);
+      if (!this.paused) this.snow.get(v)?.blow(Math.abs(r.car.v), dt, inRange(s.track, s.track.tunnels, r.car.s));
       if (this.hideCars) v.model.root.visible = false;
       // Finished bots coast to a stop (shared race logic), fade to a ghost and leave the track.
       // Online, bots are simulated by the host and arrive as 'remote' cars on guests (netBot).
