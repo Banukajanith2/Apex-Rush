@@ -778,6 +778,30 @@ export class AudioEngine {
     this.burst('bandpass', 1100, 0.16, Math.min(0.45, 0.1 + strength * 0.03), 2);
     this.tone('triangle', 180, 90, 0.12, 0.12);
   }
+  /** A snowman burst by a car: a soft muffled thump of snow. `near` 0..1 (1 = at the listener). */
+  snowPoof(near: number, pan: number): void {
+    if (!this.ctx || near < 0.03) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const v = 0.08 + near * 0.32;
+    for (const [type, f0, f1, dur, vol] of [['lowpass', 900, 220, 0.32, v], ['bandpass', 2600, 1200, 0.18, v * 0.45]] as const) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      const f = ctx.createBiquadFilter();
+      f.type = type;
+      f.frequency.setValueAtTime(f0, t);
+      f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      const p = ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan));
+      src.connect(f).connect(g).connect(p).connect(this.raceBus);
+      src.start(t, Math.random() * 1.5);
+      src.stop(t + dur + 0.02);
+    }
+  }
   hazard(): void {
     if (this.play('race/crash', 0.8)) return;
     this.burst('lowpass', 900, 0.3, 0.5);

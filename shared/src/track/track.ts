@@ -1,5 +1,5 @@
 import { clamp, loopDelta, wrapS } from '../math.js';
-import { Rng } from '../rng.js';
+import { hashString, Rng } from '../rng.js';
 import { CAR_HALF_WIDTH, GRAVITY } from '../constants.js';
 import { PointFlag, runLayout, type AuthorFeature, type Layout, type RawPoint } from './builder.js';
 
@@ -105,6 +105,8 @@ export interface Track {
   /** Concrete roadblock rows (staggered lane closures on straights); only on tracks built with hazards. */
   roadblocks: Roadblock[];
   hazards: Hazard[];
+  /** Snowmen at the road edges (winter tracks): visual only, cars drive through and burst them (render/snowmen.ts). */
+  snowmen: Hazard[];
   checkpoints: number[];
   tutorial: { s: number; key: string }[];
 }
@@ -472,6 +474,7 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
     boxes: [],
     roadblocks: [],
     hazards,
+    snowmen: [],
     checkpoints,
     tutorial,
   };
@@ -481,6 +484,7 @@ export function buildTrack(def: TrackDef, opts: BuildOptions = {}): Track {
   settlePickups(track);
   clearPickupLines(track);
   clearGrid(track);
+  if (def.theme === 'winter') placeSnowmen(track);
   for (let i = 0; i < count; i++) {
     for (const j of jumps) {
       if (j.d0 === undefined) continue;
@@ -539,6 +543,54 @@ function clearGrid(track: Track): void {
   track.bottles = track.bottles.filter((p) => !onGrid(p));
   track.boxes = track.boxes.filter((p) => !onGrid(p));
   track.hazards = track.hazards.filter((p) => !onGrid(p));
+}
+
+/** Frostpeak's village (render/village.ts): the stretch before the gallery, ending 6 m from its mouth. */
+export const VILLAGE_LEN = 330;
+/** The village's lap range, or null (Frostpeak only). Reversed, it is the same stretch of road, entered from the gallery. */
+export function villageRange(track: Track): Range | null {
+  if (track.id !== 'frostpeak' || !track.tunnels.length) return null;
+  const t = track.tunnels[0]!;
+  return track.reversed ? { s0: t.s1 + 6, s1: t.s1 + 6 + VILLAGE_LEN } : { s0: t.s0 - 6 - VILLAGE_LEN, s1: t.s0 - 6 };
+}
+
+/** Snowmen stand this far in from the road edge (their middle), on the edge snow by the barrier. */
+export const SNOWMAN_IN = 1.3;
+
+/**
+ * Snowmen (Frostpeak step 8, user: "Christmas snowmen to hit"): at random places along the left or right road edge,
+ * by the barrier, never mid-lane. Visual only (no physics). Own seed per track and direction, so every client and race
+ * has the same ones. They keep clear of the start, tunnels, gaps, loops, open edges, ramps (and their landings),
+ * boost pads, roadblock rows, barrels and pickups near their edge (itemClashes checks them as 'snowman').
+ */
+function placeSnowmen(track: Track): void {
+  const L = track.length;
+  const rng = new Rng(hashString(track.id + (track.reversed ? ':r' : ':f') + ':snowmen'));
+  const S = createSample();
+  const near = (a: number, b: number, before: number, after: number): boolean => {
+    const d = loopDelta(a, b, L);
+    return d > -before && d < after;
+  };
+  const village = villageRange(track);
+  const out: Hazard[] = [];
+  for (let s = 160 + rng.range(0, 60); s < L - GRID_CLEAR - 40; s += rng.range(70, 170)) {
+    const side = rng.chance(0.5) ? 1 : -1;
+    sampleTrack(track, s, S);
+    const d = side * (S.width / 2 - SNOWMAN_IN);
+    const flagsNear = [-8, 0, 8].some((o) => sampleTrack(track, wrapS(s + o, L), S).flags & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.OPEN_EDGE | TrackFlag.RAMP | TrackFlag.TUNNEL));
+    if (flagsNear || !hasSurface(track, s)) continue;
+    if (track.tunnels.some((t) => near(t.s0, s, 0, t.s1 - t.s0 + 20) || near(s, t.s0, 0, 20))) continue;
+    // The village's snowmen stand in the front yards behind the fences instead (user), out of reach.
+    if (village && near(village.s0, s, 10, village.s1 - village.s0 + 10)) continue;
+    if (track.jumps.some((j) => near(j.s - j.length, s, 12, j.length + 45))) continue;
+    if (track.boosts.some((p) => near(p.s, s, 10, 16))) continue;
+    if (track.roadblocks.some((r) => near(r.s, s, 14, 14))) continue;
+    if (track.hazards.some((h) => near(h.s, s, 12, 12))) continue;
+    const pickNear = (p: { s: number; d: number; y: number }): boolean => near(p.s, s, 6, 6) && Math.abs(p.d - d) < 2.5;
+    if ([...track.coins, ...track.bottles, ...track.boxes].some(pickNear)) continue;
+    out.push({ s, d });
+  }
+  track.snowmen = out;
 }
 
 /** Pickups from this far before a barrel to this far after it count as its line (following them leads into it). */

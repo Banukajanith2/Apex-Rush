@@ -27,8 +27,11 @@ export interface PieceIn {
   scale?: number;
   /** Scale so the frame (or the piece) is this tall, in metres (instead of `scale`). */
   height?: number;
-  /** Centre, base and scale by these meshes' box instead of the piece's own (parts of one model that must line up). */
+  /** Centre, base and scale by these meshes' box instead of the piece's own (parts of one model that must line up;
+   * '*' = every mesh of the model). */
   frame?: string[];
+  /** Keep only triangles whose centre lies in this band of the frame's height (0 = bottom, 1 = top). */
+  cut?: [number, number];
   /** Move so this x (after turning, before scaling) is the origin instead of the centre (gate leaves: the hinge). */
   originX?: 'min' | 'max';
   texSize: number;
@@ -147,12 +150,24 @@ export async function bake(pieces: PieceIn[]): Promise<{ json: string; bin: stri
       const fb = new THREE.Box3();
       root.traverse((o) => {
         const m = o as THREE.Mesh;
-        if (!m.isMesh || !pc.frame!.includes(m.name)) return;
+        if (!m.isMesh || !(pc.frame!.includes(m.name) || pc.frame![0] === '*')) return;
         const c = m.geometry.clone().applyMatrix4(m.matrixWorld);
         c.computeBoundingBox();
         fb.union(c.boundingBox!);
       });
       b = fb;
+    }
+    if (pc.cut) {
+      const p = g.getAttribute('position');
+      const idx = g.getIndex()!;
+      const keep: number[] = [];
+      const h0 = b.min.y, hh = b.max.y - b.min.y;
+      for (let i = 0; i < idx.count; i += 3) {
+        const a = idx.getX(i), c = idx.getX(i + 1), d = idx.getX(i + 2);
+        const f = ((p.getY(a) + p.getY(c) + p.getY(d)) / 3 - h0) / hh;
+        if (f >= pc.cut[0] && f < pc.cut[1]) keep.push(a, c, d);
+      }
+      g.setIndex(keep);
     }
     const ox = pc.originX === 'min' ? b.min.x : pc.originX === 'max' ? b.max.x : (b.min.x + b.max.x) / 2;
     g.translate(-ox, -b.min.y, -(b.min.z + b.max.z) / 2);

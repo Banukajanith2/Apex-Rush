@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { SnowLight } from './snowfall';
-import { createSample, inRange, Rng, sampleTrack, type Range, type Track } from '@apex/shared';
+import { createSample, inRange, Rng, sampleTrack, villageRange, type Range, type Track } from '@apex/shared';
 import type { SkyStyle } from './themes';
 import { envPackIfReady, envTexture, loadEnvPack, type EnvPack } from './envPack';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -22,7 +22,6 @@ const smooth = (x: number, a: number, b: number): number => {
 };
 
 /** Length of the village along the road, ending 6 m before the gallery (forward). */
-const LEN = 330;
 /** Fence line: this far outside the road edge (the old barrier's foot is at the edge). */
 const FENCE_OUT = 0.75;
 /** Village street lamps: one every this many metres, both sides in turn. */
@@ -30,11 +29,29 @@ const LAMP_STEP = 26;
 /** The plots' ground: this far under the road surface at its edge. */
 const SHELF = 0.35;
 
-/** The village's lap range, or null (Frostpeak only). Reversed, it is the same stretch of road, entered from the gallery. */
+/** The village's lap range, or null (Frostpeak only); shared, so the road-edge snowmen keep out of it. */
 export function villageSpan(track: Track): Range | null {
-  if (track.id !== 'frostpeak' || !track.tunnels.length) return null;
-  const t = track.tunnels[0]!;
-  return track.reversed ? { s0: t.s1 + 6, s1: t.s1 + 6 + LEN } : { s0: t.s0 - 6 - LEN, s1: t.s0 - 6 };
+  return villageRange(track);
+}
+
+/**
+ * Snowmen in the front yards (user: in the village they stand behind the fences, in front of the houses, out of reach):
+ * four of the seven houses get one beside the gate path, about halfway between the fence and the house, facing the road.
+ */
+export function yardSnowmen(track: Track, plan: VillagePlan, heightAt: (x: number, z: number) => number): { pos: THREE.Vector3; yaw: number }[] {
+  const out: { pos: THREE.Vector3; yaw: number }[] = [];
+  const rng = new Rng(0x5a0e1);
+  plan.houses.forEach((h, i) => {
+    if (i % 2 === 1 && i !== 5) return;
+    const along = (rng.chance(0.5) ? 1 : -1) * rng.range(3.2, 4.6);
+    sampleTrack(track, ((h.s + along) % track.length + track.length) % track.length, S);
+    const n = Math.hypot(S.rx, S.rz);
+    const d = (S.width / 2 + FENCE_OUT + rng.range(3, 4.5)) * h.side;
+    const x = S.px + (S.rx / n) * d, z = S.pz + (S.rz / n) * d;
+    const yaw = Math.atan2(-(S.rx / n) * h.side, -(S.rz / n) * h.side) + rng.range(-0.5, 0.5);
+    out.push({ pos: new THREE.Vector3(x, heightAt(x, z) - 0.05, z), yaw });
+  });
+  return out;
 }
 
 export function inVillage(track: Track, s: number, margin = 0): boolean {

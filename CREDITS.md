@@ -194,6 +194,10 @@ All from [Poly Haven](https://polyhaven.com/), CC0 (public domain).
 - Village street lamps (in `winter/village.json`, `v-lamp*.jpg`: the lamp post, its glass and its wreath; the
   mailbox and the ground are not used), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
   [Small winter scene](https://sketchfab.com/3d-models/small-winter-scene-4596d5fb12124d949984ead1d53ef6eb) by danatomashevych.
+- Snowmen (in `winter/village.json`, `v-snowman*.jpg`; the top hat cut off at the brim so some can wear a Santa hat),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+  [Snowman](https://sketchfab.com/3d-models/snowman-7d683ce4a9c54f158cc73d65a16a9a29) by alixor22; their Santa hats
+  (`v-santa-*.jpg`): [Santa Hat](https://sketchfab.com/3d-models/santa-hat-73e47e8d858f4d5992508da5987951b2) by 3d-Pauer.
 - Gallery entrance billboard (`winter/billboard.json`, `billboard-*.jpg`: only the board, its top rail and the three
   lamps, without the base; the logo on the face was painted out and replaced with our own lettering),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):

@@ -40,6 +40,8 @@ export class Effects {
   readonly glow = new ParticleSystem(1800, true);
   /** Debris from wall hits: 3D shards that tumble, bounce on the road and shrink away. */
   readonly debris = new Debris(360);
+  /** Lumps of snow from burst snowmen (Frostpeak). */
+  readonly snowLumps = new Debris(260, true);
   /** Grinding sparks as motion streaks. */
   readonly sparks = new Sparks(1200);
   private readonly trails: TrailRibbon[][] = [];
@@ -59,12 +61,12 @@ export class Effects {
 
   /** Dev free camera "Hide cars": hides the cars' particles, sparks, debris and light trails (tyre marks stay). */
   setCarFxVisible(on: boolean): void {
-    for (const o of [this.smoke.points, this.glow.points, this.debris.mesh, this.sparks.lines]) o.visible = on;
+    for (const o of [this.smoke.points, this.glow.points, this.debris.mesh, this.snowLumps.mesh, this.sparks.lines]) o.visible = on;
     for (const pair of this.trails) for (const t of pair) t.mesh.visible = on;
   }
 
   constructor(scene: THREE.Scene, private readonly camera: THREE.PerspectiveCamera, views: CarView[], racers: readonly Racer[], trailColor: number) {
-    scene.add(this.smoke.points, this.glow.points, this.debris.mesh, this.sparks.lines, this.marks.mesh);
+    scene.add(this.smoke.points, this.glow.points, this.debris.mesh, this.snowLumps.mesh, this.sparks.lines, this.marks.mesh);
     if (!camera.parent) scene.add(camera);
     views.forEach((_, i) => {
       const nc = NITRO_COLORS[cleanNitro(racers[i]!.config.nitro)]!;
@@ -254,6 +256,7 @@ export class Effects {
     this.smoke.update(dt);
     this.glow.update(dt);
     this.debris.update(dt);
+    this.snowLumps.update(dt);
     this.sparks.update(dt);
     this.marks.update();
   }
@@ -333,6 +336,30 @@ export class Effects {
     if (isFocus) chase.addShake(Math.min(crash ? 1.1 : 0.5, strength * (crash ? 0.045 : 0.05)));
   }
 
+  /** A snowman burst by a car (render/snowmen.ts): chunks of snow thrown along with the car, a powder cloud. */
+  snowBurst(pos: THREE.Vector3, dirX: number, dirZ: number, speed: number): void {
+    const carry = Math.min(speed, 45) * 0.42;
+    const r = (k: number): number => (Math.random() - 0.5) * k;
+    // User: medium chunks, small chunks and powder, all mixed.
+    const lump = (size: number, spread: number, up: number): void => {
+      this.snowLumps.emit(
+        pos.x + r(1), pos.y + 0.3 + Math.random() * 1.7, pos.z + r(1),
+        dirX * carry * (0.4 + Math.random() * 0.6) + r(spread), up * (0.4 + Math.random() * 0.6), dirZ * carry * (0.4 + Math.random() * 0.6) + r(spread),
+        pos.y + 0.03, 0xf4f6fa, size,
+      );
+    };
+    for (let n = 0; n < 9; n++) if (this.chance(1)) lump(0.14 + Math.random() * 0.14, 4, 4.5);
+    for (let n = 0; n < 34; n++) if (this.chance(1)) lump(0.035 + Math.random() * 0.06, 7, 6.5);
+    for (let n = 0; n < 26; n++) {
+      if (!this.chance(1)) continue;
+      this.smoke.emit(pos.x + r(1.1), pos.y + 0.3 + Math.random() * 1.8, pos.z + r(1.1), dirX * carry * 0.6 + r(5), 1 + Math.random() * 3, dirZ * carry * 0.6 + r(5), this.snowSpray);
+    }
+    for (let n = 0; n < 14; n++) {
+      if (!this.chance(1)) continue;
+      this.smoke.emit(pos.x + r(1.4), pos.y + 0.6 + Math.random() * 1.6, pos.z + r(1.4), dirX * carry * 0.35 + r(3), 0.6 + Math.random() * 1.2, dirZ * carry * 0.35 + r(3), this.snowPowder);
+    }
+  }
+
   coinSparkle(pos: THREE.Vector3): void {
     for (let k = 0; k < 14; k++) {
       const a = Math.random() * Math.PI * 2;
@@ -344,6 +371,7 @@ export class Effects {
     this.smoke.dispose();
     this.glow.dispose();
     this.debris.dispose();
+    this.snowLumps.dispose();
     this.sparks.dispose();
     for (const p of this.trails) for (const t of p) t.dispose();
     this.marks.dispose();

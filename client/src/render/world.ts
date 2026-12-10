@@ -16,7 +16,8 @@ import { addRoadside } from './roadside';
 import { planGallery, buildGallery } from './gallery';
 import { buildRoadSnow } from './roadSnow';
 import { buildSnowfall, type Snowfall, type SnowLight } from './snowfall';
-import { buildVillage, planVillage, type Village } from './village';
+import { buildSnowmen, type Snowmen } from './snowmen';
+import { buildVillage, planVillage, yardSnowmen, type Village } from './village';
 import { buildTerrain, type Terrain } from './terrain';
 import { buildHarbour, type Harbour } from './harbour';
 import { addGrandstands, planGrandstands, standKeepOut, standPad, type Fan, type Grandstands, type StandPlan } from './grandstands';
@@ -53,6 +54,8 @@ export interface World {
   festive: boolean;
   /** Frostpeak: is (s, d) in the snow along the road edges (render/roadSnow.ts)? Null elsewhere. */
   snowAt: ((s: number, d: number) => boolean) | null;
+  /** Frostpeak's snowmen at the road edges (render/snowmen.ts), null elsewhere. */
+  snowmen: Snowmen | null;
   lighting: Lighting;
   trackVisual: TrackVisual;
   coins: THREE.InstancedMesh;
@@ -158,6 +161,7 @@ export function buildWorld(
   // Frostpeak: snow along the road edges (overlay, banks at the barrier foot, crest caps).
   const roadSnow = winter ? buildRoadSnow(scene, track, sky, quality.scenery) : null;
   if (roadSnow) disposables.push(roadSnow);
+  let snowmen: Snowmen | null = null;
 
   const passBys: PassBy[] = [];
   let roadLamps: WetLight[] = [];
@@ -214,6 +218,10 @@ export function buildWorld(
       ? roadLamps.map((l) => ({ pos: l.pos, color: new THREE.Color(0xffc98a).multiplyScalar(sky.sky ? 0.6 : 1.4), radius: 12 }))
       : [];
     villageView = village ? buildVillage(scene, track, village, terrain.heightAt, sky, quality.shadowSize > 0, disposables, snowLights, festive) : null;
+    if (winter) {
+      snowmen = buildSnowmen(scene, track, festive, quality.shadowSize > 0, village ? yardSnowmen(track, village, terrain.heightAt) : []);
+      disposables.push(snowmen);
+    }
     if (gallery) disposables.push(buildGallery(scene, track, gallery, terrain.heightAt, sky, quality.shadowSize > 0, passBys, snowLights));
     if (winter) {
       snow = buildSnowfall(scene, track, sky, quality.scenery, track.tunnels, festive);
@@ -399,6 +407,7 @@ export function buildWorld(
     sky,
     festive,
     snowAt: roadSnow ? (s, d) => roadSnow.snowAt(s, d) : null,
+    snowmen,
     lighting,
     trackVisual,
     coins,

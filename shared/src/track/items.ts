@@ -38,6 +38,8 @@ export function itemClashes(track: Track): string[] {
   ];
   const solids: Box[] = [
     ...track.hazards.map((h) => ({ kind: 'barrel', s0: h.s - 0.5, s1: h.s + 0.5, d0: h.d - 0.5, d1: h.d + 0.5, y0: 0, y1: 1.1 })),
+    // Visual only, but kept clear of everything else (a coin inside a snowman, a snowman in a roadblock row).
+    ...track.snowmen.map((h) => ({ kind: 'snowman', s0: h.s - 0.9, s1: h.s + 0.9, d0: h.d - 0.9, d1: h.d + 0.9, y0: 0, y1: 2.8 })),
     ...track.roadblocks.map((r) => ({ kind: 'roadblock', s0: r.s - ROADBLOCK.depth / 2, s1: r.s + ROADBLOCK.depth / 2, d0: r.d0, d1: r.d1, y0: 0, y1: ROADBLOCK.height })),
     ...track.jumps.map((j) => {
       const half = width(j.s) / 2;
@@ -90,7 +92,7 @@ export function itemClashes(track: Track): string[] {
   for (const a of solids) for (const b of flats) if (!lipMeetsGap(a, b) && clash(a, b, MARGIN)) out.push(`${at(a)} vs ${at(b)}`);
   // The start grid: cars stand there from the first frame (nothing may sit inside one).
   const grid: Box = { kind: 'start grid', s0: L - GRID_CLEAR, s1: L, d0: -99, d1: 99, y0: -99, y1: 3 };
-  for (const b of [...pickups, ...solids.filter((x) => x.kind === 'barrel' || x.kind === 'roadblock')]) if (clash(grid, b, 0)) out.push(`${at(grid)} vs ${at(b)}`);
+  for (const b of [...pickups, ...solids.filter((x) => x.kind === 'barrel' || x.kind === 'roadblock' || x.kind === 'snowman')]) if (clash(grid, b, 0)) out.push(`${at(grid)} vs ${at(b)}`);
   // Pickups low over a gap have no road under them.
   check(flats.filter((f) => f.kind === 'gap'), pickups.filter((p) => p.y0 < 1.5), 0, false);
   return out;

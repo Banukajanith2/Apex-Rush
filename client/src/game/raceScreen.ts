@@ -481,6 +481,19 @@ export class RaceScreen {
     }
     if (!rc.paused) {
       this.effects.update(dt, rc.views, rc.focus, rc.chase, this.frameEvents, this.frameStrength);
+      // Snowmen (Frostpeak): any car shown here bursts the ones it drives through (visual only, nothing sent online).
+      const men = rc.world.snowmen;
+      if (men) {
+        men.update(rc.time, rc.views.map((v) => v.position), (pos, c) => {
+          const v = rc.views[c]!;
+          this.effects.snowBurst(pos, v.forward.x, v.forward.z, Math.abs(s.racers[c]?.car.v ?? 0));
+          const cam = rc.camera;
+          const dir = _d.copy(pos).sub(cam.position);
+          const dist = dir.length();
+          const right = _p.set(1, 0, 0).applyQuaternion(cam.quaternion);
+          a.snowPoof(Math.max(0, 1 - dist / 90), right.dot(dir.normalize()) * 0.8);
+        });
+      }
       if (local && s.phase === 'racing' && !local.finished) {
         const le = this.frameEvents[s.localIndex] ?? 0;
         if (local.car.drifting) this.tally.driftTime += dt;

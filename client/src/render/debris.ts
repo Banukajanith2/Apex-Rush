@@ -24,7 +24,8 @@ export class Debris {
   private readonly c = new THREE.Color();
   private static readonly LIFE = 3.2;
 
-  constructor(capacity = 320) {
+  /** `snow`: lumps of packed snow (round, matte, a soft bounce) instead of shards. */
+  constructor(capacity = 320, private readonly snow = false) {
     this.cap = capacity;
     this.pos = new Float32Array(capacity * 3);
     this.vel = new Float32Array(capacity * 3);
@@ -34,8 +35,10 @@ export class Debris {
     this.scale = new Float32Array(capacity * 3);
     this.floor = new Float32Array(capacity);
     this.life = new Float32Array(capacity);
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.25, side: THREE.DoubleSide });
-    this.mesh = new THREE.InstancedMesh(shardGeometry(), mat, capacity);
+    const mat = snow
+      ? new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, envMapIntensity: 0.7, flatShading: true })
+      : new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.25, side: THREE.DoubleSide });
+    this.mesh = new THREE.InstancedMesh(snow ? lumpGeometry() : shardGeometry(), mat, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = false;
@@ -56,12 +59,19 @@ export class Debris {
     this.vel[i3] = vx; this.vel[i3 + 1] = vy; this.vel[i3 + 2] = vz;
     this.a.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
     this.axis[i3] = this.a.x; this.axis[i3 + 1] = this.a.y; this.axis[i3 + 2] = this.a.z;
-    this.spin[i] = 8 + Math.random() * 22;
+    this.spin[i] = this.snow ? 3 + Math.random() * 9 : 8 + Math.random() * 22;
     this.angle[i] = Math.random() * Math.PI * 2;
-    // Irregular proportions: flat chips and splinters.
-    this.scale[i3] = size * (0.6 + Math.random() * 0.9);
-    this.scale[i3 + 1] = size * (0.15 + Math.random() * 0.25);
-    this.scale[i3 + 2] = size * (0.5 + Math.random() * 0.8);
+    if (this.snow) {
+      // Lumps: roughly round, a little squashed.
+      this.scale[i3] = size * (0.85 + Math.random() * 0.35);
+      this.scale[i3 + 1] = size * (0.6 + Math.random() * 0.35);
+      this.scale[i3 + 2] = size * (0.8 + Math.random() * 0.4);
+    } else {
+      // Irregular proportions: flat chips and splinters.
+      this.scale[i3] = size * (0.6 + Math.random() * 0.9);
+      this.scale[i3 + 1] = size * (0.15 + Math.random() * 0.25);
+      this.scale[i3 + 2] = size * (0.5 + Math.random() * 0.8);
+    }
     this.floor[i] = floorY;
     this.life[i] = Debris.LIFE * (0.7 + Math.random() * 0.5);
     this.mesh.setColorAt(i, this.c.set(color));
@@ -101,7 +111,7 @@ export class Debris {
       if (this.pos[i3 + 1]! < this.floor[i]!) {
         // Bounce: lose most of the vertical speed and some of the rest; the hit changes the tumble.
         this.pos[i3 + 1] = this.floor[i]!;
-        this.vel[i3 + 1] = -this.vel[i3 + 1]! * 0.3;
+        this.vel[i3 + 1] = -this.vel[i3 + 1]! * (this.snow ? 0.12 : 0.3);
         this.vel[i3]! *= 0.6;
         this.vel[i3 + 2]! *= 0.6;
         this.spin[i]! *= 0.5;
@@ -124,6 +134,22 @@ export class Debris {
     (this.mesh.material as THREE.Material).dispose();
     this.mesh.dispose();
   }
+}
+
+/** A unit lump of snow: a low-poly ball with its surface pushed in and out. */
+function lumpGeometry(): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(0.5, 1);
+  const p = g.getAttribute('position');
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    // Same displacement for shared corners (the geometry is non-indexed): hash the direction.
+    const h = Math.sin(v.x * 12.9898 + v.y * 78.233 + v.z * 37.719) * 43758.5453;
+    v.multiplyScalar(0.78 + (h - Math.floor(h)) * 0.4);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 /** A unit shard: an irregular flat pentagon with some thickness (a chip of bodywork or glass). */

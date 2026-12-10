@@ -16,6 +16,8 @@ const srv = http.createServer((q, s) => {
 }).listen(5199);
 const url = (f) => 'http://localhost:5199/' + f;
 const C = ['wood_White_fence_0', 'wood001_White_fence_0', 'wood002_White_fence_0', 'wood003_White_fence_0', 'wood004_White_fence_0', 'wood005_White_fence_0', 'wood006_White_fence_0'];
+/** Snowman: the top hat's brim sits at this share of the height. */
+const SM_CUT = 0.775;
 const PIECES = [
   // Houses (iGauravRajput's old rusty-roof houses; base at y = 0, centred; their fronts are set in render/village.ts).
   { name: 'house_d', url: url('dlV/old_rusty_gaurav_d.glb'), tris: 7000, scale: 12, texSize: 1024, tex: 'v-house-d', permissive: false },
@@ -34,6 +36,13 @@ const PIECES = [
   { name: 'vlamp', url: url('dlB/winter_scene_lamp.glb'), tris: 2600, nodes: ['Object_9'], frame: ['Object_9'], height: 4.2, texSize: 1024, tex: 'v-lamp', permissive: false },
   { name: 'vlamp_glass', url: url('dlB/winter_scene_lamp.glb'), tris: 300, nodes: ['Object_11'], frame: ['Object_9'], height: 4.2, texSize: 64, tex: 'v-lamp-glass' },
   { name: 'vlamp_wreath', url: url('dlB/winter_scene_lamp.glb'), tris: 1800, nodes: ['Object_3'], frame: ['Object_9'], height: 4.2, texSize: 512, tex: 'v-lamp-wreath' },
+  // Snowman (alixor22, one mesh + one texture): body and top hat cut apart at the brim so some can wear a Santa hat
+  // (3d-Pauer's, three textured parts) with the decorations. 1.7 m tall with the top hat.
+  { name: 'snowman', url: url('dlB/snowman_alixor22.glb'), tris: 3500, frame: ['*'], cut: [0, SM_CUT], height: 1.7, texSize: 1024, tex: 'v-snowman', permissive: false },
+  { name: 'snowman_tophat', url: url('dlB/snowman_alixor22.glb'), tris: 500, frame: ['*'], cut: [SM_CUT, 1.01], height: 1.7, texSize: 1024, tex: 'v-snowman', permissive: false },
+  { name: 'santa_hat', url: url('dlB/santa_hat_3dpauer.glb'), tris: 900, nodes: ['Object_4'], frame: ['*'], height: 0.5, texSize: 256, tex: 'v-santa-hat' },
+  { name: 'santa_fur', url: url('dlB/santa_hat_3dpauer.glb'), tris: 900, nodes: ['Object_6'], frame: ['*'], height: 0.5, texSize: 256, tex: 'v-santa-fur' },
+  { name: 'santa_bobble', url: url('dlB/santa_hat_3dpauer.glb'), tris: 80, nodes: ['Object_8'], frame: ['*'], height: 0.5, texSize: 256, tex: 'v-santa-fur' },
   { name: 'gate_leaf', url: url('dlF/fence_chitts.glb'), tris: 120, nodes: [C[1], C[2], C[6]], originX: 'min', texSize: 512, tex: 'v-fence-split' },
 ];
 const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=d3d11', '--js-flags=--max-old-space-size=6144'] });
