@@ -8,19 +8,20 @@ import { Rng } from '@apex/shared';
  *
  * Atlas (2048 x 2048, v up from the bottom as three samples it):
  *   y    0..360   8 posters, 256 x 360 each
- *   y  360..1128  3 banners, 2048 x 256 each
+ *   y  360..872   2 banners, 2048 x 256 each
+ *   y  872..1128  the gallery's name, painted big on the wall (2048 x 256)
  *   y 1128..2048  4 graffiti tags, 1024 x 460 each (2 x 2)
  */
 export const ART_SIZE = 2048;
 export const POSTERS = 8;
-export const BANNERS = 3;
+export const BANNERS = 2;
 export const TAGS = 4;
 
 /** Atlas rectangle of a piece in uv (u0, v0, u1, v1), v measured up from the bottom. */
-export function artRect(kind: 'poster' | 'banner' | 'tag', i: number): [number, number, number, number] {
+export function artRect(kind: 'poster' | 'banner' | 'tag' | 'title', i: number): [number, number, number, number] {
   const A = ART_SIZE;
   const [x, y, w, h] =
-    kind === 'poster' ? [i * 256, 0, 256, 360] : kind === 'banner' ? [0, 360 + i * 256, 2048, 256] : [(i % 2) * 1024, 1128 + Math.floor(i / 2) * 460, 1024, 460];
+    kind === 'poster' ? [i * 256, 0, 256, 360] : kind === 'banner' ? [0, 360 + i * 256, 2048, 256] : kind === 'title' ? [0, 872, 2048, 256] : [(i % 2) * 1024, 1128 + Math.floor(i / 2) * 460, 1024, 460];
   return [x / A, 1 - (y + h) / A, (x + w) / A, 1 - y / A];
 }
 
@@ -257,19 +258,17 @@ function drawBanners(g: G): void {
     centre(g, 'KALDO TYRES', 860, y + H / 2 + 4, 'italic 800', CONDENSED, 1100, 160, '#ffffff');
     centre(g, 'GRIP ON ICE', 1700, y + H / 2 + 4, '700', CONDENSED, 560, 96, '#8fd0ff');
   }
-  // 2: Welcome to the village.
+  // The name, painted on the wall in big stencil-like letters (user: "big text saying FROSTPEAK PASS").
   {
     const y = 872;
-    g.fillStyle = '#7d1d22'; g.fillRect(0, y, W, H);
-    g.fillStyle = '#e9c77a'; g.fillRect(0, y + 14, W, 6); g.fillRect(0, y + H - 20, W, 6);
-    for (let k = 0; k < 2; k++) {
-      const cx = k ? W - 150 : 150;
-      g.fillStyle = '#1f5a34';
-      g.beginPath(); g.moveTo(cx, y + 40); g.lineTo(cx - 70, y + 200); g.lineTo(cx + 70, y + 200); g.fill();
-      g.fillStyle = '#ffffff';
-      g.beginPath(); g.moveTo(cx, y + 40); g.lineTo(cx - 24, y + 95); g.lineTo(cx + 24, y + 95); g.fill();
-    }
-    centre(g, 'WELCOME TO FROSTPEAK VILLAGE', W / 2, y + H / 2 + 4, '800', CONDENSED, W - 460, 140, '#fff3dc');
+    g.save();
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const px = fitText(g, 'FROSTPEAK PASS', '800', CONDENSED, W - 120, 230);
+    g.font = `800 ${px}px ${CONDENSED}`;
+    g.fillStyle = '#f1efe8';
+    g.fillText('FROSTPEAK PASS', W / 2, y + H / 2 + 6);
+    g.restore();
   }
 }
 

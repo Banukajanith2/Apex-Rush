@@ -104,7 +104,9 @@ export const WINTER_TEXTURES = ['winter/ground-snow.jpg', 'winter/ground-snow-n.
   'winter/ice.jpg', 'winter/ice-n.jpg', 'winter/ice-m.jpg', 'winter/trees.webp', 'winter/trees-glow.webp',
   // The village (render/village.ts): houses and fences.
   'winter/v-house-a.jpg', 'winter/v-house-a-n.jpg', 'winter/v-house-b.jpg', 'winter/v-house-b-n.jpg',
-  'winter/v-house-c.jpg', 'winter/v-house-c-n.jpg', 'winter/v-house-d.jpg', 'winter/v-house-d-n.jpg', 'winter/v-house-f.jpg', 'winter/v-house-f-n.jpg', 'winter/v-fence-rail.jpg', 'winter/v-fence-split.jpg', 'winter/v-fence-split-n.jpg'];
+  'winter/v-house-c.jpg', 'winter/v-house-c-n.jpg', 'winter/v-house-d.jpg', 'winter/v-house-d-n.jpg', 'winter/v-house-f.jpg', 'winter/v-house-f-n.jpg', 'winter/v-fence-rail.jpg', 'winter/v-fence-split.jpg', 'winter/v-fence-split-n.jpg',
+  // The gallery's entrance billboard (render/galleryBoard.ts).
+  'winter/billboard-c.jpg', 'winter/billboard-n.jpg', 'winter/billboard-r.jpg', 'winter/billboard-e.jpg'];
 
 /** The canyon's ground layers, rock and wood props (each a colour and a normal map) and the plant billboards. */
 export const CANYON_GROUND = ['soil', 'gravel', 'sand', 'bed', 'cliff', 'cliff2'] as const;

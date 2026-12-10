@@ -6,6 +6,7 @@ import { worldDetail } from './photoDetail';
 import { haloTexture } from './textures';
 import { snowOnTop } from './village';
 import { artRect, galleryArtTexture, POSTERS, TAGS, BANNERS } from './galleryArt';
+import { buildBoard } from './galleryBoard';
 
 /**
  * Frostpeak's snow-shed gallery (improvements.md "Frostpeak Pass"): an avalanche gallery over the tunnel range of the
@@ -166,7 +167,7 @@ function weathered(mat: THREE.MeshStandardMaterial, topY: number): void {
  * Per piece (its seed): ragged paper edges; big rips that start at the edges, leaving a white torn-fibre rim and scraps
  * of backing paper stuck to the wall; sun fading; grain, damp stains and road grime low down. Tags: spray that misses
  * the pits of the rough concrete, worn patches. Banners (vinyl): only fading and dirt.
- * Attributes: artA = (x, y in metres inside the piece, width, height), artB = (seed, kind: 0 poster, 1 tag, 2 banner).
+ * Attributes: artA = (x, y in metres inside the piece, width, height), artB = (seed, kind: 0 poster, 1 tag, 2 banner, 3 painted lettering).
  */
 function weatherArt(mat: THREE.MeshStandardMaterial): void {
   const prev = mat.onBeforeCompile;
@@ -228,6 +229,11 @@ function weatherArt(mat: THREE.MeshStandardMaterial): void {
             float worn = smoothstep(0.55, 0.75, artF(lp * 1.6 + seed * 2.1));
             diffuseColor.a *= mix(0.35, 1.0, speck) * (1.0 - worn * 0.6);
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum), fade * 0.7);
+          } else if (kind > 2.5) {
+            // Painted lettering: the paint misses the concrete's pits, a little faded, no worn-off patches.
+            float speck = smoothstep(0.22, 0.42, artF(lp * 30.0 + seed));
+            diffuseColor.a *= mix(0.45, 1.0, speck);
+            diffuseColor.rgb *= 0.9 + 0.1 * artN(lp * 6.0);
           } else {
             // Vinyl banner: faded, dirt running down from the top edge.
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum) * 0.85 + 0.04, fade * 0.8);
@@ -528,8 +534,9 @@ export function buildGallery(
     const sOf = (o: number): number => (track.reversed ? span.s1 - o : span.s0 + o);
     const Rv = new THREE.Vector3(), Uv = new THREE.Vector3(), Bv = new THREE.Vector3();
     /** A quad centred at wall distance o, height y, w x h metres, turned by tilt, inset off the wall by `off`. */
-    const put = (o: number, y: number, w: number, h: number, tilt: number, rect: [number, number, number, number], tint: number, off: number, kind: number): void => {
-      const seed = arng.next();
+    // lx0 / seed: for a piece drawn in strips (the title), where this strip starts inside it and the shared seed.
+    const put = (o: number, y: number, w: number, h: number, tilt: number, rect: [number, number, number, number], tint: number, off: number, kind: number, lx0 = 0, seedIn = -1): void => {
+      const seed = seedIn >= 0 ? seedIn : arng.next();
       const c = edgeAt(sOf(o), WALL_IN - off, y).clone();
       Rv.set(S.rx * hill, S.ry * hill, S.rz * hill).normalize();
       Uv.set(S.ux, S.uy, S.uz);
@@ -547,15 +554,29 @@ export function buildGallery(
       const loc = [[0, 0], [w, 0], [w, h], [0, 0], [w, h], [0, h]];
       q.forEach((p, k) => {
         ap.push(p.x, p.y, p.z);
-        aa.push(loc[k]![0]!, loc[k]![1]!, w, h);
+        aa.push(lx0 + loc[k]![0]!, loc[k]![1]!, w, h);
         ab.push(seed, kind);
         auv.push(uv[k]![0]!, uv[k]![1]!);
         ac.push(tint, tint * 0.98, tint * 0.95);
       });
     };
     // Banners high on the wall, one bay each, in a few bays spread along it.
+    // The name, big, high on the wall in the middle (no banner there).
+    const TW = 15;
+    const tMid = len / 2;
+    // In strips, each on the wall: one flat 15 m quad sank into the curved wall at one end (the F went missing).
+    {
+      const [u0, v0, u1, v1] = artRect('title', 0);
+      const N = 10;
+      const tSeed = arng.next();
+      for (let k = 0; k < N; k++) {
+        // Each strip overlaps its neighbours by 3 cm (same texels), so no wall shows between them on the bend.
+        const a = Math.max(0, k / N - 0.03 / TW), b = Math.min(1, (k + 1) / N + 0.03 / TW);
+        put(tMid + (a + b - 1) * TW / 2, 5.1, (b - a) * TW, TW / 8, 0, [u0 + (u1 - u0) * a, v0, u0 + (u1 - u0) * b, v1], 0.92, 0.01, 3, a * TW, tSeed);
+      }
+    }
     const bays: number[] = [];
-    for (let b = 3; b < n - 2; b += 6) bays.push(b);
+    for (let b = 3; b < n - 2; b += 6) if (Math.abs(((b + 0.5) * len) / n - tMid) > TW / 2 + 4) bays.push(b);
     bays.forEach((b, i) => {
       const o = ((b + 0.5) * len) / n;
       put(o, 4.75, 6, 0.75, 0, artRect('banner', i % BANNERS), 1, 0.06, 2);
@@ -605,6 +626,26 @@ export function buildGallery(
     return mesh;
   }
 
+  // ---- The billboard on the entrance's portal beam (this direction's entrance: the other end when reversed), its
+  // back against the header face, centred on the header's height (user) and over the road.
+  const boardRoot = new THREE.Group();
+  {
+    const s = span.s0 - 0.25;
+    sampleTrack(track, wrap(s), S);
+    const right = new THREE.Vector3(S.rx, S.ry, S.rz).normalize();
+    const up = new THREE.Vector3(S.ux, S.uy, S.uz).normalize();
+    const back = new THREE.Vector3(-S.tx, -S.ty, -S.tz).normalize();
+    boardRoot.matrixAutoUpdate = false;
+    // Header: from SOFFIT - 0.9 up to the roof top + ~0.3; the board's face is 4.66 m tall.
+    const mid = (SOFFIT - 0.9 + (ROOF_HILL + ROOF_VALLEY) / 2 + 0.28) / 2;
+    const y0 = mid - 4.66 / 2;
+    boardRoot.matrix.makeBasis(right, up, back).setPosition(S.px + up.x * y0, S.py + up.y * y0, S.pz + up.z * y0);
+    boardRoot.matrixWorldNeedsUpdate = true;
+    scene.add(boardRoot);
+  }
+  const board = buildBoard(boardRoot, sky, ['WELCOME TO', 'FROSTPEAK VILLAGE']);
+  disp.push(board);
+
   // ---- Icicles along the valley edge (outside, under the edge beam), in runs with gaps.
   const ice: THREE.Matrix4[] = [];
   const iceGeo = new THREE.ConeGeometry(0.05, 1, 5).rotateX(Math.PI).translate(0, -0.5, 0);
@@ -623,7 +664,7 @@ export function buildGallery(
   return {
     dispose() {
       for (const d of disp) d.dispose();
-      for (const m of [shell, columns, ribs, housings, lenses, icicles, art]) scene.remove(m);
+      for (const m of [shell, columns, ribs, housings, lenses, icicles, art, boardRoot]) scene.remove(m);
     },
   };
 }
