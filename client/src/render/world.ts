@@ -13,7 +13,7 @@ import { buildDowntown, type Downtown } from './downtown';
 import { addRoadDetail } from './roadDetail';
 import { addWetStreaks, type WetLight } from './wetStreaks';
 import { addRoadside } from './roadside';
-import { buildVillage, planVillage } from './village';
+import { buildVillage, planVillage, type Village } from './village';
 import { buildTerrain, type Terrain } from './terrain';
 import { buildHarbour, type Harbour } from './harbour';
 import { addGrandstands, planGrandstands, standKeepOut, standPad, type Fan, type Grandstands, type StandPlan } from './grandstands';
@@ -170,6 +170,7 @@ export function buildWorld(
   const sc = quality.scenery;
   let terrain: Terrain | null = null;
   let stands: Grandstands | null = null;
+  let villageView: Village | null = null;
   if (land) {
     // The terrain shows the stands its ground first, so they go on dry land by the woods, and it keeps them clear.
     let standPlans: StandPlan[] = [];
@@ -188,7 +189,7 @@ export function buildWorld(
     disposables.push(terrain);
     stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans);
     disposables.push(stands);
-    if (village) buildVillage(scene, track, village, terrain.heightAt, sky, quality.shadowSize > 0, disposables);
+    villageView = village ? buildVillage(scene, track, village, terrain.heightAt, sky, quality.shadowSize > 0, disposables) : null;
   }
   if (valley && terrain) {
     // The city: a cluster of towers on the valley floor where the mountains open up.
@@ -395,6 +396,7 @@ export function buildWorld(
       terrain?.update(time, cameraPos);
       harbour?.update(time);
       stands?.update(time);
+      villageView?.update(time);
       if (coins.count > 0) {
         spin.makeRotationY(time * 3);
         for (let i = 0; i < coinBase.length; i++) {

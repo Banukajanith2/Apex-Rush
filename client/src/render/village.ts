@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createSample, inRange, Rng, sampleTrack, type Range, type Track } from '@apex/shared';
 import type { SkyStyle } from './themes';
 import { envPackIfReady, envTexture, loadEnvPack, type EnvPack } from './envPack';
+import { haloTexture, smokeAtlasTexture } from './textures';
 
 /**
  * Frostpeak's village (user, 2026-12-10): the road runs through a few snowy houses on the flat high run between the
@@ -50,14 +51,25 @@ interface HouseDef {
   sink: number;
   /** No snow on its roof yet: the up-facing snow shader adds it. */
   snow: boolean;
+  /** The enclosed rooms (model space, min x y z, max x y z) and the lamp inside them (x y z). */
+  room: [number, number, number, number, number, number];
+  lamp: [number, number, number];
+  /** Chimney top (model space), if it has one. */
+  chimney?: [number, number, number];
 }
 const HOUSES: Record<HouseKind, HouseDef> = {
-  house_a: { tex: 'winter/v-house-a', normal: true, front: [0, -1], width: 8.8, depth: 11, sink: 0, snow: true },
-  house_b: { tex: 'winter/v-house-b', normal: true, front: [1, 0], width: 11, depth: 9.2, sink: 0, snow: true },
-  house_c: { tex: 'winter/v-house-c', normal: true, front: [0, 1], width: 11, depth: 9.2, sink: 0, snow: true },
+  // Rooms, lamps and chimneys read off orthographic elevations of the baked models (scratch e2e/_helev.mjs).
+  house_a: { tex: 'winter/v-house-a', normal: true, front: [0, -1], width: 8.8, depth: 11, sink: 0, snow: true,
+    room: [-3.5, 1.1, -2.3, 2.2, 6.6, 4.9], lamp: [-0.6, 2.9, 1.3] },
+  house_b: { tex: 'winter/v-house-b', normal: true, front: [1, 0], width: 11, depth: 9.2, sink: 0, snow: true,
+    room: [-3.5, 1.6, -3.9, 1.9, 5.2, 4.3], lamp: [-0.8, 3.2, 0.2] },
+  house_c: { tex: 'winter/v-house-c', normal: true, front: [0, 1], width: 11, depth: 9.2, sink: 0, snow: true,
+    room: [-4.8, 1.0, -3.8, 3.8, 5.6, 1.0], lamp: [-0.5, 2.8, -1.4], chimney: [2.5, 6.95, -2.1] },
   // Two storeys with an outhouse: the farm (it gets the big gateway).
-  house_d: { tex: 'winter/v-house-d', normal: true, front: [1, 0], width: 12, depth: 10.1, sink: 0, snow: true },
-  house_f: { tex: 'winter/v-house-f', normal: true, front: [1, 0], width: 9.9, depth: 10.8, sink: 0, snow: true },
+  house_d: { tex: 'winter/v-house-d', normal: true, front: [1, 0], width: 12, depth: 10.1, sink: 0, snow: true,
+    room: [-3.8, 2.0, -3.2, 3.2, 7.4, 2.4], lamp: [-0.3, 4.0, -0.4], chimney: [-1.3, 8.35, 1.8] },
+  house_f: { tex: 'winter/v-house-f', normal: true, front: [1, 0], width: 9.9, depth: 10.8, sink: 0, snow: true,
+    room: [-3.5, 1.4, -4, 2.3, 4.8, 4], lamp: [-0.6, 2.8, 0] },
 };
 
 /**
@@ -237,7 +249,125 @@ function snowOnTop(mat: THREE.MeshStandardMaterial, key: string, amount: number)
 }
 
 export interface Village {
+  update(time: number): void;
   dispose(): void;
+}
+
+/**
+ * A lamp on inside each house at dusk and night (user, 2026-12-10: "a realistic lamp inside, so the house glows
+ * naturally"). Real point lights would light the whole scene's shaders and shine through the walls (no shadows), so
+ * it is faked: the house drawn again with only its inside faces (BackSide), lit by a warm lamp falling off with
+ * distance and kept to the rooms (no glow under the eaves). It shows through the gaps, broken panes and doorways.
+ */
+function interiorMaterial(map: THREE.Texture, def: HouseDef, gain: number): THREE.ShaderMaterial {
+  const [x0, y0, z0, x1, y1, z1] = def.room;
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
+      map: { value: map },
+      uMin: { value: new THREE.Vector3(x0, y0, z0) },
+      uMax: { value: new THREE.Vector3(x1, y1, z1) },
+      uLamp: { value: new THREE.Vector3(...def.lamp) },
+      uColor: { value: new THREE.Color(1, 0.6, 0.28).multiplyScalar(gain) },
+    }]),
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vLocal;
+      #include <fog_pars_vertex>
+      void main() {
+        vUv = uv;
+        vLocal = position;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `
+      uniform sampler2D map;
+      uniform vec3 uMin, uMax, uLamp, uColor;
+      varying vec2 vUv;
+      varying vec3 vLocal;
+      #include <fog_pars_fragment>
+      void main() {
+        // The room box plus the walls' thickness round it (the walls' inner faces are what glows).
+        vec3 m = vec3(0.8, 0.2, 0.8);
+        vec3 a = smoothstep(uMin - m, uMin - m + 0.4, vLocal) * (1.0 - smoothstep(uMax + m - 0.4, uMax + m, vLocal));
+        float inside = a.x * a.y * a.z;
+        if (inside < 0.01) discard;
+        vec3 d = vLocal - uLamp;
+        float fall = 1.0 / (1.0 + dot(d, d) * 0.07);
+        vec3 tex = texture2D(map, vUv).rgb;
+        gl_FragColor = vec4(tex * uColor * (0.15 + fall) * inside, 1.0);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+}
+
+/** Chimney smoke: puffs from the atlas rising, growing and drifting downwind, all moved in the vertex shader. */
+const PUFFS = 14;
+function chimneySmoke(tops: THREE.Vector3[], sky: SkyStyle): THREE.Points {
+  const n = tops.length * PUFFS;
+  const pos = new Float32Array(n * 3);
+  const seed = new Float32Array(n);
+  const rng = new Rng(77);
+  tops.forEach((t, i) => {
+    for (let k = 0; k < PUFFS; k++) {
+      const j = i * PUFFS + k;
+      pos.set([t.x, t.y, t.z], j * 3);
+      seed[j] = (k + rng.next() * 0.6) / PUFFS;
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
+  geo.boundingSphere = new THREE.Sphere(tops[0].clone(), 400);
+  const night = !sky.sky;
+  const tone = night ? new THREE.Color(0.2, 0.2, 0.23) : sky.lampsOn ? new THREE.Color(0.62, 0.55, 0.55) : new THREE.Color(0.86, 0.87, 0.9);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { uTime: { value: 0 }, uScale: { value: 800 }, map: { value: smokeAtlasTexture() }, uColor: { value: tone } },
+    vertexShader: `
+      attribute float seed;
+      uniform float uTime, uScale;
+      varying float vAlpha;
+      varying float vSeed;
+      void main() {
+        float t = fract(uTime * 0.075 + seed);
+        vec3 p = position;
+        p.y += t * 7.5 + t * t * 2.0;
+        p.x += t * t * 5.0 + sin(uTime * 0.7 + seed * 40.0) * 0.25 * t;
+        p.z += t * t * 2.5;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = (0.7 + t * 3.8) * uScale / -mv.z;
+        vAlpha = smoothstep(0.0, 0.07, t) * pow(1.0 - t, 1.6) * 0.5;
+        vSeed = seed;
+      }`,
+    fragmentShader: `
+      uniform sampler2D map;
+      uniform vec3 uColor;
+      varying float vAlpha;
+      varying float vSeed;
+      void main() {
+        float a = vSeed * 37.0;
+        vec2 c = gl_PointCoord - 0.5;
+        c = mat2(cos(a), -sin(a), sin(a), cos(a)) * c + 0.5;
+        if (c.x < 0.0 || c.y < 0.0 || c.x > 1.0 || c.y > 1.0) discard;
+        float tile = floor(fract(vSeed * 7.3) * 4.0);
+        vec2 uv = (c + vec2(mod(tile, 2.0), floor(tile / 2.0))) * 0.5;
+        vec4 s = texture2D(map, uv);
+        gl_FragColor = vec4(uColor * s.rgb, s.a * vAlpha);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  pts.onBeforeRender = (r, _s, cam) => {
+    mat.uniforms.uScale.value = (r.getRenderTarget()?.height ?? r.domElement.height) * (cam as THREE.PerspectiveCamera).projectionMatrix.elements[5] * 0.5;
+  };
+  return pts;
 }
 
 /** Fence pieces: mesh, scale, length of one repeat (posts overlap), texture stem. */
@@ -246,12 +376,13 @@ const SPLIT = { mesh: 'fence_split', scale: 1.4, len: 2.09 - 0.16, tex: 'winter/
 const LEAF = 0.98 * 1.4;
 const GATEWAY = { scale: 0.85, len: 17.11 };
 
-export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan, heightAt: (x: number, z: number) => number, _sky: SkyStyle, shadows: boolean, disp: Disp): Village {
+export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan, heightAt: (x: number, z: number) => number, sky: SkyStyle, shadows: boolean, disp: Disp): Village {
   const group = new THREE.Group();
   group.name = 'village';
   scene.add(group);
   const own: Disp = [];
   let dead = false;
+  let smoke: THREE.Points | null = null;
   const build = (pack: EnvPack): void => {
     if (dead) return;
     const mats = new Map<string, THREE.MeshStandardMaterial>();
@@ -373,6 +504,16 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
     }
 
     // Houses.
+    const night = !sky.sky;
+    const lampGain = night ? 9 : sky.lampsOn ? 3.5 : 0;
+    const interiors = new Map<HouseKind, THREE.ShaderMaterial>();
+    const smokeTops: THREE.Vector3[] = [];
+    const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const poolMat = new THREE.MeshBasicMaterial({
+      map: haloTexture(), color: new THREE.Color(1, 0.62, 0.3).multiplyScalar(night ? 0.22 : 0.09),
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+    });
+    own.push(poolGeo, poolMat);
     for (const hs of plan.houses) {
       const def = HOUSES[hs.kind];
       const mat = material(def.tex, def.normal, def.snow ? 1 : 0);
@@ -385,13 +526,38 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
       m.receiveShadow = true;
       // For test shots: which way the road is.
       m.userData.toRoad = [-Math.sign(hs.side), hs.s];
+      m.userData.kind = hs.kind;
       group.add(m);
+      m.updateMatrixWorld();
+      if (def.chimney) smokeTops.push(new THREE.Vector3(...def.chimney).applyMatrix4(m.matrixWorld));
+      if (lampGain > 0) {
+        // The lamp inside, and a faint warm spill on the snow round the house.
+        let im = interiors.get(hs.kind);
+        if (!im) {
+          im = interiorMaterial(mat.map!, def, lampGain);
+          interiors.set(hs.kind, im);
+          own.push(im);
+        }
+        m.add(new THREE.Mesh(geo, im));
+        const pool = new THREE.Mesh(poolGeo, poolMat);
+        pool.position.set(hs.x, m.position.y + 0.06, hs.z);
+        pool.scale.setScalar(Math.max(def.width, def.depth) + 7);
+        group.add(pool);
+      }
+    }
+    if (smokeTops.length) {
+      smoke = chimneySmoke(smokeTops, sky);
+      group.add(smoke);
+      own.push(smoke.geometry, smoke.material as THREE.Material);
     }
   };
   const ready = envPackIfReady('village');
   if (ready) build(ready);
   else void loadEnvPack('village').then(build, () => undefined);
   const v: Village = {
+    update(time: number) {
+      if (smoke) (smoke.material as THREE.ShaderMaterial).uniforms.uTime.value = time;
+    },
     dispose() {
       dead = true;
       scene.remove(group);

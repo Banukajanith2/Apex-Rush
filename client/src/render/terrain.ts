@@ -407,6 +407,10 @@ export function buildTerrain(
         const scale = 0.8 + rand() * rand() * 3.6;
         // The whole boulder stays clear of the barrier, not just its centre (a big one reached the road edge).
         if (fd.d - scale * 1.8 < 12) continue;
+        // Ground under its whole footprint, not just its centre: on the edge of a cutting (Frostpeak's village shelf)
+        // a big boulder's centre sat on the ground while the rest hung over the drop.
+        const rr = scale * 1.1;
+        if ([[rr, 0], [-rr, 0], [0, rr], [0, -rr]].some(([ox, oz]) => meshHeight(px + ox, pz + oz) < h - 0.25 - scale * 0.3)) continue;
         rocks.push({ x: px, y: h - 0.35, z: pz, kind: Math.floor(rand() * 6), scale, yaw: rand() * Math.PI * 2, tilt: (rand() - 0.5) * 0.5 });
       }
     }
