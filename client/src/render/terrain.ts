@@ -373,9 +373,11 @@ export function buildTerrain(
       const sl = slope(px, pz);
       const shore = h < waterY + 3;
       const steep = sl.ny < 0.8;
-      if (steep && rand() < 0.55) {
-        // Rock face turned to look down the slope, tilted back into it.
-        rocks.push({ x: px, y: h - 1.5, z: pz, kind: 6, scale: 2.4 + rand() * 3.2, yaw: Math.atan2(-sl.gx, -sl.gz) + (rand() - 0.5) * 0.6, tilt: (rand() - 0.5) * 0.3 });
+      // Rock faces only on natural hillsides: within ~45 m of the road "steep" is the road's own embankment, where a
+      // cliff piece stood up beside the barrier like a slab coming out of the ground (user, Frostpeak start).
+      if (steep && fd.d > 45 && rand() < 0.55) {
+        // Rock face turned to look down the slope, tilted back into it, set on the drawn ground.
+        rocks.push({ x: px, y: Math.min(h, meshHeight(px, pz)) - 1.5, z: pz, kind: 6, scale: 2.4 + rand() * 3.2, yaw: Math.atan2(-sl.gx, -sl.gz) + (rand() - 0.5) * 0.6, tilt: (rand() - 0.5) * 0.3 });
       } else if (rand() < (shore ? 0.5 : steep ? 0.5 : 0.1)) {
         rocks.push({ x: px, y: h - 0.35, z: pz, kind: Math.floor(rand() * 6), scale: 0.8 + rand() * rand() * 3.6, yaw: rand() * Math.PI * 2, tilt: (rand() - 0.5) * 0.5 });
       }
