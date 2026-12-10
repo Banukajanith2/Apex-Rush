@@ -205,7 +205,7 @@ export function buildWorld(
     disposables.push(stands);
     villageView = village ? buildVillage(scene, track, village, terrain.heightAt, sky, quality.shadowSize > 0, disposables) : null;
     if (winter) {
-      snow = buildSnowfall(scene, track, sky, quality.scenery, track.tunnels);
+      snow = buildSnowfall(scene, track, sky, quality.scenery, track.tunnels, festive);
       disposables.push(snow);
     }
     if (gallery) disposables.push(buildGallery(scene, track, gallery, terrain.heightAt, sky, quality.shadowSize > 0, passBys));
