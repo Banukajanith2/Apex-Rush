@@ -88,7 +88,7 @@ export function buildRoadSnow(scene: THREE.Scene, track: Track, sky: SkyStyle, q
       const inside = side === 0 ? Math.max(0, k) : Math.max(0, -k);
       const w = ROAD_KERB + 0.15 + nW[side]!(s / 23) * 1.1 + Math.min(1.7, inside * 110);
       width[side]![i] = w * cover;
-      bank[side]![i] = rampOn(s, side) ? 0 : cover * (0.18 + nB[side]!(s / 9) * 0.42 + nB2[side]!(s / 2.7) * 0.08 + Math.min(0.22, inside * 14));
+      bank[side]![i] = rampOn(s, side) ? 0 : cover * (0.14 + nB[side]!(s / 9) * 0.3 + nB2[side]!(s / 2.7) * 0.06 + Math.min(0.16, inside * 10));
     }
   }
   // Smooth the widths along the road (no steps where a bend starts).
@@ -159,12 +159,15 @@ export function buildRoadSnow(scene: THREE.Scene, track: Track, sky: SkyStyle, q
     // Bank against the barrier foot (the foot slopes up 0.28 m over 0.14 m).
     strip(banks, side, (i, hw) => {
       const h = H[i]!;
-      const bw = 0.35 + h * 1.6;
+      // Concave, like snow drifted against a wall (user: "a bump, not a bank; curve it the other way"): flat at the
+      // road, rising steeply into the barrier.
+      const bw = 0.3 + h * 1.3;
       return [
         [hw - bw, KERB_Y, 1],
-        [hw - bw * 0.62, KERB_Y + h * 0.5, 0.7],
-        [hw - bw * 0.28, KERB_Y + h * 0.88, 0.4],
-        [hw - 0.02, KERB_Y + h, 0.1],
+        [hw - bw * 0.62, KERB_Y + h * 0.1, 0.7],
+        [hw - bw * 0.34, KERB_Y + h * 0.3, 0.45],
+        [hw - bw * 0.14, KERB_Y + h * 0.6, 0.2],
+        [hw - 0.02, KERB_Y + h, 0.05],
         [hw + 0.13, Math.max(KERB_Y + h, 0.27) + 0.03, 0],
       ];
     }, (i) => H[i]! > 0.06);
