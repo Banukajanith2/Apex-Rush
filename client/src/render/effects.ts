@@ -54,6 +54,12 @@ export class Effects {
   /** Per car: seconds of tyre smoke left after a crash (the wheels lock and skid). */
   private readonly crashSmoke: number[] = [];
 
+  /** Dev free camera "Hide cars": hides the cars' particles, sparks, debris and light trails (tyre marks stay). */
+  setCarFxVisible(on: boolean): void {
+    for (const o of [this.smoke.points, this.glow.points, this.debris.mesh, this.sparks.lines]) o.visible = on;
+    for (const pair of this.trails) for (const t of pair) t.mesh.visible = on;
+  }
+
   constructor(scene: THREE.Scene, private readonly camera: THREE.PerspectiveCamera, views: CarView[], racers: readonly Racer[], trailColor: number) {
     scene.add(this.smoke.points, this.glow.points, this.debris.mesh, this.sparks.lines, this.marks.mesh);
     if (!camera.parent) scene.add(camera);

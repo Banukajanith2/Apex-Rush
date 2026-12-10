@@ -524,11 +524,11 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .track-card.sel { box-shadow: inset 0 0 0 2px var(--accent); }
 .track-card.locked { opacity: 0.45; cursor: not-allowed; }
 .tc-art { position: relative; height: 112px; margin-bottom: 10px; display: flex; align-items: center; justify-content: center; }
-.tc-art.skyline { background: linear-gradient(180deg, #5d7fa3 0%, #a9bfd3 70%, #d9e1e8 100%); }
-.tc-art.neon { background: linear-gradient(180deg, #05070d 0%, #18203a 70%, #3b2a2a 100%); }
-.tc-art.sunset { background: linear-gradient(180deg, #3e4468 0%, #d98a5f 72%, #f0b47e 100%); }
-.tc-art.downtown { background: linear-gradient(180deg, #6f8fae 0%, #8a8378 64%, #4a4744 100%); }
-.tc-art.frostpeak { background: linear-gradient(180deg, #5f86ab 0%, #a9c2d6 64%, #d3e0ea 100%); }
+.tc-art.skyline { --art: linear-gradient(180deg, #5d7fa3 0%, #a9bfd3 70%, #d9e1e8 100%); background: var(--art); }
+.tc-art.neon { --art: linear-gradient(180deg, #05070d 0%, #18203a 70%, #3b2a2a 100%); background: var(--art); }
+.tc-art.sunset { --art: linear-gradient(180deg, #3e4468 0%, #d98a5f 72%, #f0b47e 100%); background: var(--art); }
+.tc-art.downtown { --art: linear-gradient(180deg, #6f8fae 0%, #8a8378 64%, #4a4744 100%); background: var(--art); }
+.tc-art.frostpeak { --art: linear-gradient(180deg, #5f86ab 0%, #a9c2d6 64%, #d3e0ea 100%); background: var(--art); }
 .tc-art svg { width: 82%; height: 84%; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6)); }
 .tc-art path { fill: none; stroke: rgba(255, 255, 255, 0.92); stroke-width: 3; stroke-linejoin: round; }
 .tc-name { font: 800 italic 21px var(--font-display); text-transform: uppercase; padding: 0 12px; white-space: nowrap; }

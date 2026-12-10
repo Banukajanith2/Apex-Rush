@@ -22,6 +22,8 @@ export class RaceController {
   readonly session: LocalRaceSession;
   readonly world: World;
   readonly views: CarView[] = [];
+  /** Dev free camera: draw no cars (clean scenery shots); their headlights go with them. */
+  hideCars = false;
   private readonly viewDir = new THREE.Vector3();
   readonly camera: THREE.PerspectiveCamera;
   readonly chase: ChaseCamera;
@@ -124,6 +126,7 @@ export class RaceController {
       const v = this.views[i]!;
       v.braking = r.input.brake > 0;
       v.update(r.prev, r.car, alpha, this.paused ? 0 : dt, this.time);
+      if (this.hideCars) v.model.root.visible = false;
       // Finished bots coast to a stop (shared race logic), fade to a ghost and leave the track.
       // Online, bots are simulated by the host and arrive as 'remote' cars on guests (netBot).
       if (r.finished && (r.config.kind === 'bot' || r.config.netBot)) {

@@ -61,6 +61,7 @@ export class DevPanel {
   private readonly scaleLabel: HTMLElement;
   private frames = 0;
   private readonly freeCam: FreeCam;
+  private hideCars = false;
   private readonly freeCheck: HTMLInputElement;
   private readonly camBox: HTMLElement;
   private readonly fovLabel: HTMLElement;
@@ -104,6 +105,10 @@ export class DevPanel {
     this.camBox = h('div', { class: 'dev-sec' },
       h('h4', null, 'Free camera'),
       h('label', { class: 'dev-row check' }, this.freeCheck, 'Free camera (freezes the race)'),
+      check('Hide cars (scenery shots)', false, (v) => {
+        this.hideCars = v;
+        this.syncCars();
+      }),
       h('label', { class: 'dev-row' }, 'Field of view ', this.fovLabel,
         range(15, 100, 1, 60, (v) => {
           this.freeCam.fov = v;
@@ -177,6 +182,15 @@ export class DevPanel {
     if (rc) rc.autopilot = on ? rc.makeAutopilot() : null;
   }
 
+  /** Hide cars applies only while the free camera is on; it follows the race the camera is on. */
+  private syncCars(): void {
+    const race = this.host.race;
+    if (!race) return;
+    const hide = this.hideCars && this.freeCam.on;
+    race.rc.hideCars = hide;
+    race.effects.setCarFxVisible(!hide);
+  }
+
   private syncHud(): void {
     document.body.classList.toggle('dev-no-hud', this.hideHud || this.freeCam.on);
   }
@@ -198,6 +212,7 @@ export class DevPanel {
       this.freeRace = null;
     }
     this.freeCheck.checked = this.freeCam.on;
+    this.syncCars();
     this.syncHud();
   }
 

@@ -538,8 +538,10 @@ export function trackCards(ctx: MenuCtx, current: string, onPick: (id: string) =
   return wrap;
 }
 
-/** Picker art per track: a race shot behind the stage and the tiles (Frostpeak has none yet: its gradient shows). */
-const TRACK_SHOTS: Record<string, string> = { skyline: 'shot-06', neon: 'shot-07', sunset: 'shot-03', downtown: 'shot-05' };
+/**
+ * Picker art per track: public/img/tracks/<track id>.jpg (16:9, e.g. 1600x900) behind the stage and the tiles. The
+ * track's gradient (`--art` on `.tc-art.<id>`) is drawn under it, so a missing picture just shows the gradient.
+ */
 const TRACK_TAGS: Record<string, string> = {
   skyline: 'Mountain valley', neon: 'Harbour docks', sunset: 'Desert canyon', downtown: 'City streets', frostpeak: 'Snowy mountain pass',
 };
@@ -557,15 +559,14 @@ function trackFacts(id: string): TrackFacts {
     lo = Math.min(lo, f.py);
     hi = Math.max(hi, f.py);
   }
-  const extra = track.loops.length ? `${track.loops.length} loop${track.loops.length > 1 ? 's' : ''}` : track.tunnels.length ? 'Tunnel' : track.gaps.length ? `${track.gaps.length} gaps` : '';
+  const extra = track.loops.length ? `${track.loops.length} loop${track.loops.length > 1 ? 's' : ''}` : track.tunnels.length ? 'Tunnel' : track.gaps.length ? `${track.gaps.length} gap${track.gaps.length > 1 ? 's' : ''}` : '';
   const facts = { km: (track.length / 1000).toFixed(2), climb: Math.round(hi - lo), jumps: track.jumps.filter((j) => j.d0 === undefined).length, extra };
   factCache.set(id, facts);
   return facts;
 }
 
 function shotStyle(id: string): string {
-  const shot = TRACK_SHOTS[id];
-  return shot ? `background-image: url("${import.meta.env.BASE_URL}img/loading/${shot}.jpg")` : '';
+  return `background-image: url("${import.meta.env.BASE_URL}img/tracks/${id}.jpg"), var(--art)`;
 }
 
 /**
