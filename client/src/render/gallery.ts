@@ -560,29 +560,29 @@ export function buildGallery(
       const o = ((b + 0.5) * len) / n;
       put(o, 4.75, 6, 0.75, 0, artRect('banner', i % BANNERS), 1, 0.06, 2);
     });
-    // The lower band: clusters of posters, spray tags and bare wall.
-    let o = 6;
+    // The lower wall: posters scattered one by one (now and then a pair, or one pasted over an older faded one) at
+    // different heights with bare wall between them, and spray tags (user: "too close, too many in one place;
+    // scatter them over the wall like in real life").
+    let o = arng.range(4, 9);
     let tag = 0;
-    while (o < len - 6) {
+    const pw = 1.05, ph = 1.48;
+    while (o < len - 5) {
       const pick = arng.next();
-      if (pick < 0.45) {
-        // A cluster of pasted posters, some over older faded ones.
-        const k = 2 + arng.int(5);
-        const y0 = arng.range(1.95, 2.35);
-        for (let j = 0; j < k && o < len - 6; j++) {
-          const pw = 1.05, ph = 1.48;
-          if (arng.chance(0.5)) put(o + pw / 2 + arng.range(-0.2, 0.2), y0 + arng.range(-0.15, 0.15), pw, ph, arng.range(-0.05, 0.05), artRect('poster', arng.int(POSTERS)), 0.55, 0.008, 0);
-          put(o + pw / 2, y0 + arng.range(-0.14, 0.14), pw, ph, arng.range(-0.045, 0.045), artRect('poster', arng.int(POSTERS)), arng.range(0.82, 1), 0.014, 0);
-          o += pw + arng.range(0.03, 0.3);
+      if (pick < 0.72) {
+        const k = arng.chance(0.2) ? 2 : 1;
+        const y0 = arng.range(1.85, 3.4);
+        for (let j = 0; j < k; j++) {
+          const x = o + pw / 2;
+          if (arng.chance(0.22)) put(x + arng.range(-0.3, 0.3), y0 + arng.range(-0.2, 0.2), pw, ph, arng.range(-0.06, 0.06), artRect('poster', arng.int(POSTERS)), 0.55, 0.008, 0);
+          put(x, y0 + arng.range(-0.12, 0.12), pw, ph, arng.range(-0.05, 0.05), artRect('poster', arng.int(POSTERS)), arng.range(0.82, 1), 0.014, 0);
+          o += pw + arng.range(0.1, 0.5);
         }
-        o += arng.range(1.5, 4);
-      } else if (pick < 0.75) {
-        const w = arng.range(3.4, 4.8);
-        put(o + w / 2, arng.range(2.3, 3.1), w, (w * 460) / 1024, 0, artRect('tag', tag++ % TAGS), arng.range(0.6, 0.78), 0.004, 1);
-        o += w + arng.range(1, 3);
       } else {
-        o += arng.range(3, 9);
+        const w = arng.range(3.2, 4.6);
+        put(o + w / 2, arng.range(2.2, 3.0), w, (w * 460) / 1024, arng.range(-0.03, 0.03), artRect('tag', tag++ % TAGS), arng.range(0.6, 0.78), 0.004, 1);
+        o += w;
       }
+      o += arng.range(3, 11);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(ap, 3));
