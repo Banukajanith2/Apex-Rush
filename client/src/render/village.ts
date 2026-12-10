@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createSample, inRange, Rng, sampleTrack, type Range, type Track } from '@apex/shared';
 import type { SkyStyle } from './themes';
 import { envPackIfReady, envTexture, loadEnvPack, type EnvPack } from './envPack';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { haloTexture, smokeAtlasTexture } from './textures';
 
 /**
@@ -58,20 +59,24 @@ interface HouseDef {
   chimney?: [number, number, number];
   /** Porch lamp beside the front door: across the front (right as you face it) and height, on the front wall. */
   porch?: [number, number];
+  /** Snow drifted under the house (m above the yard): the baked posts end at different heights (user: "the houses
+   * look like they float, the back beams don't reach the ground"), so the ground rises under the floor to bury their
+   * ends, kept under the floor beams' height. */
+  mound: number;
 }
 const HOUSES: Record<HouseKind, HouseDef> = {
   // Rooms, lamps and chimneys read off orthographic elevations of the baked models (scratch e2e/_helev.mjs).
   house_a: { tex: 'winter/v-house-a', normal: true, front: [0, -1], width: 8.8, depth: 11, sink: 0, snow: true,
-    room: [-3.5, 1.1, -2.3, 2.2, 6.6, 4.9], lamp: [-0.6, 2.9, 1.3], porch: [1.1, 3.2] },
+    room: [-3.5, 1.1, -2.3, 2.2, 6.6, 4.9], lamp: [-0.6, 2.9, 1.3], porch: [1.1, 3.2], mound: 1.0 },
   house_b: { tex: 'winter/v-house-b', normal: true, front: [1, 0], width: 11, depth: 9.2, sink: 0, snow: true,
-    room: [-3.5, 1.6, -3.9, 1.9, 5.2, 4.3], lamp: [-0.8, 3.2, 0.2] },
+    room: [-3.5, 1.6, -3.9, 1.9, 5.2, 4.3], lamp: [-0.8, 3.2, 0.2], mound: 1.15 },
   house_c: { tex: 'winter/v-house-c', normal: true, front: [0, 1], width: 11, depth: 9.2, sink: 0, snow: true,
-    room: [-4.8, 1.0, -3.8, 3.8, 5.6, 1.0], lamp: [-0.5, 2.8, -1.4], chimney: [2.5, 6.95, -2.1], porch: [-1.45, 2.9] },
+    room: [-4.8, 1.0, -3.8, 3.8, 5.6, 1.0], lamp: [-0.5, 2.8, -1.4], chimney: [2.5, 6.95, -2.1], porch: [-1.45, 2.9], mound: 0.45 },
   // Two storeys with an outhouse: the farm (it gets the big gateway).
   house_d: { tex: 'winter/v-house-d', normal: true, front: [1, 0], width: 12, depth: 10.1, sink: 0, snow: true,
-    room: [-3.8, 2.0, -3.2, 3.2, 7.4, 2.4], lamp: [-0.3, 4.0, -0.4], chimney: [-1.3, 8.35, 1.8], porch: [-0.6, 3.9] },
+    room: [-3.8, 2.0, -3.2, 3.2, 7.4, 2.4], lamp: [-0.3, 4.0, -0.4], chimney: [-1.3, 8.35, 1.8], porch: [-0.6, 3.9], mound: 0.5 },
   house_f: { tex: 'winter/v-house-f', normal: true, front: [1, 0], width: 9.9, depth: 10.8, sink: 0, snow: true,
-    room: [-3.5, 1.4, -4, 2.3, 4.8, 4], lamp: [-0.6, 2.8, 0], porch: [0.75, 3.2] },
+    room: [-3.5, 1.4, -4, 2.3, 4.8, 4], lamp: [-0.6, 2.8, 0], porch: [0.75, 3.2], mound: 1.15 },
 };
 
 /**
@@ -96,6 +101,8 @@ interface House {
   /** Lap position of its gate and its side of the road. */
   s: number;
   side: number;
+  /** The yard's level (the model's y = 0); the snow mound under the house rises above it. */
+  y: number;
 }
 interface Gate {
   s: number;
@@ -172,7 +179,7 @@ export function planVillage(track: Track): VillagePlan | null {
     // Face the road (a little skew so the row doesn't look drawn with a ruler).
     const fx = -rx * side, fz = -rz * side;
     const yaw = Math.atan2(fx, fz) - Math.atan2(def.front[0], def.front[1]) + rng.range(-0.12, 0.12);
-    houses.push({ kind, x, z, yaw, s, side });
+    houses.push({ kind, x, z, yaw, s, side, y: 0 });
     const wide = kind === 'house_d';
     const opened = rng.chance(0.55);
     const one = rng.chance(0.4);
@@ -185,6 +192,35 @@ export function planVillage(track: Track): VillagePlan | null {
   }
 
   const inSpan = (s: number, m: number): boolean => s > span.s0 - m && s < span.s1 + m;
+  // The yard level at each house (the shelf height there, before its mound).
+  const shelfY = (x: number, z: number): number => {
+    const n = nearest(x, z);
+    if (!n) return 0;
+    const p = n.p;
+    const lat = (x - p.x) * p.rx + (z - p.z) * p.rz;
+    return p.y + p.ry * Math.max(-p.hw, Math.min(p.hw, lat)) - SHELF;
+  };
+  for (const hs of houses) hs.y = shelfY(hs.x, hs.z);
+  /** Height of the snow mounds above the yard at (x, z): flat under the floor, easing out over 4 m round it (the ground grid is coarse there). */
+  const mound = (x: number, z: number): number => {
+    let best = 0;
+    for (const hs of houses) {
+      const def = HOUSES[hs.kind];
+      const dx = x - hs.x, dz = z - hs.z;
+      const c = Math.cos(hs.yaw), sn = Math.sin(hs.yaw);
+      const lx = dx * c - dz * sn;
+      const lz = dx * sn + dz * c;
+      // The whole footprint (posts stand out to its edges), and a little past it, so the edge posts stand on the flat top.
+      const front = def.front[0] !== 0;
+      const hx = (front ? def.depth : def.width) / 2 + 0.5;
+      const hz = (front ? def.width : def.depth) / 2 + 0.5;
+      const ox = Math.max(Math.abs(lx) - hx, 0);
+      const oz = Math.max(Math.abs(lz) - hz, 0);
+      const out = Math.hypot(ox, oz);
+      if (out < 4.5) best = Math.max(best, def.mound * (1 - smooth(out, 0.5, 4.5)));
+    }
+    return best;
+  };
   return {
     span,
     houses,
@@ -220,7 +256,7 @@ export function planVillage(track: Track): VillagePlan | null {
       // Another road part nearer than the village's own: leave its ground alone.
       const own = 1 - smooth(Math.sqrt(n.d2) - d, 3, 15);
       out.w = along * across * own;
-      out.y = p.y + p.ry * Math.max(-p.hw, Math.min(p.hw, lat)) - SHELF;
+      out.y = p.y + p.ry * Math.max(-p.hw, Math.min(p.hw, lat)) - SHELF + mound(x, z);
     },
   };
 }
@@ -379,6 +415,46 @@ function chimneySmoke(tops: THREE.Vector3[], sky: SkyStyle): THREE.Points {
 const RAIL = { mesh: 'fence_rail', scale: 0.85, len: 4.18 - 0.23, tex: 'winter/v-fence-rail' };
 const SPLIT = { mesh: 'fence_split', scale: 1.4, len: 2.09 - 0.16, tex: 'winter/v-fence-split' };
 const LEAF = 0.98 * 1.4;
+
+/**
+ * Farm-gate leaf and post (user, 2026-12-10: "where are the gates?": leaves cut from the Chitts fence looked just
+ * like more fence when closed). A framed leaf a little taller than the fence, two stiles, three rails, pickets and
+ * the diagonal brace from the hinge foot to the latch top, so it reads as a gate from the road; a thick post with a
+ * cap. Leaf: hinge at the origin, running along +x. Wood shades per part as vertex colours.
+ */
+const GATE_H = 1.3;
+function gateLeafGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, shade: number, rot = 0): void => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    if (rot) g.rotateZ(rot);
+    g.translate(x, y, z);
+    const c = new Float32Array(g.attributes.position.count * 3).fill(shade);
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    parts.push(g);
+  };
+  const L = LEAF;
+  box(0.09, GATE_H, 0.07, 0.06, GATE_H / 2, 0, 0.9);
+  box(0.08, GATE_H - 0.05, 0.07, L - 0.05, (GATE_H - 0.05) / 2, 0, 0.9);
+  for (const y of [0.2, 0.7, GATE_H - 0.08]) box(L - 0.04, 0.11, 0.055, L / 2, y, 0.04, 1);
+  for (const f of [0.28, 0.5, 0.72]) box(0.075, GATE_H * 0.86, 0.03, L * f, GATE_H * 0.45, -0.035, 0.8);
+  const bx0 = 0.12, by0 = 0.24, bx1 = L - 0.12, by1 = GATE_H - 0.14;
+  box(Math.hypot(bx1 - bx0, by1 - by0), 0.1, 0.05, (bx0 + bx1) / 2, (by0 + by1) / 2, 0.085, 1.08, Math.atan2(by1 - by0, bx1 - bx0));
+  const g = mergeGeometries(parts)!;
+  parts.forEach((p) => p.dispose());
+  return g;
+}
+function gatePostGeometry(): THREE.BufferGeometry {
+  const post = new THREE.BoxGeometry(0.17, 1.95, 0.17).translate(0, 1.95 / 2 - 0.35, 0);
+  const cap = new THREE.BoxGeometry(0.23, 0.06, 0.23).translate(0, 1.6 + 0.03, 0);
+  for (const [g, shade] of [[post, 0.85], [cap, 0.7]] as const) {
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(shade), 3));
+  }
+  const g = mergeGeometries([post, cap])!;
+  post.dispose();
+  cap.dispose();
+  return g;
+}
 const GATEWAY = { scale: 0.85, len: 17.11 };
 
 export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan, heightAt: (x: number, z: number) => number, sky: SkyStyle, shadows: boolean, disp: Disp): Village {
@@ -445,6 +521,8 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
       return new THREE.Matrix4().compose(new THREE.Vector3((a.x + b.x) / 2, y, (a.z + b.z) / 2), Q, new THREE.Vector3(chord / len, scale, scale));
     };
 
+    const gateLeaves: THREE.Matrix4[] = [];
+    const gatePosts: THREE.Matrix4[] = [];
     // Gate openings along each side (forward order of lap positions on that side).
     const span = plan.span;
     for (const side of [1, -1]) {
@@ -470,11 +548,11 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
           const yardYaw = side; // the yard is on this side: + turns the leaf's free end towards it
           for (const [p, dir, open] of [[a, 0, g.open[0]], [b, Math.PI, g.open[1]]] as const) {
             Q.setFromAxisAngle(Y, ang);
-            put('gate_post', SPLIT.tex, new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), Q, new THREE.Vector3(1.6, 1.65, 1.6)));
+            gatePosts.push(new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), Q, new THREE.Vector3(1, 1, 1)));
             // Leaf: hinge at its origin (near end), runs along +x; the far leaf is turned round.
             const turn = dir + (dir === 0 ? -1 : 1) * yardYaw * open;
             Q.setFromAxisAngle(Y, ang + turn);
-            put('gate_leaf', SPLIT.tex, new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), Q, new THREE.Vector3(1.4, 1.4, 1.4)));
+            gateLeaves.push(new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y + 0.06, p.z), Q, new THREE.Vector3(1, 1, 1)));
           }
         }
         group.userData.gates = [...(group.userData.gates ?? []), [(a.x + b.x) / 2, a.y, (a.z + b.z) / 2, g.s, side]];
@@ -508,6 +586,22 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
       own.push(im.geometry);
     }
 
+    if (gateLeaves.length) {
+      // Weathered grey-brown boards with snow on the rails (vertex colours shade the parts).
+      const wood = new THREE.MeshStandardMaterial({ color: 0x6e5d4b, vertexColors: true, roughness: 0.9, metalness: 0, envMapIntensity: 0.5 });
+      snowOnTop(wood, 'gate-wood', 0.85);
+      own.push(wood);
+      for (const [geo, list] of [[gateLeafGeometry(), gateLeaves], [gatePostGeometry(), gatePosts]] as const) {
+        const im = new THREE.InstancedMesh(geo, wood, list.length);
+        list.forEach((m, i) => im.setMatrixAt(i, m));
+        im.castShadow = shadows;
+        im.receiveShadow = true;
+        im.computeBoundingSphere();
+        group.add(im);
+        own.push(geo);
+      }
+    }
+
     // Houses.
     const night = !sky.sky;
     const lampGain = night ? 9 : sky.lampsOn ? 3.5 : 0;
@@ -536,7 +630,7 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
       const geo = pack.geometry(hs.kind);
       own.push(geo);
       const m = new THREE.Mesh(geo, mat);
-      m.position.set(hs.x, heightAt(hs.x, hs.z) - def.sink, hs.z);
+      m.position.set(hs.x, hs.y - def.sink, hs.z);
       m.rotation.y = hs.yaw;
       m.castShadow = shadows;
       m.receiveShadow = true;
