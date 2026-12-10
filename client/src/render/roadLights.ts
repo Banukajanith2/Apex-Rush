@@ -107,8 +107,7 @@ export function buildRoadLights(scene: THREE.Scene, track: Track, sky: SkyStyle,
      * One sagging string between two attach points: `wire(t, out)` gives the wire at t (0..1), `frame(t)` sets `down`
      * and `tan` there; `skip(t)` leaves a bulb out (wreaths).
      */
-    const hang = (ch: Chunk, wire: (t: number, out: THREE.Vector3) => void, frame: (t: number) => void, n: number, skip?: (t: number) => boolean): void => {
-      const seg = 8;
+    const hang = (ch: Chunk, wire: (t: number, out: THREE.Vector3) => void, frame: (t: number) => void, n: number, skip?: (t: number) => boolean, seg = 8): void => {
       for (let k = 0; k < seg; k++) {
         wire(k / seg, a);
         wire((k + 1) / seg, b);
@@ -155,6 +154,33 @@ export function buildRoadLights(scene: THREE.Scene, track: Track, sky: SkyStyle,
           },
           PER_SPAN,
           (t) => wreathAt.some((w) => w.side === sd && Math.abs(w.s - (s0 + t * span)) < 0.6),
+        );
+      }
+    }
+
+    // The start gantry's legs (0.42 m square, standing at the barrier, up to the top beam at ~9 m): a string wound
+    // round each one from just above the rail.
+    {
+      const legC = new THREE.Vector3();
+      sampleTrack(track, 0, S);
+      const up = new THREE.Vector3(S.ux, S.uy, S.uz), fw = new THREE.Vector3(S.tx, S.ty, S.tz), rt = new THREE.Vector3(S.rx, S.ry, S.rz);
+      const y0 = 1.5, y1 = 8.7, R0 = 0.3, PITCH = 0.55;
+      const turns = (y1 - y0) / PITCH;
+      const len = turns * Math.hypot(2 * Math.PI * R0, PITCH);
+      for (const sd of [-1, 1]) {
+        at(0, sd, 0.36, 0, legC);
+        const ang = (t: number): number => t * turns * Math.PI * 2 * sd;
+        hang(
+          chunkOf(0),
+          (t, out) => void out.copy(legC).addScaledVector(up, y0 + (y1 - y0) * t).addScaledVector(rt, Math.cos(ang(t)) * R0).addScaledVector(fw, Math.sin(ang(t)) * R0),
+          (t) => {
+            down.copy(up).negate();
+            // Along the winding: the circle's tangent.
+            tan.copy(rt).multiplyScalar(-Math.sin(ang(t))).addScaledVector(fw, Math.cos(ang(t))).multiplyScalar(sd).normalize();
+          },
+          Math.round(len / 0.35),
+          undefined,
+          Math.round(turns * 12),
         );
       }
     }
