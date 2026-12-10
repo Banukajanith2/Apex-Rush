@@ -4,6 +4,8 @@ import { BotDriver, CARS, LocalRaceSession, SIM_DT, SLINGSHOT_TIME, createInput,
 import { buildWorld, type World } from '../render/world';
 import { decorationsOn } from '../render/season';
 import { CarView } from '../render/carView';
+import { addCarSnow, type CarSnow } from '../render/carSnow';
+import { THEMES } from '../render/themes';
 import { ChaseCamera } from '../render/chaseCamera';
 import { carNumber, type CarFactory } from '../render/carFactory';
 import type { GameRenderer } from '../render/renderer';
@@ -22,6 +24,8 @@ export class RaceController {
   readonly session: LocalRaceSession;
   readonly world: World;
   readonly views: CarView[] = [];
+  /** Snow on each car (Frostpeak only). */
+  private readonly snow = new WeakMap<CarView, CarSnow>();
   /** Dev free camera: draw no cars (clean scenery shots); their headlights go with them. */
   hideCars = false;
   private readonly viewDir = new THREE.Vector3();
@@ -72,6 +76,8 @@ export class RaceController {
   private carView(factory: CarFactory, r: Racer): CarView {
     const night = this.session.config.timeOfDay === 'night';
     const model = factory.create(r.config.carId, r.config.color, r.config.vinyl ?? 0, r.config.nitro ?? 0, r.config.wheels);
+    // Frostpeak: the cars start with snow on top (before the light patches, which chain onto it).
+    const snow = THEMES[this.session.track.theme].scenery === 'winter' ? addCarSnow(model.paint) : null;
     model.root.traverse((o) => {
       if (!(o as THREE.Mesh).isMesh) return;
       o.castShadow = this.renderer.profile.shadowSize > 0;
@@ -82,6 +88,7 @@ export class RaceController {
     });
     this.world.scene.add(model.root);
     const view = new CarView(model, this.session.track);
+    if (snow) this.snow.set(view, snow);
     view.groundAt = this.world.groundAt;
     if (night && (r.config.kind === 'human' || this.renderer.profile.shadowSize > 0)) addHeadlights(model.root);
     return view;
@@ -126,6 +133,7 @@ export class RaceController {
       const v = this.views[i]!;
       v.braking = r.input.brake > 0;
       v.update(r.prev, r.car, alpha, this.paused ? 0 : dt, this.time);
+      if (!this.paused) this.snow.get(v)?.blow(Math.abs(r.car.v), dt);
       if (this.hideCars) v.model.root.visible = false;
       // Finished bots coast to a stop (shared race logic), fade to a ghost and leave the track.
       // Online, bots are simulated by the host and arrive as 'remote' cars on guests (netBot).
