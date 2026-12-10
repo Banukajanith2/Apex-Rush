@@ -175,6 +175,9 @@ All from [Poly Haven](https://polyhaven.com/), CC0 (public domain).
   [Realistic fir trees pack (LODS, gameready)](https://sketchfab.com/3d-models/realistic-fir-trees-pack-lods-gameready-f58e8b6d733e4b0586e5b7db847b89e7) by LOLIPOP (lolipop_1707);
   [Christmas Tree](https://sketchfab.com/3d-models/christmas-tree-037e1ac7f30543d1b0f2635b1d1e2e1a) by Marc Sawyer (whitewashstudio);
   the pines with and without their bulbs from [Snow House](https://sketchfab.com/3d-models/snow-house-2e9f8449db05493c984ad95f3b950fa0) by kayacutt.
+- Yard Christmas trees (`winter/v-xtree-*`, the medium fir of LOLIPOP's pack above, LOD1, baked into the village pack;
+  the snow, baubles, bulbs and star are drawn in the game): [Realistic fir trees pack (LODS, gameready)](https://sketchfab.com/3d-models/realistic-fir-trees-pack-lods-gameready-f58e8b6d733e4b0586e5b7db847b89e7)
+  by LOLIPOP (lolipop_1707), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Falling snow crystals (`winter/flakes.png`: the three snowflake pictures cut out of the model's texture into a 2x2
   sprite atlas; the gold glowing dots that fall with them are drawn in the game, after the same model):
   [Snow House](https://sketchfab.com/3d-models/snow-house-2e9f8449db05493c984ad95f3b950fa0) by kayacutt,

@@ -54,16 +54,20 @@ export function yardSnowmen(track: Track, plan: VillagePlan, heightAt: (x: numbe
   return out;
 }
 
-type PropKind = 'swing' | 'picnic' | 'bench' | 'well' | 'lantern' | 'gift_1' | 'gift_2' | 'gift_3' | 'gift_4';
+type PropKind = 'swing' | 'picnic' | 'bench' | 'well' | 'lantern' | 'gift_1' | 'gift_2' | 'gift_3' | 'gift_4' | 'xtree';
 /** Baked pieces per yard thing (they share one frame), and the half footprint (x, z) round its origin. */
 const PROP_PIECES: Record<PropKind, string[]> = {
   swing: ['swing'], picnic: ['picnic'], bench: ['bench'], lantern: ['lantern'],
   well: ['well_stone', 'well_rim', 'well_roof', 'well_wood', 'well_rope', 'well_crank'],
   gift_1: ['gift_1'], gift_2: ['gift_2'], gift_3: ['gift_3'], gift_4: ['gift_4'],
+  // The branches and the decorations are drawn by buildVillage (cut-out leaf cards, lights).
+  xtree: ['xtree_bark'],
 };
 const PROP_HALF: Record<PropKind, [number, number]> = {
   swing: [0.68, 1.8], picnic: [0.79, 0.86], bench: [1.02, 0.36], well: [1.12, 1.1], lantern: [0.15, 0.18],
   gift_1: [0.21, 0.21], gift_2: [0.22, 0.22], gift_3: [0.28, 0.25], gift_4: [0.28, 0.28],
+  // Flat ground is needed only round the trunk; the crown's 1.5 m reach is kept clear by `r`.
+  xtree: [0.7, 0.7],
 };
 /** Pieces that get a snow crust on top. */
 /** The bench seat's middle, front to back, in the baked bench's frame (its seat faces +z). */
@@ -251,6 +255,34 @@ export function yardProps(track: Track, plan: VillagePlan, heightAt: (x: number,
       if (big && rng.chance(0.6)) {
         const up = big.tilt ?? new THREE.Vector3(0, 1, 0);
         out.push({ kind: 'gift_1', pos: big.pos.clone().addScaledVector(up, 0.332), yaw: big.yaw + rng.range(0.3, 1.2), tilt: up });
+      }
+    }
+  }
+  if (festive) {
+    // Decorated Christmas trees in some front yards (with the decorations): after everything else, on their own random
+    // stream, so the yards keep the same layout with the decorations on or off. Near the fence, where drivers see them.
+    const trng = new Rng(0x3c7ee);
+    const lanterns = out.filter((p) => p.kind === 'lantern').map((p) => p.pos);
+    const gifts = out.filter((p) => p.kind.startsWith('gift')).map((p) => p.pos);
+    let trees = 0;
+    for (const hs of plan.houses) {
+      if (trees >= 4 || !trng.chance(0.65)) continue;
+      sampleTrack(track, hs.s, S);
+      const k = Math.hypot(S.rx, S.rz);
+      const tl = Math.hypot(S.tx, S.tz);
+      const tx = S.tx / tl, tz = S.tz / tl;
+      const nx = (S.rx / k) * hs.side, nz = (S.rz / k) * hs.side;
+      const fx = S.px + nx * (S.width / 2 + FENCE_OUT), fz = S.pz + nz * (S.width / 2 + FENCE_OUT);
+      for (let tries = 0; tries < 80; tries++) {
+        const a = trng.range(-16, 16), o = trng.range(3, 7.5);
+        const x = fx + tx * a + nx * o, z = fz + tz * a + nz * o;
+        if (lanterns.some((l) => Math.hypot(l.x - x, l.z - z) < 2.2) || gifts.some((g) => Math.hypot(g.x - x, g.z - z) < 2.4)) continue;
+        const y = fits(x, z, 0, PROP_HALF.xtree, 1.6, 0.6);
+        if (y === null) continue;
+        out.push({ kind: 'xtree', pos: new THREE.Vector3(x, y, z), yaw: trng.range(0, Math.PI * 2) });
+        placed.push({ x, z, r: 1.6 });
+        trees++;
+        break;
       }
     }
   }
@@ -555,6 +587,154 @@ export function snowOnTop(mat: THREE.MeshStandardMaterial, key: string, amount: 
   mat.customProgramCacheKey = () => 'villagesnow-' + key;
 }
 
+/** Bauble and bulb colours of the yard trees. */
+const XT_BAUBLES = [0xb3121a, 0xd49a1c, 0xc5c9d0, 0x1b4fa8, 0xb3121a, 0xd49a1c, 0x7a1430];
+const XT_BULBS = [0xffb84a, 0xffb84a, 0xffd27a, 0xff3a2a, 0x3ad26a, 0x4a8cff];
+
+/**
+ * The yard Christmas trees (decorations on): LOLIPOP's fir with snow on its up-facing branch cards, baubles hung in the
+ * crown, a string of twinkling bulbs wound up it and a gold star on top. The decorations follow the crown's real shape:
+ * its radius per height band is measured from the baked branch mesh. Bulbs and star glow softly by day, more at dusk,
+ * full at night (with a warm pool on the snow).
+ */
+function yardTrees(group: THREE.Group, pack: EnvPack, trees: YardProp[], sky: SkyStyle, shadows: boolean, own: Disp, snowLights: SnowLight[]): { value: number } {
+  const time = { value: 0 };
+  const branchGeo = pack.geometry('xtree_branch');
+  const mats: THREE.Matrix4[] = trees.map((p) => new THREE.Matrix4().compose(p.pos, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw), new THREE.Vector3(1, 1, 1)));
+  const branch = new THREE.MeshStandardMaterial({
+    map: envTexture('winter/v-xtree-branch.webp'), normalMap: envTexture('winter/v-xtree-branch-n.jpg'),
+    alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.5,
+  });
+  snowOnTop(branch, 'xtree', 0.85);
+  own.push(branch);
+  const im = new THREE.InstancedMesh(branchGeo, branch, trees.length);
+  mats.forEach((m, i) => im.setMatrixAt(i, m));
+  im.castShadow = shadows;
+  im.receiveShadow = true;
+  im.computeBoundingSphere();
+  group.add(im);
+
+  // The crown's profile: outer radius (80th percentile) per 0.25 m band.
+  const pos = branchGeo.getAttribute('position');
+  branchGeo.computeBoundingBox();
+  const bb = branchGeo.boundingBox!;
+  const BAND = 0.25;
+  const nb = Math.ceil(bb.max.y / BAND) + 1;
+  const bands: number[][] = Array.from({ length: nb }, () => []);
+  for (let i = 0; i < pos.count; i++) bands[Math.floor(pos.getY(i) / BAND)]!.push(Math.hypot(pos.getX(i), pos.getZ(i)));
+  const radius = bands.map((b) => (b.length ? b.sort((u, v) => u - v)[Math.floor(b.length * 0.8)]! : 0));
+  const rAt = (y: number): number => {
+    const f = y / BAND - 0.5;
+    const i = Math.max(0, Math.min(nb - 2, Math.floor(f)));
+    const t = Math.max(0, Math.min(1, f - i));
+    return radius[i]! * (1 - t) + radius[i + 1]! * t;
+  };
+  let low = 0;
+  while (low < nb - 1 && radius[low]! < 0.35) low++;
+  const y0 = low * BAND + 0.15, y1 = bb.max.y - 0.45;
+  const rng = new Rng(0x7ee5);
+  const lvl = !sky.lampsOn ? 0 : sky.sky ? 0.55 : 1;
+  const lit = 0.55 + 2.6 * lvl;
+
+  const balls: THREE.Matrix4[] = [], ballCols: THREE.Color[] = [];
+  const bulbs: THREE.Matrix4[] = [], bulbCols: THREE.Color[] = [];
+  const V = new THREE.Vector3(), I = new THREE.Quaternion(), ONE = new THREE.Vector3(1, 1, 1);
+  for (const m of mats) {
+    for (let k = 0; k < 34; k++) {
+      const y = y0 + (y1 - y0) * Math.sqrt(rng.next()) ** 0.8 * 0.98;
+      const a = rng.range(0, Math.PI * 2);
+      const r = rAt(y) * rng.range(0.78, 0.92);
+      V.set(Math.cos(a) * r, y - 0.06, Math.sin(a) * r).applyMatrix4(m);
+      const sc = rng.range(0.8, 1.25);
+      balls.push(new THREE.Matrix4().compose(V.clone(), I, new THREE.Vector3(sc, sc, sc)));
+      ballCols.push(new THREE.Color(XT_BAUBLES[rng.int(XT_BAUBLES.length)]!));
+    }
+    // A string wound up the crown, about 5 turns, a bulb every ~30 cm, weaving in and out of the branches (a bulb
+    // every 17 cm on a clean helix read as a neon tube).
+    const turns = 5.2;
+    const a0 = rng.range(0, Math.PI * 2);
+    let prev = new THREE.Vector3(rAt(y0), y0, 0);
+    let run = 0;
+    for (let t = 0; t <= 1; t += 0.0015) {
+      const y = y0 + (y1 - y0) * t;
+      const a = a0 + t * turns * Math.PI * 2;
+      const r = rAt(y) * (0.86 + 0.08 * Math.sin(t * 97 + a0));
+      const p = new THREE.Vector3(Math.cos(a) * r, y + 0.07 * Math.sin(t * 61), Math.sin(a) * r);
+      run += p.distanceTo(prev);
+      prev = p;
+      if (run < 0.3) continue;
+      run = 0;
+      p.x *= rng.range(0.9, 1.03);
+      p.z *= rng.range(0.9, 1.03);
+      bulbs.push(new THREE.Matrix4().compose(p.applyMatrix4(m), I, ONE));
+      bulbCols.push(new THREE.Color(XT_BULBS[rng.int(XT_BULBS.length)]!));
+    }
+  }
+  const ballGeo = new THREE.SphereGeometry(0.075, 10, 7);
+  const ballMat = new THREE.MeshStandardMaterial({ roughness: 0.22, metalness: 0.65, envMapIntensity: 0.9 });
+  const bulbGeo = new THREE.SphereGeometry(0.04, 6, 4);
+  const bulbMat = new THREE.MeshStandardMaterial({ roughness: 0.4, emissive: 0xffffff });
+  bulbMat.onBeforeCompile = (sh) => {
+    sh.uniforms['xtTime'] = time;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float xtTime;\nvarying float vTw;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vec3 xO = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        float xPh = fract(sin(dot(xO.xz + xO.y * 3.1, vec2(12.9898, 78.233))) * 43758.5453);
+        vTw = 0.25 + 0.75 * smoothstep(-0.4, 0.4, sin(xtTime * (1.3 + 1.4 * xPh) + xPh * 6.2832));`,
+      );
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vTw;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance = vColor.rgb * ${lit.toFixed(2)} * vTw;`);
+  };
+  bulbMat.customProgramCacheKey = () => 'xtree-bulb-' + lit.toFixed(2);
+  own.push(ballGeo, ballMat, bulbGeo, bulbMat);
+  const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, ms: THREE.Matrix4[], cs: THREE.Color[]): void => {
+    const m = new THREE.InstancedMesh(geo, mat, ms.length);
+    ms.forEach((x, i) => { m.setMatrixAt(i, x); m.setColorAt(i, cs[i]!); });
+    m.computeBoundingSphere();
+    group.add(m);
+  };
+  inst(ballGeo, ballMat, balls, ballCols);
+  inst(bulbGeo, bulbMat, bulbs, bulbCols);
+
+  // The star: five points, a little depth, gold, glowing; it faces the way the tree was turned.
+  const shape = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 ? 0.09 : 0.23;
+    if (i) shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    else shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  const starGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.015, bevelSegments: 1 }).translate(0, 0, -0.02);
+  const starMat = new THREE.MeshStandardMaterial({ color: 0xffd257, metalness: 0.6, roughness: 0.3, emissive: 0xffc23a, emissiveIntensity: 0.4 + 2.6 * lvl });
+  own.push(starGeo, starMat);
+  const stars = new THREE.InstancedMesh(starGeo, starMat, trees.length);
+  trees.forEach((p, i) => stars.setMatrixAt(i, new THREE.Matrix4().compose(V.set(0, bb.max.y + 0.17, 0).applyMatrix4(mats[i]!), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw), ONE)));
+  stars.computeBoundingSphere();
+  group.add(stars);
+
+  if (lvl > 0) {
+    // A warm pool on the snow round each tree; flakes passing it catch the light.
+    const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const pool = new THREE.MeshBasicMaterial({
+      map: haloTexture(), color: new THREE.Color(1, 0.7, 0.4).multiplyScalar(0.26 * lvl),
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3,
+    });
+    own.push(flat, pool);
+    for (const p of trees) {
+      const f = new THREE.Mesh(flat, pool);
+      f.position.set(p.pos.x, p.pos.y + 0.03, p.pos.z);
+      f.scale.setScalar(5);
+      group.add(f);
+      snowLights.push({ pos: p.pos.clone().setY(p.pos.y + 2), color: new THREE.Color(1, 0.75, 0.45).multiplyScalar(0.5 * lvl), radius: 3 });
+    }
+  }
+  return time;
+}
+
 /** One fence piece along the road: its two end posts on the ground, the fence's top height, the way to the road. */
 export interface FenceSpan {
   a: THREE.Vector3;
@@ -744,6 +924,7 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
   const own: Disp = [];
   let dead = false;
   let smoke: THREE.Points | null = null;
+  let treeTime: { value: number } | null = null;
   const build = (pack: EnvPack): void => {
     if (dead) return;
     const mats = new Map<string, THREE.MeshStandardMaterial>();
@@ -910,6 +1091,8 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
       for (const piece of PROP_PIECES[p.kind]) put(piece, propTex(piece), m);
       if (p.kind in PROP_SNOW) for (const piece of PROP_SNOW[p.kind]!) put(piece + '#snow', '', m);
     }
+    const xtrees = yards.filter((p) => p.kind === 'xtree');
+    if (xtrees.length) treeTime = yardTrees(group, pack, xtrees, sky, shadows, own, snowLights);
     const lanterns = yards.filter((p) => p.kind === 'lantern');
     if (lanterns.length) {
       // Their panes: off by day, half at dusk, full at night (user), with a soft glow round them and a warm pool on the
@@ -1160,6 +1343,7 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
     fences,
     update(time: number) {
       if (smoke) (smoke.material as THREE.ShaderMaterial).uniforms.uTime.value = time;
+      if (treeTime) treeTime.value = time;
     },
     dispose() {
       dead = true;

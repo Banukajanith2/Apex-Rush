@@ -35,19 +35,21 @@ export interface PieceIn {
   /** Move so this x (after turning, before scaling) is the origin instead of the centre (gate leaves: the hinge). */
   originX?: 'min' | 'max';
   texSize: number;
+  /** Keep the colour map's alpha (leaf cards): written as WebP instead of JPG. */
+  alpha?: boolean;
   /** Texture file stem (pieces sharing a model share it). */
   tex: string;
 }
 
 const load = (url: string): Promise<THREE.Group> => new GLTFLoader().loadAsync(url).then((g) => g.scene);
 
-function imageUrl(img: CanvasImageSource & { width: number; height: number }, size: number, q: number): string {
+function imageUrl(img: CanvasImageSource & { width: number; height: number }, size: number, q: number, type = 'image/jpeg'): string {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d')!;
   g.imageSmoothingQuality = 'high';
   g.drawImage(img, 0, 0, size, size);
-  return c.toDataURL('image/jpeg', q);
+  return c.toDataURL(type, q);
 }
 
 /** meshoptimizer's simplifier: it collapses along uv seams too (three's SimplifyModifier stalls at them on scans). */
@@ -186,7 +188,7 @@ export async function bake(pieces: PieceIn[]): Promise<{ json: string; bin: stri
     info.push(`${pc.name}: ${Math.round(before)} -> ${g.getIndex()!.count / 3} tris, size ${s.toArray().map((v) => v.toFixed(2)).join(' x ')}`);
     const m = mat as THREE.MeshStandardMaterial | null;
     if (m && !tex[pc.tex]) {
-      if (m.map) tex[pc.tex] = imageUrl(m.map.image as ImageBitmap, pc.texSize, 0.85);
+      if (m.map) tex[pc.tex] = imageUrl(m.map.image as ImageBitmap, pc.texSize, 0.85, pc.alpha ? 'image/webp' : 'image/jpeg');
       else info.push(`${pc.name}: no colour map (${m.color.getHexString()})`);
       if (m.normalMap) tex[pc.tex + '-n'] = imageUrl(m.normalMap.image as ImageBitmap, Math.min(pc.texSize, 512), 0.9);
     }

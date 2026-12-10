@@ -108,6 +108,8 @@ export const WINTER_TEXTURES = ['winter/ground-snow.jpg', 'winter/ground-snow-n.
   // Yard things (village.ts yardProps): swing, picnic table, bench, well, gifts.
   ...['swing', 'picnic', 'bench', 'well-stone', 'well-rim', 'well-roof', 'well-wood', 'well-rope', 'well-crank', 'gifts'].flatMap((n) => [`winter/v-${n}.jpg`, `winter/v-${n}-n.jpg`]),
   'winter/v-lantern.jpg', 'winter/v-lantern-light.jpg',
+  // Yard Christmas trees (with the decorations).
+  'winter/v-xtree-bark.jpg', 'winter/v-xtree-bark-n.jpg', 'winter/v-xtree-branch.webp', 'winter/v-xtree-branch-n.jpg',
   // The gallery's entrance billboard (render/galleryBoard.ts).
   'winter/billboard-c.jpg', 'winter/billboard-n.jpg', 'winter/billboard-r.jpg', 'winter/billboard-e.jpg',
   // Falling snow's crystal sprites (render/snowfall.ts).

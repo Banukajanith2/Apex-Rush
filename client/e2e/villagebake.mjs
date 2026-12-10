@@ -18,6 +18,7 @@ const url = (f) => 'http://localhost:5199/' + f;
 const C = ['wood_White_fence_0', 'wood001_White_fence_0', 'wood002_White_fence_0', 'wood003_White_fence_0', 'wood004_White_fence_0', 'wood005_White_fence_0', 'wood006_White_fence_0'];
 /** Snowman: the top hat's brim sits at this share of the height. */
 const SM_CUT = 0.775;
+const XT = ['Christmas_tree_4_LOD1_Bark_Mat_0', 'Christmas_tree_4_LOD1_Brunches_Mat_0'];
 const PIECES = [
   // Houses (iGauravRajput's old rusty-roof houses; base at y = 0, centred; their fronts are set in render/village.ts).
   { name: 'house_d', url: url('dlV/old_rusty_gaurav_d.glb'), tris: 7000, scale: 12, texSize: 1024, tex: 'v-house-d', permissive: false },
@@ -75,6 +76,10 @@ const PIECES = [
   { name: 'wreath_bauble', url: url('dlD/wreath_jerovdl.glb'), tris: 240, nodes: ['Object_8'], frame: ['*'], scale: 1, texSize: 64, tex: 'v-wreath' },
   { name: 'wreath_ribbon', url: url('dlD/wreath_jerovdl.glb'), tris: 200, nodes: ['Object_9'], frame: ['*'], scale: 1, texSize: 64, tex: 'v-wreath' },
   { name: 'wreath_gold', url: url('dlD/wreath_jerovdl.glb'), tris: 200, nodes: ['Object_10'], frame: ['*'], scale: 1, texSize: 64, tex: 'v-wreath' },
+  // A yard Christmas tree (LOLIPOP's fir pack, medium tree 1, LOD1): bark and branch cards (alpha kept); snow, baubles,
+  // lights and the star are added in render/village.ts.
+  { name: 'xtree_bark', url: url('dlB/fir_pack_lolipop.glb'), tris: 1300, nodes: ['Christmas_tree_4_LOD1_Bark_Mat_0'], frame: XT, height: 4.2, texSize: 512, tex: 'v-xtree-bark', permissive: false },
+  { name: 'xtree_branch', url: url('dlB/fir_pack_lolipop.glb'), tris: 2700, nodes: ['Christmas_tree_4_LOD1_Brunches_Mat_0'], frame: XT, height: 4.2, texSize: 1024, tex: 'v-xtree-branch', alpha: true, permissive: false },
   { name: 'gate_leaf', url: url('dlF/fence_chitts.glb'), tris: 120, nodes: [C[1], C[2], C[6]], originX: 'min', texSize: 512, tex: 'v-fence-split' },
 ];
 const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=d3d11', '--js-flags=--max-old-space-size=6144'] });
@@ -88,7 +93,7 @@ const out = join(root, 'public', 'env', 'winter');
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'village.json'), r.json);
 writeFileSync(join(out, 'village.bin'), Buffer.from(r.bin, 'base64'));
-for (const [k, v] of Object.entries(r.tex)) writeFileSync(join(out, k + '.jpg'), Buffer.from(v.split(',')[1], 'base64'));
+for (const [k, v] of Object.entries(r.tex)) writeFileSync(join(out, k + (v.startsWith('data:image/webp') ? '.webp' : '.jpg')), Buffer.from(v.split(',')[1], 'base64'));
 console.log(r.info.join('\n'));
 console.log('textures', Object.keys(r.tex).join(' '));
 await browser.close();
