@@ -79,6 +79,8 @@ export interface YardProp {
   yaw: number;
   /** A lantern standing on a bench's seat: the bench's position and yaw, and the spot in the bench's frame. */
   seat?: { bench: THREE.Vector3; yaw: number; lx: number; lz: number };
+  /** Ground normal to lean on (gifts on the snow mound's slope); upright when missing. */
+  tilt?: THREE.Vector3;
 }
 
 /**
@@ -230,13 +232,26 @@ export function yardProps(track: Track, plan: VillagePlan, heightAt: (x: number,
         const d = j === 0 ? 0 : 0.55 + rng.range(0, 0.1);
         const gx = x + Math.cos(ang) * d, gz = z + Math.sin(ang) * d;
         const yaw = rng.range(0, Math.PI * 2);
-        let lo = Infinity;
-        for (const [cx, cz] of corners(gx, gz, yaw, PROP_HALF[kind])) lo = Math.min(lo, heightAt(cx, cz));
-        const g = { kind, pos: new THREE.Vector3(gx, lo - 0.015, gz), yaw };
+        // The mound slopes here: lean the box on the ground's plane (standing at its lowest corner sank the uphill
+        // side up to 13 cm into the snow, user).
+        const e = 0.3;
+        const tilt = new THREE.Vector3(heightAt(gx - e, gz) - heightAt(gx + e, gz), 2 * e, heightAt(gx, gz - e) - heightAt(gx, gz + e)).normalize();
+        const tq = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), tilt);
+        const rot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw).premultiply(tq);
+        let sink = -Infinity;
+        const [hx, hz] = PROP_HALF[kind];
+        for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
+          const cp = new THREE.Vector3(u * hx, 0, v * hz).applyQuaternion(rot);
+          sink = Math.max(sink, heightAt(gx + cp.x, gz + cp.z) - cp.y);
+        }
+        const g: YardProp = { kind, pos: new THREE.Vector3(gx, sink - 0.012, gz), yaw, tilt };
         out.push(g);
         if (j === 0) big = g;
       }
-      if (big && rng.chance(0.6)) out.push({ kind: 'gift_1', pos: big.pos.clone().setY(big.pos.y + 0.332), yaw: big.yaw + rng.range(0.3, 1.2) });
+      if (big && rng.chance(0.6)) {
+        const up = big.tilt ?? new THREE.Vector3(0, 1, 0);
+        out.push({ kind: 'gift_1', pos: big.pos.clone().addScaledVector(up, 0.332), yaw: big.yaw + rng.range(0.3, 1.2), tilt: up });
+      }
     }
   }
   return out;
@@ -856,7 +871,7 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
     // decorations, gift piles, beside the houses inside the tree-free strip. Each stands on flat drawn ground only.
     const yards = yardProps(track, plan, heightAt, festive, lampSpots.map((l) => l.pos));
     // For test shots: where each yard thing stands.
-    group.userData.yards = yards.map((p) => [p.kind, p.pos.x, p.pos.y, p.pos.z, p.yaw]);
+    group.userData.yards = yards.map((p) => [p.kind, p.pos.x, p.pos.y, p.pos.z, p.yaw, p.tilt?.toArray()]);
     let capMat: THREE.MeshStandardMaterial | null = null;
     const capMaterial = (): THREE.MeshStandardMaterial => {
       if (!capMat) {
@@ -875,7 +890,9 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
       (probeMesh.material as THREE.Material).dispose();
     }
     for (const p of yards) {
-      const m = new THREE.Matrix4().compose(p.pos, Q.setFromAxisAngle(Y, p.yaw), new THREE.Vector3(1, 1, 1));
+      Q.setFromAxisAngle(Y, p.yaw);
+      if (p.tilt) Q.premultiply(new THREE.Quaternion().setFromUnitVectors(Y, p.tilt));
+      const m = new THREE.Matrix4().compose(p.pos, Q, new THREE.Vector3(1, 1, 1));
       for (const piece of PROP_PIECES[p.kind]) put(piece, propTex(piece), m);
       if (p.kind in PROP_SNOW) for (const piece of PROP_SNOW[p.kind]!) put(piece + '#snow', '', m);
     }
