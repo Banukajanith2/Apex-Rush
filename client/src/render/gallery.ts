@@ -568,7 +568,7 @@ export function buildGallery(
     const pw = 1.05, ph = 1.48;
     while (o < len - 5) {
       const pick = arng.next();
-      if (pick < 0.72) {
+      if (pick < 0.8) {
         const k = arng.chance(0.2) ? 2 : 1;
         const y0 = arng.range(1.85, 3.4);
         for (let j = 0; j < k; j++) {
@@ -582,7 +582,7 @@ export function buildGallery(
         put(o + w / 2, arng.range(2.2, 3.0), w, (w * 460) / 1024, arng.range(-0.03, 0.03), artRect('tag', tag++ % TAGS), arng.range(0.6, 0.78), 0.004, 1);
         o += w;
       }
-      o += arng.range(3, 11);
+      o += arng.range(1.2, 5);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(ap, 3));
