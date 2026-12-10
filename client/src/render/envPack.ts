@@ -59,9 +59,9 @@ export function envTexture(file: string): THREE.Texture {
 
 /**
  * The packs: 'env' (Skyline valley, public/env/env.*), 'canyon' (Sunset, public/env/canyon/canyon.*) and 'dress'
- * (Downtown facade dressing, public/env/city/dress.*).
+ * (Downtown facade dressing, public/env/city/dress.*) and 'village' (Frostpeak's houses and fences, public/env/winter/village.*).
  */
-export type PackName = 'env' | 'canyon' | 'dress';
+export type PackName = 'env' | 'canyon' | 'dress' | 'village';
 const packs = new Map<PackName, Promise<EnvPack>>();
 const ready = new Map<PackName, EnvPack>();
 
@@ -83,6 +83,7 @@ export function preloadEnv(): void {
     void loadEnvPack('dress').catch(() => undefined);
     preloadWinterSkies();
     for (const f of WINTER_TEXTURES) envTexture(f);
+    void loadEnvPack('village').catch(() => undefined);
   };
   void loadEnvPack().then(canyon, canyon);
   for (const f of TERRAIN_TEXTURES) envTexture(f);
@@ -100,7 +101,10 @@ export const TERRAIN_TEXTURES = [
 
 /** Frostpeak's ground: fresh snow, snow over dirt and the lake's ice (the valley's cliff rock, trees and rocks come from 'env'). */
 export const WINTER_TEXTURES = ['winter/ground-snow.jpg', 'winter/ground-snow-n.jpg', 'winter/ground-slush.jpg', 'winter/ground-slush-n.jpg',
-  'winter/ice.jpg', 'winter/ice-n.jpg', 'winter/ice-m.jpg', 'winter/trees.webp', 'winter/trees-glow.webp'];
+  'winter/ice.jpg', 'winter/ice-n.jpg', 'winter/ice-m.jpg', 'winter/trees.webp', 'winter/trees-glow.webp',
+  // The village (render/village.ts): houses and fences.
+  'winter/v-house-a.jpg', 'winter/v-house-a-n.jpg', 'winter/v-house-b.jpg', 'winter/v-house-b-n.jpg',
+  'winter/v-house-c.jpg', 'winter/v-house-c-n.jpg', 'winter/v-house-d.jpg', 'winter/v-house-d-n.jpg', 'winter/v-house-f.jpg', 'winter/v-house-f-n.jpg', 'winter/v-fence-rail.jpg', 'winter/v-fence-split.jpg', 'winter/v-fence-split-n.jpg'];
 
 /** The canyon's ground layers, rock and wood props (each a colour and a normal map) and the plant billboards. */
 export const CANYON_GROUND = ['soil', 'gravel', 'sand', 'bed', 'cliff', 'cliff2'] as const;
@@ -120,7 +124,7 @@ export function cityTextures(): string[] {
 export function loadEnvPack(name: PackName = 'env'): Promise<EnvPack> {
   let p = packs.get(name);
   if (p) return p;
-  const base = name === 'env' ? 'env' : name === 'dress' ? 'city/dress' : `${name}/${name}`;
+  const base = name === 'env' ? 'env' : name === 'dress' ? 'city/dress' : name === 'village' ? 'winter/village' : `${name}/${name}`;
   p = (async () => {
     const [manifest, blob] = await Promise.all([
       fetch(envUrl(base + '.json')).then((r) => r.json() as Promise<PackManifest>),
@@ -171,13 +175,13 @@ export function envFilesReady(files: readonly string[], onEach?: (file: string) 
  * What a track needs downloaded before it is built (the loading screen waits for these): its pack and its textures,
  * the photo detail on the road and its photographed sky. Tracks without real ground need only their sky, if any.
  */
-export function trackAssets(scenery: string, photoSkyFile: string | null): { pack: PackName | null; files: string[] } {
+export function trackAssets(scenery: string, photoSkyFile: string | null): { packs: PackName[]; files: string[] } {
   // Every track has kickers and the photo asphalt.
   const sky = [...(photoSkyFile ? [photoSkyFile] : []), ...KICKER_TEXTURES, ...ROAD_TEXTURES];
-  if (scenery === 'valley') return { pack: 'env', files: [...TERRAIN_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
+  if (scenery === 'valley') return { packs: ['env'], files: [...TERRAIN_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
   // Winter: its snow ground, plus the valley's pack, cliff rock, rocks and pines (snowy trees come in step 5).
-  if (scenery === 'winter') return { pack: 'env', files: [...WINTER_TEXTURES, ...TERRAIN_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
-  if (scenery === 'canyon') return { pack: 'canyon', files: [...CANYON_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
-  if (scenery === 'street') return { pack: 'dress', files: [...cityTextures(), ...sky] };
-  return { pack: null, files: sky };
+  if (scenery === 'winter') return { packs: ['env', 'village'], files: [...WINTER_TEXTURES, ...TERRAIN_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
+  if (scenery === 'canyon') return { packs: ['canyon'], files: [...CANYON_TEXTURES, ...DETAIL_TEXTURES, ...sky] };
+  if (scenery === 'street') return { packs: ['dress'], files: [...cityTextures(), ...sky] };
+  return { packs: [], files: sky };
 }

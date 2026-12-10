@@ -7,6 +7,7 @@ import { frameMatrix } from './world';
 import { canvas, finish } from './textures';
 import type { StandPlan } from './grandstands';
 import { addTyreWalls, inTyreRun, tightBends, tyreWallRuns } from './tyreWalls';
+import { inVillage } from './village';
 
 /**
  * Track furniture on the barrier crest (bridge-style tracks with a barrier: Skyline so far):
@@ -52,7 +53,7 @@ export function addRoadside(scene: THREE.Scene, track: Track, theme: ThemeStyle,
     const side = -b.dir;
     for (let s = b.s0 - 20; s <= b.s1 + 4; s += 9) {
       const ss = (s + L) % L;
-      if (blocked(ss) || nearLamp(ss)) continue;
+      if (blocked(ss) || nearLamp(ss) || inVillage(track, ss, 4)) continue;
       sampleTrack(track, ss, S);
       const d = side * (S.width / 2 + 0.3);
       // Turned a little towards the cars coming into the bend.
@@ -125,7 +126,7 @@ export function addRoadside(scene: THREE.Scene, track: Track, theme: ThemeStyle,
     let prev = -1;
     let prevR = -1;
     for (let s = r.s0; s <= r.s1; s += 3) {
-      if (blocked(s) || underStays(s) || inTyreRun(tyres, L, s, r.side)) {
+      if (blocked(s) || underStays(s) || inTyreRun(tyres, L, s, r.side) || inVillage(track, s, 4)) {
         prev = prevR = -1;
         continue;
       }

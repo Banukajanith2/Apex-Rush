@@ -508,7 +508,7 @@ export class App implements M.MenuCtx, DevHost {
     const need = trackAssets(scenery, sky?.file ?? null);
     // The bar counts files, the big ones by their size (fileWeight); between two arrivals it creeps towards what is
     // still coming (files download side by side), so a big file never looks frozen.
-    const total = need.files.reduce((n, f) => n + fileWeight(f), 0) + (need.pack ? 4 : 0);
+    const total = need.files.reduce((n, f) => n + fileWeight(f), 0) + need.packs.length * 4;
     let done = 0;
     let lastArrival = performance.now();
     let shown = 0;
@@ -518,7 +518,7 @@ export class App implements M.MenuCtx, DevHost {
     };
     ld.progress(0, 'Loading the track');
     const assets = Promise.all([
-      need.pack ? loadEnvPack(need.pack).then(() => arrived(4), () => undefined) : null,
+      ...need.packs.map((p) => loadEnvPack(p).then(() => arrived(4), () => undefined)),
       envFilesReady(need.files, (f) => arrived(fileWeight(f))),
     ]).then(() => true);
     // A dead download must not hold the race forever (what is missing pops in when it arrives), but a slow one that
@@ -854,7 +854,7 @@ export class App implements M.MenuCtx, DevHost {
         const sc = MENU_SCENES[k]!;
         const scenery = THEMES[getTrackDef(sc.trackId).theme].scenery;
         const need = trackAssets(scenery, photoSkyFor(scenery, sc.time)?.file ?? null);
-        const files = Promise.all([need.pack ? loadEnvPack(need.pack).catch(() => undefined) : null, envFilesReady(need.files)]);
+        const files = Promise.all([...need.packs.map((p) => loadEnvPack(p).catch(() => undefined)), envFilesReady(need.files)]);
         // A dead download must not hold the menu: what is missing pops in when it arrives.
         await Promise.race([files, new Promise((res) => setTimeout(res, 20000))]);
         await hold;

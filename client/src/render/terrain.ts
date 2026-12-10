@@ -112,6 +112,8 @@ export interface GroundUse {
   keepOut: (x: number, z: number) => boolean;
   /** 0..1: how far the ground is pulled up to just under the road here (1 = a level pad at the road's foot). */
   pad?: (x: number, z: number) => number;
+  /** A level shelf (the Frostpeak village's plots): weight 0..1 and height to level to, cutting or filling (d = distance to the road). */
+  level?: (x: number, z: number, d: number, out: { w: number; y: number }) => void;
 }
 
 export function buildTerrain(
@@ -214,6 +216,8 @@ export function buildTerrain(
   const cutSlope = canyon ? 1.6 : 0.65;
   // Set once the stands are planned (they probe the natural ground first).
   let pad: ((x: number, z: number) => number) | null = null;
+  let level: GroundUse['level'] | null = null;
+  const lv = { w: 0, y: 0 };
   const heightAt = (x: number, z: number): number => {
     field.at(x, z, fd);
     const n = fd.d > 5e5 ? natural(x, z, 2000, minY) : natural(x, z, fd.d, fd.y);
@@ -233,7 +237,12 @@ export function buildTerrain(
     if (winter && w > 0) h += snowBank(fd.d, x, z) * w;
     const p = pad ? pad(x, z) : 0;
     // A pad: filled ground at the road's foot (the main grandstand stands on it even where the road crosses water).
-    return p > 0 ? h + (Math.max(h, fd.y - 0.9) - h) * p : h;
+    if (p > 0) h += (Math.max(h, fd.y - 0.9) - h) * p;
+    if (level) {
+      level(x, z, fd.d, lv);
+      if (lv.w > 0) h += (lv.y - h) * lv.w;
+    }
+    return h;
   };
   /**
    * Woods (0..1): only in a band along the road, like the Downtown buildings. From the deck you see the trees on
@@ -259,6 +268,7 @@ export function buildTerrain(
   const use = keepOutFrom({ heightAt, forestAt: canyon ? () => 1 : forestAt, waterY });
   const keepOut = use.keepOut;
   pad = use.pad ?? null;
+  level = use.level ?? null;
 
   // ---- Ground mesh: a grid warped so vertices crowd towards the middle (5-6 m spacing on the track, ~60 m at the rim).
   const warp = (u: number): number => R * (0.22 * u + 0.78 * u * u * u);

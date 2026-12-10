@@ -1,0 +1,49 @@
+// Bakes Frostpeak's village (tools/villagebake.ts) into public/env/winter/village.{json,bin} + v-*.jpg. Needs the dev
+// server on :5180. Usage: node e2e/villagebake.mjs <folder with dlV/ and dlF/ from the winter downloads>
+// The models (Sketchfab, CC-BY: see CREDITS.md) are served to the page from a local server on :5199.
+import { chromium } from 'playwright';
+import http from 'node:http';
+import { createReadStream, writeFileSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const [src] = process.argv.slice(2);
+if (!src) throw new Error('usage: node e2e/villagebake.mjs <winter download folder>');
+const srv = http.createServer((q, s) => {
+  s.setHeader('Access-Control-Allow-Origin', '*');
+  createReadStream(join(src, decodeURIComponent(q.url.slice(1)))).on('error', () => { s.statusCode = 404; s.end(); }).pipe(s);
+}).listen(5199);
+const url = (f) => 'http://localhost:5199/' + f;
+const C = ['wood_White_fence_0', 'wood001_White_fence_0', 'wood002_White_fence_0', 'wood003_White_fence_0', 'wood004_White_fence_0', 'wood005_White_fence_0', 'wood006_White_fence_0'];
+const PIECES = [
+  // Houses (iGauravRajput's old rusty-roof houses; base at y = 0, centred; their fronts are set in render/village.ts).
+  { name: 'house_d', url: url('dlV/old_rusty_gaurav_d.glb'), tris: 7000, scale: 12, texSize: 1024, tex: 'v-house-d', permissive: false },
+  { name: 'house_f', url: url('dlV/old_rusty_gaurav_f.glb'), tris: 6000, scale: 11, texSize: 1024, tex: 'v-house-f', permissive: false },
+  { name: 'house_a', url: url('dlV/old_rusty_gaurav_a.glb'), tris: 6000, scale: 11, texSize: 1024, tex: 'v-house-a', permissive: false },
+  { name: 'house_b', url: url('dlV/old_rusty_gaurav_b.glb'), tris: 6000, scale: 11, texSize: 1024, tex: 'v-house-b', permissive: false },
+  { name: 'house_c', url: url('dlV/old_rusty_gaurav_c.glb'), tris: 6000, scale: 11, texSize: 1024, tex: 'v-house-c', permissive: false },
+  // Fences: the long side along x, base at y = 0.
+  { name: 'fence_rail', url: url('dlF/fence_trent.glb'), tris: 200, alongX: true, texSize: 512, tex: 'v-fence-rail' },
+  { name: 'gateway', url: url('dlF/fencegate_trent.glb'), tris: 400, alongX: true, texSize: 512, tex: 'v-fence-rail' },
+  { name: 'fence_split', url: url('dlF/fence_chitts.glb'), tris: 400, nodes: C, alongX: true, texSize: 512, tex: 'v-fence-split' },
+  { name: 'gate_post', url: url('dlF/fence_chitts.glb'), tris: 40, nodes: [C[0]], texSize: 512, tex: 'v-fence-split' },
+  // A gate leaf: one panel's two rails and its far post, hinged at the near end.
+  { name: 'gate_leaf', url: url('dlF/fence_chitts.glb'), tris: 120, nodes: [C[1], C[2], C[6]], originX: 'min', texSize: 512, tex: 'v-fence-split' },
+];
+const browser = await chromium.launch({ args: ['--mute-audio', '--use-angle=d3d11', '--js-flags=--max-old-space-size=6144'] });
+const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+page.on('pageerror', (e) => console.error(e));
+page.on('console', (m) => m.type() === 'error' && console.error(m.text()));
+await page.goto('http://localhost:5180/tools/villagebake.html');
+await page.waitForFunction(() => window.villageBakeReady, null, { timeout: 120000 });
+const r = await page.evaluate((p) => window.villageBake.bake(p), PIECES);
+const out = join(root, 'public', 'env', 'winter');
+mkdirSync(out, { recursive: true });
+writeFileSync(join(out, 'village.json'), r.json);
+writeFileSync(join(out, 'village.bin'), Buffer.from(r.bin, 'base64'));
+for (const [k, v] of Object.entries(r.tex)) writeFileSync(join(out, k + '.jpg'), Buffer.from(v.split(',')[1], 'base64'));
+console.log(r.info.join('\n'));
+console.log('textures', Object.keys(r.tex).join(' '));
+await browser.close();
+srv.close();

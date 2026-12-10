@@ -4,6 +4,7 @@ import { onGround, type SkyStyle, type ThemeStyle } from './themes';
 import { frameMatrix } from './world';
 import { canvas, finish, prng } from './textures';
 import { inTyreRun, TYRE_TOP, tyreWallRuns } from './tyreWalls';
+import { inVillage } from './village';
 
 /**
  * Close-to-the-road detail that sells speed: things flicking past at the edge of the eye, and a road surface with history.
@@ -31,7 +32,7 @@ export function addRoadDetail(scene: THREE.Scene, track: Track, theme: ThemeStyl
     const tyres = onGround(theme) ? tyreWallRuns(track) : [];
     for (let s = 6; s < L - 4; s += 16) {
       sampleTrack(track, s, S);
-      if (S.flags & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.OPEN_EDGE)) continue;
+      if (S.flags & (TrackFlag.GAP | TrackFlag.LOOP | TrackFlag.OPEN_EDGE) || inVillage(track, s, 2)) continue;
       const hw = S.width / 2;
       const yR = inTyreRun(tyres, L, s, 1) ? TYRE_TOP : 0.9;
       const yL = inTyreRun(tyres, L, s, -1) ? TYRE_TOP : 0.9;

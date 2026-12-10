@@ -175,3 +175,15 @@ All from [Poly Haven](https://polyhaven.com/), CC0 (public domain).
   [Realistic fir trees pack (LODS, gameready)](https://sketchfab.com/3d-models/realistic-fir-trees-pack-lods-gameready-f58e8b6d733e4b0586e5b7db847b89e7) by LOLIPOP (lolipop_1707);
   [Christmas Tree](https://sketchfab.com/3d-models/christmas-tree-037e1ac7f30543d1b0f2635b1d1e2e1a) by Marc Sawyer (whitewashstudio);
   the pines with and without their bulbs from [Snow House](https://sketchfab.com/3d-models/snow-house-2e9f8449db05493c984ad95f3b950fa0) by kayacutt.
+- Village houses (`winter/village.json/.bin`, `v-house-*.jpg`: simplified and re-textured by `client/tools/villagebake.ts`,
+  snow added on the roofs in the game), all by iGauravRajput, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+  [Old House with Rusty Roof](https://sketchfab.com/3d-models/old-house-with-rusty-roof-3d-model-free-d3fc5d0de4964c2986dac7a5a8a44d83),
+  [Rusty Roof Wooden House 1](https://sketchfab.com/3d-models/rusty-roof-wooden-house-1-3d-model-free-ba768313ebf84f18b08956611adbd41f),
+  [Wood House with Rusty Roof](https://sketchfab.com/3d-models/wood-house-with-rusty-roof-3d-model-free-e3536acf819f457fac69d2caa8bfed96),
+  [Rusty Roof House](https://sketchfab.com/3d-models/rusty-roof-house-3d-model-free-2bc2a0e65d074ed587d9a67b53ec95a8),
+  [Wooden House with Rusty Roof](https://sketchfab.com/3d-models/wooden-house-with-rusty-roof-3d-model-free-c87dd29882b2444589da5598573f7938).
+- Village fences and gates (`winter/village.json/.bin`, `v-fence-*.jpg`, the gate leaves cut from the Chitts fence),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+  [Fence (Wood)](https://sketchfab.com/3d-models/fence-wood-e530c55db10348a3a547ef92149bdd10) and
+  [Fence and Gate (Wood)](https://sketchfab.com/3d-models/fence-and-gate-wood-20e6b190adaa47aa883c93b490bda791) by trentspi;
+  [Fence](https://sketchfab.com/3d-models/fence-4b0b440c232e4b7b8c410a79c776f34a) by Chitts.

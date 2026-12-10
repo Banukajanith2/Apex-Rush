@@ -13,6 +13,7 @@ import { buildDowntown, type Downtown } from './downtown';
 import { addRoadDetail } from './roadDetail';
 import { addWetStreaks, type WetLight } from './wetStreaks';
 import { addRoadside } from './roadside';
+import { buildVillage, planVillage } from './village';
 import { buildTerrain, type Terrain } from './terrain';
 import { buildHarbour, type Harbour } from './harbour';
 import { addGrandstands, planGrandstands, standKeepOut, standPad, type Fan, type Grandstands, type StandPlan } from './grandstands';
@@ -172,14 +173,22 @@ export function buildWorld(
   if (land) {
     // The terrain shows the stands its ground first, so they go on dry land by the woods, and it keeps them clear.
     let standPlans: StandPlan[] = [];
+    // Frostpeak's village: level plots by the road, kept clear of trees (render/village.ts).
+    const village = winter ? planVillage(track) : null;
     terrain = buildTerrain(scene, track, sky, quality, center, radius, () => rng.next(), (ground) => {
       standPlans = planGrandstands(track, ground);
-      return { keepOut: standKeepOut(standPlans), pad: standPad(standPlans) };
+      const standOut = standKeepOut(standPlans);
+      return {
+        keepOut: village ? (x, z) => standOut(x, z) || village.keepOut(x, z) : standOut,
+        pad: standPad(standPlans),
+        level: village ? (x, z, d, out) => village.level(x, z, d, out) : undefined,
+      };
     }, canyon ? 'canyon' : winter ? 'winter' : 'valley', festive);
     addRoadside(scene, track, theme, sky, quality.scenery, disposables, passBys, standPlans);
     disposables.push(terrain);
     stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans);
     disposables.push(stands);
+    if (village) buildVillage(scene, track, village, terrain.heightAt, sky, quality.shadowSize > 0, disposables);
   }
   if (valley && terrain) {
     // The city: a cluster of towers on the valley floor where the mountains open up.

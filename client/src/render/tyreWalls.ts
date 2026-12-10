@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createSample, inRange, Rng, sampleTrack, TrackFlag, type Track } from '@apex/shared';
 import { canvas, finish } from './textures';
+import { villageSpan } from './village';
 
 /**
  * Tyre walls on the outside of the tighter bends (valley tracks): stacks of five old tyres, painted in red and white
@@ -52,7 +53,16 @@ export function barrierBlocked(track: Track, s: number): boolean {
 
 /** Tyre-wall runs: the outside of every tight bend, from 24 m before it to 10 m after it. */
 export function tyreWallRuns(track: Track): TyreRun[] {
-  return tightBends(track).map((b) => ({ s0: b.s0 - 24, s1: b.s1 + 10, side: -b.dir }));
+  const runs = tightBends(track).map((b) => ({ s0: b.s0 - 24, s1: b.s1 + 10, side: -b.dir }));
+  // None through Frostpeak's village (wooden fences there).
+  const v = villageSpan(track);
+  if (!v) return runs;
+  return runs.flatMap((r) => {
+    const out: TyreRun[] = [];
+    if (r.s0 < v.s0) out.push({ ...r, s1: Math.min(r.s1, v.s0 - 2) });
+    if (r.s1 > v.s1) out.push({ ...r, s0: Math.max(r.s0, v.s1 + 2) });
+    return out.filter((x) => x.s1 - x.s0 > 12);
+  });
 }
 
 /** Whether s (any lap position) on this side lies in a tyre-wall run. */

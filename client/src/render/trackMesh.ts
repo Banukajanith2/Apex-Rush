@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { createSample, hasSurface, sampleTrack, ROAD_KERB, TrackFlag, type Track, type TrackSample } from '@apex/shared';
+import { createSample, hasSurface, inRange, sampleTrack, ROAD_KERB, TrackFlag, type Track, type TrackSample } from '@apex/shared';
 import { onGround, padColor, roadIsWet, type SkyStyle, type ThemeStyle } from './themes';
 import { inTyreRun, tyreWallRuns } from './tyreWalls';
+import { villageSpan } from './village';
 import { roadPhoto, worldDetail } from './photoDetail';
 import { buildKickers } from './kickers';
 import { checkerTexture, chevronTexture, concreteTexture, roadTextures, rumbleTexture } from './textures';
@@ -141,9 +142,12 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   const tyreRuns = onGround(theme) ? tyreWallRuns(track) : [];
   const tyres = (a: Row, b: Row, side: number): boolean => tyreRuns.length > 0 && (inTyreRun(tyreRuns, track.length, a.s, side) || inTyreRun(tyreRuns, track.length, b.s, side));
   const walledAny = (a: Row, b: Row): boolean => !street && a.solidNext && !a.open && !b.open;
-  const walled = (a: Row, b: Row, side: number): boolean => walledAny(a, b) && !tyres(a, b, side);
-  // Under the tyres: the slab's top and outer edge.
-  const tyreBase = (a: Row, b: Row, side: number): boolean => walledAny(a, b) && tyres(a, b, side);
+  // Frostpeak's village: wooden fences stand on the verge instead (village.ts); the slab edge stays as a kerb.
+  const village = villageSpan(track);
+  const inVil = (a: Row, b: Row): boolean => !!village && (inRange(track, [village], a.s) || inRange(track, [village], b.s));
+  const walled = (a: Row, b: Row, side: number): boolean => walledAny(a, b) && !tyres(a, b, side) && !inVil(a, b);
+  // Under the tyres (and through the village): the slab's top and outer edge.
+  const tyreBase = (a: Row, b: Row, side: number): boolean => walledAny(a, b) && (tyres(a, b, side) || inVil(a, b));
   const openOnly = (a: Row, b: Row): boolean => !street && a.solidNext && (a.open || b.open);
   // Jersey barrier: sloped foot, near-vertical face, crest, outer face down to the slab edge.
   both(barrier, rows, (r) => [hw(r), 0, hw(r) + 0.14, 0.28], 8, walled);
