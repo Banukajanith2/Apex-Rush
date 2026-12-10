@@ -184,14 +184,15 @@ export function buildRoadSnow(scene: THREE.Scene, track: Track, sky: SkyStyle, q
       if (v <= 0) return wall;
       // Village (no barrier, wooden fences 0.75 m out, the yards 0.35 m under the road; user: "a gap at the fences"):
       // a low verge drift over the slab edge that buries the fence feet and runs down into the yard snow.
-      const hv = 0.1 + h * 0.45;
+      // User: "the fences look too covered": low (5-14 cm over the slab) and down to the yard before the fence line.
+      const hv = 0.05 + h * 0.2;
       const fence: [number, number, number][] = [
-        [hw - 0.35 - h * 0.6, KERB_Y, 1],
-        [hw - 0.15 - h * 0.3, KERB_Y + hv * 0.35, 0.6],
-        [hw + 0.1, KERB_Y + hv * 0.8, 0.3],
-        [hw + 0.6, KERB_Y + hv, 0.1],
-        [hw + 1.1, KERB_Y + hv * 0.75 - 0.12, 0],
-        [hw + 2.2, -0.55, 0],
+        [hw - 0.3 - h * 0.4, KERB_Y, 1],
+        [hw - 0.1 - h * 0.2, KERB_Y + hv * 0.4, 0.6],
+        [hw + 0.15, KERB_Y + hv, 0.3],
+        [hw + 0.45, KERB_Y + hv * 0.7, 0.1],
+        [hw + 0.85, -0.28, 0],
+        [hw + 2.0, -0.6, 0],
       ];
       return wall.map((p, c) => [p[0] + (fence[c]![0] - p[0]) * v, p[1] + (fence[c]![1] - p[1]) * v, p[2] + (fence[c]![2] - p[2]) * v]);
     }, (i) => H[i]! > 0.06);
