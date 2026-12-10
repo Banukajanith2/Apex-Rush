@@ -167,7 +167,13 @@ export function buildTerrain(
   }
   along.sort((a, b) => a - b);
   const lakeCut = along[Math.floor(along.length * 0.8)]!;
-  const lakeAt = (x: number, z: number): number => smooth(lakeNoise(x, z), lakeCut - 0.035, lakeCut + 0.03);
+  // Winter: no lake round the start/finish (user: the start straight looked out over an empty snowfield going forward;
+  // reversed it had woods). Within ~300 m of the line the ground is lifted to just under the road and wooded.
+  sampleTrack(track, 0, S);
+  const startX = S.px;
+  const startZ = S.pz;
+  const startArea = (x: number, z: number): number => (winter ? 1 - smooth(Math.hypot(x - startX, z - startZ), 300, 450) : 0);
+  const lakeAt = (x: number, z: number): number => smooth(lakeNoise(x, z), lakeCut - 0.035, lakeCut + 0.03) * (1 - startArea(x, z));
   const land = canyon ? canyonLand(track, minY, center, radius, tb) : null;
 
   /**
@@ -192,7 +198,7 @@ export function buildTerrain(
     // their tops hidden behind the barrier.
     const lake = lakeAt(x, z) * (1 - smooth(d, 350, 700));
     const lift = (roadY - minY) * (1 - smooth(d, 120, 450)) * (1 - lake);
-    return minY - 4 + lift + hills + peaks - lake * 34;
+    return minY - 4 + lift + hills + peaks - lake * 34 + startArea(x, z) * 8;
   };
   /**
    * Final ground height. Where the land lies within ~10 m of the road, the road sits on it: the ground meets the
@@ -348,14 +354,19 @@ export function buildTerrain(
       if (fd.d < VERGE || keepOut(px, pz)) continue;
       const h = heightAt(px, pz);
       // Winter keeps an open snowy shore round the ice, so the lake is seen past the woods.
-      if (h < waterY + (winter ? 7 + rand() * 4 : 2.2) || h > treeLine - rand() * 60) continue;
+      // (Only along the lake itself: the start area's low ground is wooded right down.)
+      if (h < waterY + (winter && lakeAt(px, pz) > 0.02 ? 7 + rand() * 4 : 2.2) || h > treeLine - rand() * 60) continue;
       const sl = slope(px, pz);
       if (sl.ny < 0.78) continue;
       const low = h < waterY + 26;
       const aspen = !winter && rand() < (low ? 0.45 : 0.08);
       const variant = winter ? winterTree(rand, festive) : aspen ? 4 + Math.floor(rand() * 2) : Math.floor(rand() * 4);
       const height = (aspen ? 13 : 15) + rand() * (aspen ? 7 : 13);
-      trees.push({ x: px, y: h - 0.4, z: pz, variant, height, yaw: rand() * Math.PI * 2 });
+      // On the drawn ground (the grid rounds off sharp edges, so the formula's height can float a tree there, up to 6 m
+      // on Frostpeak); where the two disagree a lot (a cut edge) no tree at all.
+      const mh = meshHeight(px, pz);
+      if (Math.abs(mh - h) > 2.5) continue;
+      trees.push({ x: px, y: Math.min(h, mh) - 0.4, z: pz, variant, height, yaw: rand() * Math.PI * 2 });
     }
   }
 
@@ -368,7 +379,11 @@ export function buildTerrain(
       field.at(px, pz, fd);
       // Only where they can be made out from the road; the ground texture does the rest.
       if (fd.d < 14 || fd.d > 260 || keepOut(px, pz)) continue;
-      const h = heightAt(px, pz);
+      const ha = heightAt(px, pz);
+      const mh = meshHeight(px, pz);
+      // Rocks on the drawn ground too (a boulder floated 12 m over a rounded-off edge on Frostpeak).
+      if (Math.abs(mh - ha) > 3) continue;
+      const h = Math.min(ha, mh);
       if (h < waterY - 1) continue;
       const sl = slope(px, pz);
       const shore = h < waterY + 3;
@@ -377,9 +392,12 @@ export function buildTerrain(
       // cliff piece stood up beside the barrier like a slab coming out of the ground (user, Frostpeak start).
       if (steep && fd.d > 45 && rand() < 0.55) {
         // Rock face turned to look down the slope, tilted back into it, set on the drawn ground.
-        rocks.push({ x: px, y: Math.min(h, meshHeight(px, pz)) - 1.5, z: pz, kind: 6, scale: 2.4 + rand() * 3.2, yaw: Math.atan2(-sl.gx, -sl.gz) + (rand() - 0.5) * 0.6, tilt: (rand() - 0.5) * 0.3 });
+        rocks.push({ x: px, y: h - 1.5, z: pz, kind: 6, scale: 2.4 + rand() * 3.2, yaw: Math.atan2(-sl.gx, -sl.gz) + (rand() - 0.5) * 0.6, tilt: (rand() - 0.5) * 0.3 });
       } else if (rand() < (shore ? 0.5 : steep ? 0.5 : 0.1)) {
-        rocks.push({ x: px, y: h - 0.35, z: pz, kind: Math.floor(rand() * 6), scale: 0.8 + rand() * rand() * 3.6, yaw: rand() * Math.PI * 2, tilt: (rand() - 0.5) * 0.5 });
+        const scale = 0.8 + rand() * rand() * 3.6;
+        // The whole boulder stays clear of the barrier, not just its centre (a big one reached the road edge).
+        if (fd.d - scale * 1.8 < 12) continue;
+        rocks.push({ x: px, y: h - 0.35, z: pz, kind: Math.floor(rand() * 6), scale, yaw: rand() * Math.PI * 2, tilt: (rand() - 0.5) * 0.5 });
       }
     }
   }
