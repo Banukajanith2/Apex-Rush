@@ -599,6 +599,8 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .ev-opt .seg-item { flex: 1 1 0; padding: 10px 8px; }
 .rs-opts { display: flex; flex-direction: column; gap: 14px; }
 @media (max-height: 800px) { .rs-opts { gap: 9px; } .rs-opts .ev-opt { gap: 6px; } .rs-opts .seg-item { padding: 8px; } .event .ev-go { gap: 9px; } }
+/* Short windows: the Quick Race hint line gives way when Frostpeak adds its Decorations row (else the panel scrolls). */
+@media (max-height: 760px) { .event .ev-go > .dim { display: none; } }
 .event .rs-banner { padding: 8px 12px; font-size: 13px; }
 .ev-left[inert] .ev-tile:not(.sel), .rs-opts[inert] .seg-item:not(.on) { opacity: 0.4; }
 .ev-go { margin-top: auto; display: flex; flex-direction: column; gap: 12px; font-size: 14px; }

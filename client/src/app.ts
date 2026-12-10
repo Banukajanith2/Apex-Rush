@@ -403,6 +403,7 @@ export class App implements M.MenuCtx, DevHost {
       seed: Date.now() & 0xffffff,
       rubberBand: DIFFICULTY_RUBBER[o.difficulty],
       coins: true,
+      decorations: this.save.settings.decorations,
       racers: [botRacer(0, level, skill, me.color), botRacer(1, level + 1, skill - 0.05, me.color), { id: 'you', ...me, kind: 'human' }],
     };
     this.startRace({ config: cfg, title: 'QUICK RACE', subtitle: `${getTrackDef(o.trackId).name}${o.reversed ? ' · reversed' : ''}` });
@@ -421,6 +422,7 @@ export class App implements M.MenuCtx, DevHost {
       seed: TIME_TRIAL_SEED,
       rubberBand: 0,
       coins: false,
+      decorations: this.save.settings.decorations,
       racers: [{ id: 'you', ...me, kind: 'human' }],
     };
     this.startRace({ config: cfg, title: 'TIME TRIAL', subtitle: def.name, ghost: ghost ? (this.save.ghosts[trackId] ?? null) : null });

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { addSpotLine, HEADLIGHT_ONLY, sunOnCar, sunOnCars } from '../render/spotPatch';
 import { BotDriver, CARS, LocalRaceSession, SIM_DT, SLINGSHOT_TIME, createInput, type RaceConfig, type RaceEvent, type Racer, type RacerConfig } from '@apex/shared';
 import { buildWorld, type World } from '../render/world';
-import { isFestive } from '../render/season';
+import { decorationsOn } from '../render/season';
 import { CarView } from '../render/carView';
 import { ChaseCamera } from '../render/chaseCamera';
 import { carNumber, type CarFactory } from '../render/carFactory';
@@ -60,7 +60,7 @@ export class RaceController {
     sunOnCar.value = 1;
     this.session = session ?? new LocalRaceSession(config);
     const fans = this.session.racers.map((r) => ({ name: CARS.find((c) => c.id === r.config.carId)?.name ?? r.config.carId, number: carNumber(r.config.carId), color: r.config.color }));
-    this.world = buildWorld(this.session.track, config.timeOfDay, renderer.profile, renderer.renderer, config.coins, !!config.catchUp, fans, isFestive());
+    this.world = buildWorld(this.session.track, config.timeOfDay, renderer.profile, renderer.renderer, config.coins, !!config.catchUp, fans, decorationsOn(config));
     this.camera = new THREE.PerspectiveCamera(64, 16 / 9, 0.3, 6000);
     this.chase = new ChaseCamera(this.camera);
     for (const r of this.session.racers) this.views.push(this.carView(factory, r));

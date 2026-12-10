@@ -612,6 +612,19 @@ export function evOpt(label: string, control: Node, note?: string): HTMLElement 
   return h('div', { class: 'ev-opt', title: note ?? null }, h('div', { class: 'label' }, label), control);
 }
 
+/** Christmas decorations On/Off, shown only for tracks that have them (Frostpeak Pass); saved in the settings. */
+function decorOpt(ctx: MenuCtx, trackId: string): { el: HTMLElement; track(id: string): void } {
+  const el = evOpt('Decorations', segmented(ctx, [{ value: 1, label: 'On' }, { value: 0, label: 'Off' }], ctx.save.settings.decorations ? 1 : 0, (v) => {
+    ctx.save.settings.decorations = v === 1;
+    ctx.persist();
+  }), 'Christmas lights, lit trees and festive dressing');
+  const track = (id: string): void => {
+    el.style.display = getTrackDef(id).theme === 'winter' ? '' : 'none';
+  };
+  track(trackId);
+  return { el, track };
+}
+
 export function quickRace(ctx: MenuCtx): void {
   const o: QuickOptions = { trackId: 'skyline', laps: 2, difficulty: 'normal', timeOfDay: 'day', reversed: false };
   const def = (id: string): TimeOfDay => TRACKS.find((t) => t.id === id)!.defaultTime;
@@ -625,9 +638,11 @@ export function quickRace(ctx: MenuCtx): void {
     }));
   };
   renderTime();
+  const decor = decorOpt(ctx, o.trackId);
   const st = trackStage(ctx, o.trackId, (id) => {
     o.trackId = id;
     o.timeOfDay = def(id);
+    decor.track(id);
     renderTime();
   }, () => [['Time', TIME_LABEL[o.timeOfDay]]]);
   stage = st;
@@ -641,6 +656,7 @@ export function quickRace(ctx: MenuCtx): void {
         evOpt('Opponents', segmented<Difficulty>(ctx, [{ value: 'easy', label: 'Easy' }, { value: 'normal', label: 'Normal' }, { value: 'hard', label: 'Hard' }], o.difficulty, (v) => (o.difficulty = v))),
         evOpt('Time of day', timeSeg),
         evOpt('Direction', segmented(ctx, [{ value: 0, label: 'Forward' }, { value: 1, label: 'Reverse' }], 0, (v) => (o.reversed = v === 1))),
+        decor.el,
         h('div', { class: 'ev-go' },
           h('div', { class: 'ev-car' }, h('span', { class: 'label' }, 'Your car'), h('b', null, getCarDef(ctx.save.selectedCar).name)),
           h('div', { class: 'dim' }, 'Earn coins from pickups and placing.'),
@@ -662,8 +678,10 @@ export function timeTrial(ctx: MenuCtx): void {
     ghostInfo.textContent = g ? `Ghost: ${fmtTime(g.lapTime)} in the ${getCarDef(g.carId).name}` : 'No ghost yet. Set a lap to create one.';
   };
   update();
+  const decor = decorOpt(ctx, trackId);
   const st = trackStage(ctx, trackId, (id) => {
     trackId = id;
+    decor.track(id);
     update();
   }, (id) => [['Best lap', s.bestLaps[id] ? fmtTime(s.bestLaps[id]!) : '--:--']]);
   const el = h('div', { class: 'screen setup event' },
@@ -673,6 +691,7 @@ export function timeTrial(ctx: MenuCtx): void {
       h('div', { class: 'ev-side panel' },
         h('div', { class: 'ev-side-head' }, 'Time trial'),
         evOpt('Race your ghost', toggle(ctx, ghost, (v) => (ghost = v))),
+        decor.el,
         h('div', { class: 'tt-note' }, ghostInfo, h('div', { class: 'dim' }, '3 laps, no opponents. Your best lap is saved as a ghost. A new personal best pays a bonus.')),
         h('div', { class: 'ev-go' },
           h('div', { class: 'ev-car' }, h('span', { class: 'label' }, 'Your car'), h('b', null, getCarDef(s.selectedCar).name)),

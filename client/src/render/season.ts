@@ -1,8 +1,9 @@
-import { festive, SEASON_OVERRIDES, type SeasonOverride } from '@apex/shared';
+import { SEASON_OVERRIDES, type RaceConfig, type SeasonOverride } from '@apex/shared';
 
 /**
- * Season override for testing (F3 panel "Season", or `?season=winter|christmas` in the URL). Not saved: a reload
- * goes back to the URL or 'auto' (December = Christmas).
+ * Christmas decorations: the race's own choice (Quick Race / Time Trial option, the multiplayer host's setting;
+ * user, 2026-12-10, instead of the December rule). The F3 "Season" override (or `?season=winter|christmas`) forces
+ * them off or on for testing. Not saved: a reload goes back to the URL or 'auto'.
  */
 const fromUrl = new URLSearchParams(location.search).get('season') as SeasonOverride | null;
 let override: SeasonOverride = fromUrl && SEASON_OVERRIDES.includes(fromUrl) ? fromUrl : 'auto';
@@ -16,6 +17,6 @@ export function setSeasonOverride(v: SeasonOverride): void {
 }
 
 /** Read once per race build (RaceController), so a race never switches look half way. */
-export function isFestive(): boolean {
-  return festive(new Date(), override);
+export function decorationsOn(config: RaceConfig): boolean {
+  return override === 'auto' ? config.decorations ?? true : override === 'christmas';
 }

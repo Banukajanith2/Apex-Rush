@@ -39,6 +39,7 @@ function settingsChips(st: LobbySettings): HTMLElement[] {
     h('span', { class: 'lb-chip' }, st.reversed ? 'Reverse' : 'Forward'),
     h('span', { class: 'lb-chip' }, st.balanced ? 'Balanced cars' : 'Full stats'),
     h('span', { class: `lb-chip${st.catchUp ? '' : ' off'}` }, st.catchUp ? 'Catch-up items' : 'No catch-up items'),
+    ...(getTrackDef(st.trackId).theme === 'winter' ? [h('span', { class: `lb-chip${st.decor ? '' : ' off'}` }, st.decor ? 'Decorations' : 'No decorations')] : []),
   ];
 }
 
@@ -632,8 +633,12 @@ export function raceSettingsScreen(ctx: MenuCtx, client: NetClient): void {
       }));
     };
     renderTime();
+    // Christmas decorations: the host's choice (user), only for tracks that have them.
+    const decorOpt = evOpt('Decorations', segmented(ctx, [{ value: 1, label: 'On' }, { value: 0, label: 'Off' }], st.decor ? 1 : 0, (v) => set({ decor: v === 1 })), 'Christmas lights, lit trees and festive dressing');
+    decorOpt.style.display = getTrackDef(st.trackId).theme === 'winter' ? '' : 'none';
     const stage = trackStage(ctx, st.trackId, (id) => {
       set({ trackId: id, timeOfDay: getTrackDef(id).defaultTime });
+      decorOpt.style.display = getTrackDef(id).theme === 'winter' ? '' : 'none';
       renderTime();
       stage.refresh();
     }, () => [['Time', TIME_LABEL[lobby.state.settings.timeOfDay]]], true);
@@ -644,6 +649,7 @@ export function raceSettingsScreen(ctx: MenuCtx, client: NetClient): void {
       evOpt('Direction', segmented(ctx, [{ value: 0, label: 'Forward' }, { value: 1, label: 'Reverse' }], st.reversed ? 1 : 0, (v) => set({ reversed: v === 1 }))),
       evOpt('Cars', segmented(ctx, [{ value: 1, label: 'Balanced' }, { value: 0, label: 'Full stats' }], st.balanced ? 1 : 0, (v) => set({ balanced: v === 1 })), 'Balanced: every car within ~5% top speed'),
       evOpt('Catch-up items', segmented(ctx, [{ value: 0, label: 'Off' }, { value: 1, label: 'On' }], st.catchUp ? 1 : 0, (v) => set({ catchUp: v === 1 })), 'Mystery boxes: more nitro further back'),
+      decorOpt,
     );
     // Guests see the host's choices, live, but can't change them.
     if (!host) {

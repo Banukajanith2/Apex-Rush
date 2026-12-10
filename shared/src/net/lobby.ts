@@ -21,6 +21,8 @@ export interface LobbySettings {
   catchUp: boolean;
   /** How the lobby parks the three cars (client/src/render/lobbyScene.ts LINEUPS): 0 Showdown, 1 Echelon. */
   lineup: number;
+  /** Christmas decorations on Frostpeak Pass (host's choice, user; older hosts don't send it: on). */
+  decor: boolean;
 }
 
 export interface LobbySeat {
@@ -97,7 +99,7 @@ export interface PlayerPick {
 /** Bots in multiplayer: fixed "normal" pace, no rubber-banding. */
 export const MP_BOT_SKILL = 0.6;
 
-const DEFAULT_SETTINGS: LobbySettings = { trackId: 'skyline', laps: 2, timeOfDay: 'day', reversed: false, balanced: true, catchUp: false, lineup: 0 };
+const DEFAULT_SETTINGS: LobbySettings = { trackId: 'skyline', laps: 2, timeOfDay: 'day', reversed: false, balanced: true, catchUp: false, lineup: 0, decor: true };
 
 function validCar(id: unknown): CarId {
   return CARS.some((c) => c.id === id) ? (id as CarId) : 'rookie';
@@ -117,6 +119,7 @@ function validSettings(s: Partial<LobbySettings> | undefined): LobbySettings {
     balanced: typeof s?.balanced === 'boolean' ? s.balanced : DEFAULT_SETTINGS.balanced,
     catchUp: typeof s?.catchUp === 'boolean' ? s.catchUp : DEFAULT_SETTINGS.catchUp,
     lineup: s?.lineup === 1 ? 1 : 0,
+    decor: typeof s?.decor === 'boolean' ? s.decor : DEFAULT_SETTINGS.decor,
   };
 }
 
@@ -311,6 +314,7 @@ export function multiplayerConfig(start: RaceStart, selfId: PeerId, isHost: bool
     coins: true,
     balancedCars: s.balanced,
     catchUp: s.catchUp,
+    decorations: s.decor,
     racers,
   };
 }

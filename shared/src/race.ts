@@ -76,6 +76,8 @@ export interface RaceConfig {
   balancedCars?: boolean;
   /** Multiplayer lobby option: mystery boxes on track, more nitro the further behind the leader. */
   catchUp?: boolean;
+  /** Christmas decorations on tracks that have them (Frostpeak Pass): the player's choice, online the host's. Missing = on. */
+  decorations?: boolean;
   racers: RacerConfig[];
   level?: number;
 }

@@ -134,7 +134,7 @@ export class DevPanel {
         select('Difficulty', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], o.difficulty, (v) => (o.difficulty = v as Difficulty)),
         select('Hazards', [['0', 'None'], ['0.5', 'Some'], ['1', 'Many']], String(o.hazards), (v) => (o.hazards = Number(v))),
         // Winter map: Christmas decorations in December; forced either way here (applies to the next race built).
-        select('Season', [['auto', 'Auto (Dec = Christmas)'], ['winter', 'Winter'], ['christmas', 'Christmas']], seasonOverride(), (v) => setSeasonOverride(v as SeasonOverride)),
+        select('Season', [['auto', 'Race option'], ['winter', 'Winter'], ['christmas', 'Christmas']], seasonOverride(), (v) => setSeasonOverride(v as SeasonOverride)),
         check('Reversed', o.reversed, (v) => (o.reversed = v)),
         check('Coins', o.coins, (v) => (o.coins = v)),
         check('Balanced cars', o.balanced, (v) => (o.balanced = v)),
