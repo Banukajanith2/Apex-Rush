@@ -116,12 +116,51 @@ export function soundEnd(buf: AudioBuffer): number {
   return Math.min(buf.duration, ((last + 1) * w) / buf.sampleRate);
 }
 
+/**
+ * The steadiest stretch of a clip between `from` and `to` (seconds), `len` long: where its pitch (zero crossings per
+ * 0.1 s, a little smoothed) moves least. The last gear repeats only this, so the repeat never jumps in pitch.
+ */
+export function steadyWindow(buf: AudioBuffer, from: number, to: number, len: number): [number, number] {
+  if (to - from <= len) return [from, to];
+  const d = buf.getChannelData(0);
+  const fr = Math.round(buf.sampleRate * 0.1);
+  const zc: number[] = [];
+  for (let s = Math.floor(from * buf.sampleRate); s + fr <= Math.min(d.length, to * buf.sampleRate); s += fr) {
+    let c = 0;
+    for (let i = s + 1; i < s + fr; i++) if (d[i - 1]! < 0 !== d[i]! < 0) c++;
+    zc.push(c);
+  }
+  const sm = zc.map((_, i) => (zc[Math.max(0, i - 1)]! + zc[i]! + zc[Math.min(zc.length - 1, i + 1)]!) / 3);
+  const n = Math.max(2, Math.round(len / 0.1));
+  let best = 0;
+  let bestSpread = Infinity;
+  for (let i = 0; i + n <= sm.length; i++) {
+    let lo = Infinity, hi = -Infinity, sum = 0;
+    for (let k = i; k < i + n; k++) {
+      lo = Math.min(lo, sm[k]!);
+      hi = Math.max(hi, sm[k]!);
+      sum += sm[k]!;
+    }
+    // Relative spread, so bright and dark recordings compare alike.
+    const spread = (hi - lo) / Math.max(1, sum / n);
+    if (spread < bestSpread) {
+      bestSpread = spread;
+      best = i;
+    }
+  }
+  const a = from + best * 0.1;
+  return [a, Math.min(to, a + n * 0.1)];
+}
+
 /** Seconds always cut off a gear clip's end: the recordings often start the next shift there. */
 const GEAR_TAIL = 0.12;
 /** Seconds from the starter turning to the engine running (the crank part of start.mp3). */
 const CRANK_TIME = 1.05;
 /** Crossfade lengths, seconds. */
 const XF_LOOP = 0.16;
+/** The last gear's repeat: long overlaps from random points of its steady stretch (a drone with no audible seam). */
+const XF_SUSTAIN = 0.45;
+const SUSTAIN_LEN = 1.5;
 const XF_SHIFT = 0.07;
 const XF_LIFT = 0.18;
 
@@ -172,6 +211,7 @@ export class PlayerEngine {
   private lastT: number;
   private rev: AudioBufferSourceNode | null = null;
   private lastRev = -1;
+  private readonly steady = new WeakMap<AudioBuffer, [number, number]>();
   private revEnded = 0;
   /** Automatic revs played on the grid so far. */
   private autoRevs = 0;
@@ -372,8 +412,13 @@ export class PlayerEngine {
     if (clip === 'idle') return [Math.min(0.3, end * 0.1), end - 0.05];
     if (clip.startsWith('gear-')) {
       const e = Math.min(end, buf.duration - GEAR_TAIL);
-      // The last gear repeats its last 3 s (less on a short clip); the others their last 0.8 s.
-      if (clip === `gear-${this.top}`) return [Math.max(e * 0.45, e - 3), e];
+      // The last gear repeats the steadiest 1.5 s of its second half (user: the plain repeat of its last 3 s was
+      // obvious on the short 4-gear clips, which still climb in pitch there); the others their last 0.8 s.
+      if (clip === `gear-${this.top}`) {
+        let w = this.steady.get(buf);
+        if (!w) this.steady.set(buf, (w = steadyWindow(buf, Math.max(e * 0.4, e - 6), e, SUSTAIN_LEN)));
+        return w;
+      }
       return [e - Math.min(0.8, e * 0.5), e];
     }
     return null;
@@ -396,7 +441,17 @@ export class PlayerEngine {
     const c = this.cur;
     if (!c) return;
     c.pos += elapsed * c.rate;
-    if (c.sustain && c.pos >= c.sustain[1] - XF_LOOP) {
+    if (!c.sustain) return;
+    if (c.clip === `gear-${this.top}`) {
+      // Last gear: before the stretch runs out, fade over to a fresh random point in it (long equal-power overlap).
+      const [a, b] = c.sustain;
+      if (c.pos >= b - XF_SUSTAIN * c.rate - 0.05) {
+        const room = Math.max(0, b - a - XF_SUSTAIN * 2 - 0.2);
+        this.crossfade(c.clip, a + Math.random() * room, XF_SUSTAIN, c.rate);
+      }
+      return;
+    }
+    if (c.pos >= c.sustain[1] - XF_LOOP) {
       // A native loop is the safety net; the crossfade hides the seam.
       const back = c.pos - (c.sustain[1] - c.sustain[0]);
       this.crossfade(c.clip, Math.max(c.sustain[0], back), XF_LOOP, c.rate);
