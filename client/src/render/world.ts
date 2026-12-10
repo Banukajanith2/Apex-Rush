@@ -213,7 +213,7 @@ export function buildWorld(
     }, canyon ? 'canyon' : winter ? 'winter' : 'valley', festive);
     addRoadside(scene, track, theme, sky, quality.scenery, disposables, passBys, standPlans);
     disposables.push(terrain);
-    stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans, { winter, festive });
+    stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans, { winter, festive: festive && winter });
     disposables.push(stands);
     // Lights the falling snow catches: road lamps, porch lamps, the gallery mouths.
     const snowLights: SnowLight[] = winter && sky.lampsOn
@@ -415,7 +415,8 @@ export function buildWorld(
     track,
     theme,
     sky,
-    festive,
+    // Only the winter map has decorations to show (the race option is on by default everywhere).
+    festive: festive && winter,
     snowAt: roadSnow ? (s, d) => roadSnow.snowAt(s, d) : null,
     snowmen,
     lighting,
