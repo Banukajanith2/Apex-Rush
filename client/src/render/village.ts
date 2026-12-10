@@ -602,7 +602,8 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
       }
     }
 
-    // Houses.
+    // Houses. Their lights (the lamp inside, porch lamps) follow the time of day only, never the Christmas
+    // decorations option (user, 2026-12-10): people light their homes all winter.
     const night = !sky.sky;
     const lampGain = night ? 9 : sky.lampsOn ? 3.5 : 0;
     const interiors = new Map<HouseKind, THREE.ShaderMaterial>();
