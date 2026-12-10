@@ -85,7 +85,7 @@ export interface MenuCtx {
   menuProgress: number;
 }
 
-export const TRACK_COLORS: Record<string, string> = { skyline: '#36a7ff', neon: '#ff2bd6', sunset: '#ff8a3d', downtown: '#e8c15a' };
+export const TRACK_COLORS: Record<string, string> = { skyline: '#36a7ff', neon: '#ff2bd6', sunset: '#ff8a3d', downtown: '#e8c15a', frostpeak: '#9fe0ff' };
 const TIME_LABEL: Record<TimeOfDay, string> = { day: 'Day', dusk: 'Dusk', night: 'Night' };
 
 export function levelUnlocked(save: SaveData, level: number): boolean {

@@ -114,6 +114,20 @@ export const THEMES: Record<ThemeId, ThemeStyle> = {
     scenery: 'street',
     roadRough: 0.8,
   },
+  // Frostpeak Pass. Placeholder until step 2 (own 'winter' scenery): the valley look with cold colours.
+  winter: {
+    asphalt: 0x37393d,
+    paint: 0xe9ebee,
+    edgePaint: 0xe9ebee,
+    concrete: 0xbfc2c4,
+    steel: 0x8f979f,
+    led: 0xbfe6ff,
+    rumbleA: 0xb8302a,
+    rumbleB: 0xeef0f2,
+    hazard: 'cone',
+    scenery: 'valley',
+    roadRough: 0.86,
+  },
 };
 
 export const SKIES: Record<TimeOfDay, SkyStyle> = {

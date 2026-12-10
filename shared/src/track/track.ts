@@ -12,7 +12,7 @@ export const TrackFlag = {
   TUNNEL: 16,
 } as const;
 
-export type ThemeId = 'skyline' | 'neon' | 'sunset' | 'downtown';
+export type ThemeId = 'skyline' | 'neon' | 'sunset' | 'downtown' | 'winter';
 export type TimeOfDay = 'day' | 'dusk' | 'night';
 
 export interface TrackDef {

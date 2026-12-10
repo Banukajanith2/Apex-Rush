@@ -213,8 +213,74 @@ export const DOWNTOWN: TrackDef = {
   },
 };
 
-/** Every track. The campaign's 30 levels use the first three only (Downtown is for quick race, time trial and multiplayer). */
-export const TRACKS: readonly TrackDef[] = [SKYLINE, NEON, SUNSET, DOWNTOWN];
+/**
+ * Frostpeak Pass: a snowy mountain pass. Starts on the lake shore, climbs ~54 m through two stacked hairpins to a
+ * kilometre-long high run (with a snow-shed gallery), then drops back to the lake over two jumps. Snow is visual only:
+ * same grip and physics as every other track. Quick race, time trial and multiplayer; not in the campaign.
+ */
+export const FROSTPEAK: TrackDef = {
+  id: 'frostpeak',
+  name: 'Frostpeak Pass',
+  theme: 'winter',
+  defaultTime: 'day',
+  layout: (b: TrackBuilder) => {
+    // Lake shore: the start/finish straight (with the flex straight after it).
+    b.coins(40, 60, 0);
+    b.straight(103);
+    b.flex();
+    b.curve(42, 120, { bank: 6 });
+    // The climb out of the valley.
+    b.boost(0, 7, 30);
+    b.hazard(80, -4).hazard(130, 4);
+    b.climb(179, 18);
+    b.coins(20, 100, -4, 4);
+    b.curve(-40, 145, { bank: 5, rise: 6 });
+    b.straight(108);
+    // Two stacked hairpins up the mountainside.
+    b.coins(30, 110, 5);
+    b.curve(166, 66, { bank: 10, rise: 9 });
+    b.hazard(70, 0);
+    b.coins(30, 100, -4, 4, 15);
+    b.climb(191, 16);
+    b.coins(30, 110, -5);
+    b.curve(-165, 60, { bank: 10, rise: 11 });
+    b.chicane(20);
+    b.straight(103);
+    // The high run: a sweeper into the snow-shed gallery.
+    b.curve(86, 153, { bank: 6 });
+    b.tunnelStart();
+    b.coins(20, 80, 0);
+    b.curve(24, 300);
+    b.chicane(30);
+    b.straight(128);
+    b.tunnelEnd();
+    b.coins(20, 90, 4);
+    b.curve(70, 135, { bank: 6 });
+    // Jump 1 at the top, then the long descent.
+    b.straight(65);
+    b.ramp(50, 3.2);
+    b.coins(30, 70, 0);
+    b.straight(128);
+    b.hazard(70, -4).hazard(150, 4);
+    b.climb(264, -28);
+    b.coins(20, 120, 5, -5, 15);
+    b.curve(107, 106, { bank: 8 });
+    b.climb(217, -23);
+    b.curve(-58, 124, { bank: 5 });
+    // Jump 2 down by the lake.
+    b.straight(62);
+    b.ramp(50, 3.0);
+    b.straight(132);
+    b.flex();
+    b.hazard(40, -4).hazard(90, 4);
+    b.coins(30, 110, -5, 5, 15);
+    b.curve(128, 142, { bank: 8 });
+    b.straight(98);
+  },
+};
+
+/** Every track. The campaign's 30 levels use the first three only (Downtown and Frostpeak are for quick race, time trial and multiplayer). */
+export const TRACKS: readonly TrackDef[] = [SKYLINE, NEON, SUNSET, DOWNTOWN, FROSTPEAK];
 
 export function getTrackDef(id: string): TrackDef {
   const t = TRACKS.find((x) => x.id === id);

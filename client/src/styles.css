@@ -528,6 +528,7 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .tc-art.neon { background: linear-gradient(180deg, #05070d 0%, #18203a 70%, #3b2a2a 100%); }
 .tc-art.sunset { background: linear-gradient(180deg, #3e4468 0%, #d98a5f 72%, #f0b47e 100%); }
 .tc-art.downtown { background: linear-gradient(180deg, #6f8fae 0%, #8a8378 64%, #4a4744 100%); }
+.tc-art.frostpeak { background: linear-gradient(180deg, #7fa6c9 0%, #c9dbe8 62%, #f2f6f9 100%); }
 .tc-art svg { width: 82%; height: 84%; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6)); }
 .tc-art path { fill: none; stroke: rgba(255, 255, 255, 0.92); stroke-width: 3; stroke-linejoin: round; }
 .tc-name { font: 800 italic 24px var(--font-display); text-transform: uppercase; padding: 0 14px; }

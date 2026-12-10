@@ -8,9 +8,10 @@ import type { PeerId, Transport } from './transport.js';
  * 5 the lobby: profile faces, chat and the host removing a player, 6 the grid 20 m back from the line (every client
  * places the grid itself, so mixed versions would start 14 m apart) and Sunset as a canyon, 7 barrels out of the
  * coin and bottle lines (every client places them itself), 8 wall crashes, 9 kickers and flying off, 10 grid cars
- * in the middle of their lanes and flying cars going off only when they come down outside the barrier.
+ * in the middle of their lanes and flying cars going off only when they come down outside the barrier, 11 boost pads
+ * filling whole lanes, 12 the Frostpeak Pass track.
  */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 export const MAX_PLAYERS = 3;
 /** A guest that has not heard from a host by then reports the room as not found. */
 export const JOIN_TIMEOUT_MS = 26_000;
