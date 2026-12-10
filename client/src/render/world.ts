@@ -193,10 +193,10 @@ export function buildWorld(
     const gallery = winter ? planGallery(track) : null;
     const vl = { w: 0, y: 0 };
     const gl = { w: 0, y: 0 };
-    const levels = village || gallery ? (x: number, z: number, d: number, out: { w: number; y: number }): void => {
+    const levels = village || gallery ? (x: number, z: number, d: number, out: { w: number; y: number }, cell: number): void => {
       vl.w = gl.w = 0;
       village?.level(x, z, d, vl);
-      gallery?.level(x, z, d, gl);
+      gallery?.level(x, z, d, gl, cell);
       out.w = 1 - (1 - vl.w) * (1 - gl.w);
       out.y = out.w > 0 ? (vl.y * vl.w * (1 - gl.w) + gl.y * gl.w) / out.w : 0;
     } : undefined;

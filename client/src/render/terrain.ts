@@ -115,7 +115,7 @@ export interface GroundUse {
   /** 0..1: how far the ground is pulled up to just under the road here (1 = a level pad at the road's foot). */
   pad?: (x: number, z: number) => number;
   /** A level shelf (the Frostpeak village's plots): weight 0..1 and height to level to, cutting or filling (d = distance to the road). */
-  level?: (x: number, z: number, d: number, out: { w: number; y: number }) => void;
+  level?: (x: number, z: number, d: number, out: { w: number; y: number }, cell: number) => void;
 }
 
 export function buildTerrain(
@@ -241,7 +241,7 @@ export function buildTerrain(
     // A pad: filled ground at the road's foot (the main grandstand stands on it even where the road crosses water).
     if (p > 0) h += (Math.max(h, fd.y - 0.9) - h) * p;
     if (level) {
-      level(x, z, fd.d, lv);
+      level(x, z, fd.d, lv, cutFrom - EMBANK_EDGE);
       if (lv.w > 0) h += (lv.y - h) * lv.w;
     }
     return h;

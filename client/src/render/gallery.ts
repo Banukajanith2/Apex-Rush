@@ -45,7 +45,7 @@ export interface GalleryPlan {
   hill: number;
   keepOut(x: number, z: number): boolean;
   /** The fill behind the wall, up to the roof: weight 0..1 and the height (like the village's shelf). */
-  level(x: number, z: number, d: number, out: { w: number; y: number }): void;
+  level(x: number, z: number, d: number, out: { w: number; y: number }, cell?: number): void;
 }
 
 interface Sample {
@@ -102,7 +102,7 @@ export function planGallery(track: Track): GalleryPlan | null {
       if (lat > 0) return o < WING + 4 && lat < p.hw + 9;
       return o < 6 && lat > -(p.hw + 7);
     },
-    level(x, z, d, out) {
+    level(x, z, d, out, cell = 0) {
       out.w = 0;
       const n = nearest(x, z);
       if (!n) return;
@@ -115,6 +115,11 @@ export function planGallery(track: Track): GalleryPlan | null {
       const top = wallTop(o);
       out.w = smooth(lat, p.hw + WALL_OUT + 0.5, p.hw + 8) * (1 - smooth(lat, 70, 120)) * (1 - smooth(o, WING, WING + 30));
       out.y = p.y + top + 0.32 * (lat - p.hw - WALL_OUT);
+      // The ground grid's triangles reach about one cell (7-11 m by quality) across: a fill rising right behind the wall
+      // was drawn sloping up in front of it, through the barrier onto the road (inside the gallery and past the wing
+      // ends, user). Keep it under the road edge for a cell past the wall, then let it climb; the roof and the wall
+      // hide the dip from the road.
+      out.y = Math.min(out.y, p.y - 0.35 + 2.5 * Math.max(0, lat - p.hw - WALL_OUT - cell));
     },
   };
 }
