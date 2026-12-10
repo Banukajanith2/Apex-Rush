@@ -63,7 +63,7 @@ test('three players race and every screen shows the same results', async ({ brow
   expect(code).toMatch(/^[A-Z0-9]{4}$/);
   // Laps live on the Race settings screen (host only).
   await H.getByRole('button', { name: 'Race settings' }).click();
-  await H.locator('.rs-grid .seg-item', { hasText: /^1$/ }).click();
+  await H.locator('.rs-opts .seg-item', { hasText: /^1$/ }).click();
   await H.getByRole('button', { name: 'Done' }).click();
 
   // Guests: one by invite link, one by typing the code.

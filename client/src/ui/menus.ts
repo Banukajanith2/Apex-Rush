@@ -86,7 +86,7 @@ export interface MenuCtx {
 }
 
 export const TRACK_COLORS: Record<string, string> = { skyline: '#36a7ff', neon: '#ff2bd6', sunset: '#ff8a3d', downtown: '#e8c15a', frostpeak: '#9fe0ff' };
-const TIME_LABEL: Record<TimeOfDay, string> = { day: 'Day', dusk: 'Dusk', night: 'Night' };
+export const TIME_LABEL: Record<TimeOfDay, string> = { day: 'Day', dusk: 'Dusk', night: 'Night' };
 
 export function levelUnlocked(save: SaveData, level: number): boolean {
   return level === 1 || save.campaign.passed[level - 2] === true;
@@ -516,28 +516,6 @@ export function trackOutline(id: string): string {
   return svg;
 }
 
-/** Track picker cards. `allOpen`: every track can be picked (multiplayer: the room's host picks for everyone). */
-export function trackCards(ctx: MenuCtx, current: string, onPick: (id: string) => void, sub: (id: string) => string, allOpen = false): HTMLElement {
-  const s = ctx.save;
-  const wrap = h('div', { class: 'track-cards' });
-  for (const t of TRACKS) {
-    const unlocked = allOpen || trackUnlocked(s, t.id);
-    const card = h('button', { class: `track-card${t.id === current ? ' sel' : ''}${unlocked ? '' : ' locked'}`, 'data-nav': true, disabled: !unlocked, style: `--tc:${TRACK_COLORS[t.id]}` },
-      h('div', { class: `tc-art ${t.id}`, html: trackOutline(t.id) }),
-      h('div', { class: 'tc-name' }, t.name),
-      h('div', { class: 'tc-sub' }, unlocked ? sub(t.id) : h('span', null, svgEl(ICONS.lock), ` Campaign level ${TRACK_UNLOCK_LEVEL[t.id]}`)),
-    );
-    card.addEventListener('click', () => {
-      ctx.audio.click();
-      wrap.querySelectorAll('.track-card').forEach((c) => c.classList.remove('sel'));
-      card.classList.add('sel');
-      onPick(t.id);
-    });
-    wrap.append(card);
-  }
-  return wrap;
-}
-
 /**
  * Picker art per track: public/img/tracks/<track id>.jpg (16:9, e.g. 1600x900) behind the stage and the tiles. The
  * track's gradient (`--art` on `.tc-art.<id>`) is drawn under it, so a missing picture just shows the gradient.
@@ -572,8 +550,9 @@ function shotStyle(id: string): string {
 /**
  * Event screen track picker (Quick Race, Time Trial): a big showcase of the chosen track (race shot, glowing
  * outline, name, facts) over a strip of track tiles. `chips(id)` adds the mode's own facts (best lap, time).
+ * `allOpen`: every track can be picked (multiplayer: the room's host picks for everyone).
  */
-function trackStage(ctx: MenuCtx, current: string, onPick: (id: string) => void, chips: (id: string) => [string, string][]): { el: HTMLElement; refresh: () => void } {
+export function trackStage(ctx: MenuCtx, current: string, onPick: (id: string) => void, chips: (id: string) => [string, string][], allOpen = false): { el: HTMLElement; refresh: () => void } {
   const s = ctx.save;
   let cur = current;
   const bg = h('div', { class: 'ev-bg' });
@@ -609,7 +588,7 @@ function trackStage(ctx: MenuCtx, current: string, onPick: (id: string) => void,
   };
   const strip = h('div', { class: 'ev-strip' });
   TRACKS.forEach((t, i) => {
-    const unlocked = trackUnlocked(s, t.id);
+    const unlocked = allOpen || trackUnlocked(s, t.id);
     const tile = h('button', { class: `ev-tile${t.id === cur ? ' sel' : ''}${unlocked ? '' : ' locked'}`, 'data-nav': true, disabled: !unlocked, style: `--tc:${TRACK_COLORS[t.id]}; --i:${i}` },
       h('div', { class: `ev-tile-art tc-art ${t.id}`, style: shotStyle(t.id) }),
       h('div', { class: 'ev-tile-map', html: trackOutline(t.id) }),
@@ -631,9 +610,9 @@ function trackStage(ctx: MenuCtx, current: string, onPick: (id: string) => void,
   return { el: h('div', { class: 'ev-left' }, stage, strip), refresh: () => show(cur, false) };
 }
 
-/** An option block on the event screen: label above its control. */
-function evOpt(label: string, control: Node): HTMLElement {
-  return h('div', { class: 'ev-opt' }, h('div', { class: 'label' }, label), control);
+/** An option block on the event screen: label above its control; `note` is a hover tooltip (keeps the panel short). */
+export function evOpt(label: string, control: Node, note?: string): HTMLElement {
+  return h('div', { class: 'ev-opt', title: note ?? null }, h('div', { class: 'label' }, label), control);
 }
 
 export function quickRace(ctx: MenuCtx): void {

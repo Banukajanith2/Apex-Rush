@@ -8,7 +8,7 @@ import { playerStats } from '../net/playerStats';
 import { h, hexColor, svgEl } from './dom';
 import { avatarHtml } from './helmet';
 import { ICONS } from './icons';
-import { TRACK_COLORS, btn, garage, header, mainMenu, segmented, trackCards, trackOutline, updateCoinPills, type MenuCtx } from './menus';
+import { TRACK_COLORS, btn, garage, header, mainMenu, TIME_LABEL, evOpt, segmented, trackOutline, trackStage, updateCoinPills, type MenuCtx } from './menus';
 import { multiplayerMenu } from './multiplayer';
 import { leaveCurrent, pickOf, playerName, setCurrentRoom, storeName, watchStats } from './mpState';
 import { repaint } from './paint';
@@ -21,7 +21,6 @@ import { titleBadge } from './titleBadge';
  * settings live on their own screen: the host edits them, guests view them), and your car, paint and Ready / Start.
  */
 
-const TIME_LABEL: Record<TimeOfDay, string> = { day: 'Day', dusk: 'Dusk', night: 'Night' };
 const QUICK_CHAT = ['Hi!', 'Good luck!', 'Ready?', 'One more?', 'GG', 'Nice race!'];
 
 const kmCache = new Map<string, string>();
@@ -610,14 +609,10 @@ export function roomScreen(ctx: MenuCtx, client: NetClient): void {
 // Race settings: the host edits, guests watch them live
 // ---------------------------------------------------------------------------
 
-function settingRow(label: string, desc: string, control: Node): HTMLElement {
-  return h('div', { class: 'rs-row' }, h('div', { class: 'rs-label' }, h('b', null, label), h('small', null, desc)), control);
-}
-
 export function raceSettingsScreen(ctx: MenuCtx, client: NetClient): void {
   const backTo = (): void => roomScreen(ctx, client);
   const host = client.isHost;
-  const body = h('div', { class: 'rs-body' });
+  const body = h('div', { class: 'ev-body' });
   let key = '';
   const build = (): void => {
     const lobby = client.lobby;
@@ -629,32 +624,42 @@ export function raceSettingsScreen(ctx: MenuCtx, client: NetClient): void {
       key = JSON.stringify(lobby.state.settings);
     };
     const timeBox = h('div');
+    let refreshStage = (): void => {};
     const renderTime = (): void => {
-      timeBox.replaceChildren(segmented<TimeOfDay>(ctx, [{ value: 'day', label: 'Day' }, { value: 'dusk', label: 'Dusk' }, { value: 'night', label: 'Night' }], lobby.state.settings.timeOfDay, (v) => set({ timeOfDay: v })));
+      timeBox.replaceChildren(segmented<TimeOfDay>(ctx, [{ value: 'day', label: 'Day' }, { value: 'dusk', label: 'Dusk' }, { value: 'night', label: 'Night' }], lobby.state.settings.timeOfDay, (v) => {
+        set({ timeOfDay: v });
+        refreshStage();
+      }));
     };
     renderTime();
-    const controls = h('div', { class: 'rs-controls' },
-      trackCards(ctx, st.trackId, (id) => {
-        set({ trackId: id, timeOfDay: getTrackDef(id).defaultTime });
-        renderTime();
-      }, (id) => `${trackKm(id)} km`, true),
-      h('div', { class: 'rs-grid' },
-        settingRow('Laps', 'How long the race is', segmented(ctx, [1, 2, 3].map((n) => ({ value: n, label: String(n) })), st.laps, (v) => set({ laps: v }))),
-        settingRow('Time of day', 'Light, sky and street lamps', timeBox),
-        settingRow('Direction', 'Reverse drives the lap the other way', segmented(ctx, [{ value: 0, label: 'Forward' }, { value: 1, label: 'Reverse' }], st.reversed ? 1 : 0, (v) => set({ reversed: v === 1 }))),
-        settingRow('Cars', 'Balanced: every car within ~5% top speed', segmented(ctx, [{ value: 1, label: 'Balanced' }, { value: 0, label: 'Full stats' }], st.balanced ? 1 : 0, (v) => set({ balanced: v === 1 }))),
-        settingRow('Catch-up items', 'Mystery boxes: more nitro further back', segmented(ctx, [{ value: 0, label: 'Off' }, { value: 1, label: 'On' }], st.catchUp ? 1 : 0, (v) => set({ catchUp: v === 1 }))),
-      ),
+    const stage = trackStage(ctx, st.trackId, (id) => {
+      set({ trackId: id, timeOfDay: getTrackDef(id).defaultTime });
+      renderTime();
+      stage.refresh();
+    }, () => [['Time', TIME_LABEL[lobby.state.settings.timeOfDay]]], true);
+    refreshStage = stage.refresh;
+    const opts = h('div', { class: 'rs-opts' },
+      evOpt('Laps', segmented(ctx, [1, 2, 3].map((n) => ({ value: n, label: String(n) })), st.laps, (v) => set({ laps: v }))),
+      evOpt('Time of day', timeBox),
+      evOpt('Direction', segmented(ctx, [{ value: 0, label: 'Forward' }, { value: 1, label: 'Reverse' }], st.reversed ? 1 : 0, (v) => set({ reversed: v === 1 }))),
+      evOpt('Cars', segmented(ctx, [{ value: 1, label: 'Balanced' }, { value: 0, label: 'Full stats' }], st.balanced ? 1 : 0, (v) => set({ balanced: v === 1 })), 'Balanced: every car within ~5% top speed'),
+      evOpt('Catch-up items', segmented(ctx, [{ value: 0, label: 'Off' }, { value: 1, label: 'On' }], st.catchUp ? 1 : 0, (v) => set({ catchUp: v === 1 })), 'Mystery boxes: more nitro further back'),
     );
     // Guests see the host's choices, live, but can't change them.
-    if (!host) controls.inert = true;
+    if (!host) {
+      stage.el.inert = true;
+      opts.inert = true;
+    }
     const hostName = lobby.state.seats.find((s) => s.host)?.name ?? 'the host';
     body.replaceChildren(
-      host ? '' : h('div', { class: 'rs-banner' }, svgEl(ICONS.crown), `Set by ${hostName}. Changes show up here as they make them.`),
-      controls,
-      h('div', { class: 'rs-foot' },
-        h('span', { class: 'dim' }, host ? 'Everyone in the room sees these as you change them.' : 'Only the host can change the race.'),
-        btn(ctx, host ? 'Done' : 'Back to lobby', backTo, { icon: host ? ICONS.check : ICONS.back, cls: 'primary', auto: !host }),
+      stage.el,
+      h('div', { class: 'ev-side panel' },
+        h('div', { class: 'ev-side-head' }, 'Race settings'),
+        host ? '' : h('div', { class: 'rs-banner' }, svgEl(ICONS.crown), `Set by ${hostName}. Changes show up here live.`),
+        opts,
+        h('div', { class: 'ev-go' },
+          btn(ctx, host ? 'Done' : 'Back to lobby', backTo, { icon: host ? ICONS.check : ICONS.back, cls: 'primary wide', auto: !host }),
+        ),
       ),
     );
   };
@@ -668,7 +673,7 @@ export function raceSettingsScreen(ctx: MenuCtx, client: NetClient): void {
     if (st && JSON.stringify(st) !== key && !host) build();
   };
   build();
-  ctx.show(h('div', { class: 'screen setup rs-screen lobby-stage' }, header(ctx, 'Race settings', backTo), h('div', { class: 'setup-body panel rs-panel' }, body)), backTo);
+  ctx.show(h('div', { class: 'screen setup event rs-screen lobby-stage' }, header(ctx, 'Race settings', backTo), body), backTo);
 }
 
 

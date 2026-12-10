@@ -517,12 +517,6 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 
 /* Setup screens. */
 .setup-body { position: absolute; top: 104px; left: 50%; transform: translateX(-50%); width: min(920px, 92vw); padding: 26px 30px; display: flex; flex-direction: column; gap: 16px; }
-.track-cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
-.track-card { position: relative; border: 0; background: rgba(12, 18, 22, 0.9); color: var(--ink); padding: 0 0 12px; cursor: pointer; outline: none; overflow: hidden; text-align: left; transition: transform 0.12s;
-  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); }
-.track-card:hover:not(:disabled), .track-card:focus { transform: translateY(-2px); }
-.track-card.sel { box-shadow: inset 0 0 0 2px var(--accent); }
-.track-card.locked { opacity: 0.45; cursor: not-allowed; }
 .tc-art { position: relative; height: 112px; margin-bottom: 10px; display: flex; align-items: center; justify-content: center; }
 .tc-art.skyline { --art: linear-gradient(180deg, #5d7fa3 0%, #a9bfd3 70%, #d9e1e8 100%); background: var(--art); }
 .tc-art.neon { --art: linear-gradient(180deg, #05070d 0%, #18203a 70%, #3b2a2a 100%); background: var(--art); }
@@ -573,7 +567,7 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .ev-fact b { font: 800 italic 24px/1 var(--font-display); }
 .ev-fact span { font: 700 11px var(--font-display); letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink-dim); }
 .ev-stage.swap .ev-bg { animation: evBgIn 0.6s var(--ease-out), evDrift 24s 0.6s ease-in-out infinite alternate; }
-.ev-stage.swap .ev-map path { animation: evDraw 1.1s var(--ease-out) backwards; stroke-dasharray: 1; }
+.ev-stage.swap .ev-map path { animation: evDraw 1.1s var(--ease-out) backwards; stroke-dasharray: 1.02; }
 .ev-stage.swap .ev-title > * { animation: evSlide 0.45s var(--ease-out) backwards; }
 .ev-stage.swap .ev-title > :nth-child(2) { animation-delay: 0.05s; }
 .ev-stage.swap .ev-title > :nth-child(3) { animation-delay: 0.1s; }
@@ -582,7 +576,7 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .ev-stage.swap .ev-fact:nth-child(4) { animation-delay: 0.12s; } .ev-stage.swap .ev-fact:nth-child(5) { animation-delay: 0.16s; }
 @keyframes evDrift { from { transform: scale(1.04) translateX(0); } to { transform: scale(1.1) translateX(-1.5%); } }
 @keyframes evBgIn { from { opacity: 0; transform: scale(1.12); } to { opacity: 1; transform: scale(1.04); } }
-@keyframes evDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes evDraw { from { stroke-dashoffset: 1.02; } to { stroke-dashoffset: 0; } }
 @keyframes evSlide { from { opacity: 0; transform: translateX(-36px); } }
 @keyframes evRise { from { opacity: 0; transform: translateY(12px); } }
 .ev-strip { flex: 0 0 clamp(84px, 15vh, 132px); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
@@ -608,6 +602,10 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .ev-opt { display: flex; flex-direction: column; gap: 9px; }
 .ev-opt .seg { display: flex; }
 .ev-opt .seg-item { flex: 1 1 0; padding: 10px 8px; }
+.rs-opts { display: flex; flex-direction: column; gap: 14px; }
+@media (max-height: 800px) { .rs-opts { gap: 9px; } .rs-opts .ev-opt { gap: 6px; } .rs-opts .seg-item { padding: 8px; } .event .ev-go { gap: 9px; } }
+.event .rs-banner { padding: 8px 12px; font-size: 13px; }
+.ev-left[inert] .ev-tile:not(.sel), .rs-opts[inert] .seg-item:not(.on) { opacity: 0.4; }
 .ev-go { margin-top: auto; display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
 .ev-car { display: flex; align-items: baseline; justify-content: space-between; padding-top: 14px; border-top: 1px solid var(--line); }
 .ev-car b { font: 800 italic 22px var(--font-display); text-transform: uppercase; }
@@ -1049,9 +1047,8 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 @keyframes segOn { from { transform: scaleY(0.6); filter: brightness(1.8); } }
 .swatch-btn { transition: transform 0.25s var(--ease-snap), box-shadow 0.2s; }
 .swatch-btn:active { transform: scale(0.88); transition-duration: 0.06s; }
-.track-card, .level-card { transition: transform 0.3s var(--ease-snap), box-shadow 0.25s, background 0.25s; }
-.track-card:hover:not(:disabled), .track-card:focus { transform: translateY(-4px); }
-.track-card:active:not(:disabled), .level-card:active { transform: scale(0.97); transition-duration: 0.06s; }
+.level-card { transition: transform 0.3s var(--ease-snap), box-shadow 0.25s, background 0.25s; }
+.level-card:active { transform: scale(0.97); transition-duration: 0.06s; }
 .car-item { transition: background 0.25s var(--ease-out), color 0.25s, padding 0.3s var(--ease-snap), box-shadow 0.25s; }
 .text-input { transition: border-color 0.25s, box-shadow 0.25s; }
 .pf-tab:active { transform: scale(0.95); }
@@ -1730,18 +1727,8 @@ kbd { font: 700 13px var(--font-display); display: inline-block; min-width: 1.9e
 .lb-error { position: absolute; top: 130px; left: 50%; transform: translateX(-50%); width: min(720px, 92vw); padding: 24px 28px; }
 
 /* Race settings screen */
-.setup-body.rs-panel { width: min(1100px, 94vw); padding: 22px 26px; }
-.rs-body { display: flex; flex-direction: column; gap: 14px; }
 .rs-banner { display: flex; align-items: center; gap: 10px; padding: 9px 14px; font: 600 15px var(--font-text); color: var(--ink); background: rgba(255, 178, 26, 0.1); border-left: 3px solid var(--accent); }
 .rs-banner svg { color: var(--accent); font-size: 18px; }
-.rs-controls { display: flex; flex-direction: column; gap: 14px; }
-.rs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 30px; }
-.rs-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
-.rs-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.rs-label b { font: 700 14px var(--font-display); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink); }
-.rs-label small { font: 400 12px var(--font-text); color: var(--ink-dim); }
-.rs-controls[inert] .seg-item:not(.on), .rs-controls[inert] .track-card:not(.sel) { opacity: 0.4; }
-.rs-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 4px; }
 
 /* Lobby in small windows (about 1100x620 and under): paint swatches stay on one row so Start race fits, and the
    player cards scale down so the two side cards don't run into each other or the lineup switch. */
