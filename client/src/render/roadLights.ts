@@ -183,7 +183,7 @@ export function buildRoadLights(scene: THREE.Scene, track: Track, sky: SkyStyle,
       Object.assign(sh.uniforms, glassU);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float aPhase;\nuniform float uTime;\nvarying float vTw;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  // Slow blinking (user): neighbours fade up and down in turn, ~9 s a cycle.\n  vTw = 0.3 + 0.7 * smoothstep(-0.5, 0.5, sin(uTime * 0.7 + aPhase));');
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  // Blinking (user: slow, then "not noticeable, faster"): neighbours fade on and off in turn, ~2.5 s a cycle.\n  vTw = 0.12 + 0.88 * smoothstep(-0.35, 0.35, sin(uTime * 2.5 + aPhase));');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uLit;\nvarying float vTw;')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance = vColor.rgb * uLit * vTw;');
