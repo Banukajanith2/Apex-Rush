@@ -92,6 +92,9 @@ export function buildSnowfall(
   const layers: { points: THREE.Points; geo: THREE.BufferGeometry; mat: THREE.ShaderMaterial }[] = [];
   const scale = { value: 600 };
   const vel = { value: new THREE.Vector3() };
+  // Share of the flakes shown: all when slow, ~30% at top speed (user: "too much when speeding up"). Each client
+  // uses its own camera's speed, so in multiplayer every player sees snow for their own speed.
+  const keep = { value: 1 };
   const res = { value: new THREE.Vector2(1600, 900) };
   const lampP = { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector4(0, -1e5, 0, 1)) };
   const lampC = { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Color(0, 0, 0)) };
@@ -100,13 +103,13 @@ export function buildSnowfall(
   const cam = { value: new THREE.Vector3() };
 
   /** One layer: count flakes of size [s0, s1] m; glow = the Christmas dots (additive, no texture). */
-  const layer = (count: number, s0: number, s1: number, glow: boolean, rngSeed: number): void => {
+  const layer = (count: number, s0: number, s1: number, glow: boolean, rngSeed: number, box = BOX, fade = new THREE.Vector4(0.6, 2.2, 1e5, 1e5), amt = 1): void => {
     const rng = new Rng(rngSeed);
     const seed = new Float32Array(count * 3);
     const extra = new Float32Array(count * 4);
     const look = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      seed.set([rng.next() * BOX.x, rng.next() * BOX.y, rng.next() * BOX.z], i * 3);
+      seed.set([rng.next() * box.x, rng.next() * box.y, rng.next() * box.z], i * 3);
       // Size (m), fall speed (m/s), sway phase, sway amount.
       extra.set([rng.range(s0, s1), rng.range(0.8, 1.5), rng.range(0, 6.283), rng.range(0.15, 0.55)], i * 4);
       // Crystal tile (0-3), start angle, spin (rad/s; the dots use it as a twinkle rate).
@@ -127,7 +130,10 @@ export function buildSnowfall(
       uniforms: {
         uTime: time,
         uCam: cam,
-        uBox: { value: BOX },
+        uBox: { value: box },
+        uFade: { value: fade },
+        uKeep: keep,
+        uAmt: { value: amt },
         uWind: { value: wind },
         uScale: scale,
         uBase: { value: base },
@@ -148,6 +154,9 @@ export function buildSnowfall(
         uniform float uTime;
         uniform vec3 uCam;
         uniform vec3 uBox;
+        uniform vec4 uFade;
+        uniform float uKeep;
+        uniform float uAmt;
         uniform vec2 uWind;
         uniform float uScale;
         uniform float uBeam;
@@ -187,7 +196,10 @@ export function buildSnowfall(
           }
           vec4 mv = viewMatrix * vec4(p, 1.0);
           float dist = -mv.z;
-          vAlpha *= smoothstep(0.6, 2.2, dist);
+          // This layer's distance band (the far layers fade in where the nearer ones fade out).
+          vAlpha *= smoothstep(uFade.x, uFade.y, dist) * (1.0 - smoothstep(uFade.z, uFade.w, dist)) * uAmt;
+          // Fewer flakes at speed (user): each flake has a fixed rank (its sway phase); the highest go first, softly.
+          vAlpha *= 1.0 - smoothstep(uKeep - 0.06, uKeep, extra.z / 6.2832);
           // Headlights: a cone ahead of the chase camera, a little under its axis, reaching ~45 m.
           vec2 off = mv.xy / max(dist, 0.1) - vec2(0.0, -0.1);
           float beam = uBeam * (1.0 - smoothstep(0.08, 0.32, length(off * vec2(0.7, 1.4)))) * (1.0 - smoothstep(12.0, 45.0, dist)) * smoothstep(2.0, 5.0, dist);
@@ -287,6 +299,10 @@ export function buildSnowfall(
 
   // Count by quality (scenery 0.5 Low / 0.8 Medium / 1 High). Sizes like the model's crystals (4-15 cm).
   layer(quality >= 1 ? 7000 : quality >= 0.8 ? 3600 : 1500, 0.05, 0.13, false, 9091);
+  // Depth (user: "only round my car"): the near box ends ~25 m out, so two sparser layers of bigger specks carry the
+  // snow into the distance (a far flake can't be resolved anyway; these read as the fine texture of falling snow).
+  layer(quality >= 1 ? 13000 : quality >= 0.8 ? 8000 : 3500, 0.12, 0.22, false, 7177, new THREE.Vector3(140, 60, 140), new THREE.Vector4(14, 24, 50, 64));
+  layer(quality >= 1 ? 11000 : quality >= 0.8 ? 7000 : 3500, 0.3, 0.5, false, 3313, new THREE.Vector3(360, 110, 360), new THREE.Vector4(46, 64, 130, 170), 0.85);
   if (festive) layer(quality >= 1 ? 900 : quality >= 0.8 ? 550 : 250, 0.01, 0.02, true, 4471);
 
   layers[0]!.points.onBeforeRender = (renderer, _scene, camera) => {
@@ -309,6 +325,10 @@ export function buildSnowfall(
         step.subVectors(cameraPos, last).divideScalar(dt);
         if (step.length() > 150) vel.value.set(0, 0, 0);
         else vel.value.lerp(step, Math.min(1, dt * 12));
+        const v = vel.value.length();
+        const x = Math.min(1, Math.max(0, (v - 8) / 47));
+        const want = 1 - 0.7 * x * x * (3 - 2 * x);
+        keep.value += (want - keep.value) * Math.min(1, dt * 2.5);
       }
       if (dt !== 0) {
         last.copy(cameraPos);

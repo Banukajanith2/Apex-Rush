@@ -651,7 +651,7 @@ export function buildGallery(
     boardRoot.matrixWorldNeedsUpdate = true;
     scene.add(boardRoot);
   }
-  const board = buildBoard(boardRoot, sky, ['WELCOME TO', 'FROSTPEAK VILLAGE']);
+  const board = buildBoard(boardRoot, sky, ['WELCOME TO', 'FROSTPEAK MOUNTAIN']);
   disp.push(board);
 
   // ---- Icicles along the valley edge (outside, under the edge beam), in runs with gaps.
