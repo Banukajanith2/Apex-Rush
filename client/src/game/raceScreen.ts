@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { THEMES } from '../render/themes';
 import {
   CarEvent,
   createSample,
@@ -204,6 +205,8 @@ export class RaceScreen {
 
     const me = s.localIndex >= 0 ? s.racers[s.localIndex] : undefined;
     deps.audio.startRace(s.racers.length, me ? { index: s.localIndex, carId: me.config.carId, topSpeed: me.baseStats.topSpeed } : undefined);
+    // Frostpeak: a colder, gusty mountain wind.
+    deps.audio.windCold = THEMES[s.track.theme].scenery === 'winter' ? 1 : 0;
     rc.hooks = {
       onTick: () => this.onTick(),
       onEvent: (e) => this.onEvent(e),

@@ -87,6 +87,8 @@ export class AudioEngine {
   /** Metal-on-concrete grind while a car slides along a wall. */
   private scrapeLoop: NoiseLoop | null = null;
   private wind: NoiseLoop | null = null;
+  /** 0-1: a colder wind (Frostpeak): thinner and hissier, with slow mountain gusts that blow even when standing. */
+  windCold = 0;
   private volume = 0.8;
   private musicVolume = 0.7;
   private sfxVolume = 1;
@@ -719,8 +721,11 @@ export class AudioEngine {
     this.whoosh.filter.frequency.setTargetAtTime(nitro ? 2600 : 800, t, 0.25);
     const w = Math.max(0, speed - 15) / 50;
     // In a tunnel the rush of air is louder and boomier, the walls close by.
-    this.wind.gain.gain.setTargetAtTime(Math.min(0.12, w * 0.12) * (1 + tunnel * 1.4) + draft * 0.1, t, 0.1);
-    this.wind.filter.frequency.setTargetAtTime((300 + w * 900) * (1 - tunnel * 0.4) + draft * 1400, t, 0.1);
+    // Cold wind (Frostpeak): gusts rise and fall over ~10-20 s, out of the tunnel/gallery only.
+    const c = this.windCold * (1 - tunnel);
+    const gust = c * (0.012 + 0.018 * Math.max(0, Math.sin(t * 0.37) * Math.sin(t * 0.13 + 1.3)));
+    this.wind.gain.gain.setTargetAtTime(Math.min(0.12, w * 0.12) * (1 + tunnel * 1.4) + draft * 0.1 + gust, t, 0.1);
+    this.wind.filter.frequency.setTargetAtTime((300 + w * 900) * (1 - tunnel * 0.4) * (1 + c * 0.55) + c * 450 + draft * 1400, t, 0.1);
   }
 
   // ---- One-shots ----------------------------------------------------------
