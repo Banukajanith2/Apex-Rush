@@ -212,3 +212,7 @@ export function sunDirection(sky: SkyStyle): [number, number, number] {
 export function padColor(sky: SkyStyle): number {
   return sky.sky ? 0xff6a1a : 0x39d2ff;
 }
+
+/** Frostpeak with the Christmas decorations: pad and ramp chevrons alternate these (red, green); ramp edges are red. */
+export const XMAS_CHEVRONS: [string, string] = ['#ff0618', '#00f060'];
+export const XMAS_EDGE = 0xff2a30;

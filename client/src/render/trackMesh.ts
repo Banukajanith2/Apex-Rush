@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createSample, hasSurface, inRange, sampleTrack, ROAD_KERB, TrackFlag, type Track, type TrackSample } from '@apex/shared';
-import { onGround, padColor, roadIsWet, type SkyStyle, type ThemeStyle } from './themes';
+import { onGround, padColor, roadIsWet, XMAS_CHEVRONS, type SkyStyle, type ThemeStyle } from './themes';
 import { inTyreRun, tyreWallRuns } from './tyreWalls';
 import { villageSpan } from './village';
 import { roadPhoto, worldDetail } from './photoDetail';
@@ -108,7 +108,7 @@ export interface TrackVisual {
   dispose(): void;
 }
 
-export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle): TrackVisual {
+export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle, festive = false): TrackVisual {
   const group = new THREE.Group();
   group.name = 'track';
   const rows: Row[] = [];
@@ -274,15 +274,16 @@ export function buildTrackVisual(track: Track, theme: ThemeStyle, sky: SkyStyle)
   }
 
   // Kickers: diamond-plate ramps on a steel truss, LED chevrons, warning boards, landing scuffs.
-  const kickers = buildKickers(track, theme, sky, group, disposables);
+  const kickers = buildKickers(track, theme, sky, group, disposables, festive);
 
   // Boost strips.
-  const boostTex = chevronTexture();
+  // Christmas (Frostpeak with the decorations): red and green chevrons instead of the time of day's colour.
+  const boostTex = chevronTexture(false, festive ? XMAS_CHEVRONS : undefined);
   boostTex.repeat.set(1, 2);
   disposables.push(boostTex);
   const boostMat = new THREE.MeshBasicMaterial({
     map: boostTex,
-    color: new THREE.Color(padColor(sky)).multiplyScalar(2.4),
+    color: new THREE.Color(festive ? 0xffffff : padColor(sky)).multiplyScalar(2.4),
     transparent: true,
     toneMapped: false,
     depthWrite: false,

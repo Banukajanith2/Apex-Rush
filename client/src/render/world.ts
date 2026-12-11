@@ -156,7 +156,7 @@ export function buildWorld(
   scene.add(skyRig.group, skyRig.world);
   disposables.push(skyRig);
 
-  const trackVisual = buildTrackVisual(track, theme, sky);
+  const trackVisual = buildTrackVisual(track, theme, sky, festive && winter);
   scene.add(trackVisual.group);
   disposables.push(trackVisual);
   addRoadDetail(scene, track, theme, sky, disposables);

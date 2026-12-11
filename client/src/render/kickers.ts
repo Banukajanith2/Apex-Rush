@@ -3,7 +3,7 @@ import {
   CarEvent, SIM_DT, carStats, createCarState, createInput, createSample, placeCar, sampleTrack, stepCar, surfaceHeight,
   type Jump, type Track, type TrackSample,
 } from '@apex/shared';
-import { padColor, type SkyStyle, type ThemeStyle } from './themes';
+import { padColor, XMAS_CHEVRONS, XMAS_EDGE, type SkyStyle, type ThemeStyle } from './themes';
 import { envTexture } from './envPack';
 import { addSpotLine, HEADLIGHT_ONLY } from './spotPatch';
 import { canvas, chevronTexture, finish } from './textures';
@@ -137,7 +137,7 @@ export interface Kickers {
   update(time: number): void;
 }
 
-export function buildKickers(track: Track, theme: ThemeStyle, sky: SkyStyle, group: THREE.Group, disposables: { dispose(): void }[]): Kickers {
+export function buildKickers(track: Track, theme: ThemeStyle, sky: SkyStyle, group: THREE.Group, disposables: { dispose(): void }[], festive = false): Kickers {
   const jumps = track.jumps;
   if (!jumps.length) return { update() {} };
   const night = sky.lampsOn;
@@ -312,10 +312,11 @@ export function buildKickers(track: Track, theme: ThemeStyle, sky: SkyStyle, gro
   // The ramp tilts up into the headlight beams a few metres ahead: take only part of them (spot lights = headlights).
   addSpotLine(deckMat, 'headlights', `${HEADLIGHT_ONLY} directLight.color *= 0.3;`);
   const frameMat = new THREE.MeshStandardMaterial({ map: frameC, normalMap: frameN, roughnessMap: frameR, metalness: 0.35, roughness: 1, envMapIntensity: 0.6, side: THREE.DoubleSide });
-  const led = new THREE.Color(padColor(sky)); // same colour as the boost pads (user)
-  const chevTex = chevronTexture();
+  // Same colour as the boost pads (user); Christmas: red and green chevrons, red edges.
+  const led = new THREE.Color(festive ? XMAS_EDGE : padColor(sky));
+  const chevTex = chevronTexture(false, festive ? XMAS_CHEVRONS : undefined);
   const chevMat = new THREE.MeshBasicMaterial({
-    map: chevTex, color: led.clone().multiplyScalar(night ? 2.6 : 1.4), transparent: true, blending: THREE.AdditiveBlending,
+    map: chevTex, color: (festive ? new THREE.Color(0xffffff) : led.clone()).multiplyScalar(night ? 2.6 : 1.4), transparent: true, blending: THREE.AdditiveBlending,
     depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2,
   });
   const edgeMat = new THREE.MeshBasicMaterial({ color: led.clone().multiplyScalar(night ? 3 : 1.6), toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3 });

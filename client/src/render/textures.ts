@@ -254,12 +254,14 @@ export function concreteTexture(base: number, seed = 3): THREE.CanvasTexture {
  * White chevrons. `opaque` paints a near-black ground for use as an emissive map: emissive maps ignore alpha,
  * so the default faint transparent ground (right for an alpha-blended `map`) would glow at full strength there.
  */
-export function chevronTexture(opaque = false): THREE.CanvasTexture {
+/** `colors`: the two chevrons in their own colours (Christmas: red and green), for a white material colour. */
+export function chevronTexture(opaque = false, colors?: [string, string]): THREE.CanvasTexture {
   const [c, g] = canvas(128, 128);
-  g.fillStyle = opaque ? '#000000' : 'rgba(255,255,255,0.06)';
+  g.fillStyle = opaque ? '#000000' : colors ? 'rgba(255,40,40,0.06)' : 'rgba(255,255,255,0.06)';
   g.fillRect(0, 0, 128, 128);
   g.fillStyle = '#ffffff';
   for (let i = 0; i < 2; i++) {
+    if (colors) g.fillStyle = colors[i]!;
     const y = 24 + i * 64;
     g.beginPath();
     g.moveTo(16, y + 30);
