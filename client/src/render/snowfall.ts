@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MAX_SNOW_LAMPS, type SnowLamps } from './snowLight';
 import { createSample, Rng, sampleTrack, type Range, type Track } from '@apex/shared';
 import { envTexture } from './envPack';
 import type { SkyStyle } from './themes';
@@ -22,7 +23,7 @@ import type { SkyStyle } from './themes';
 
 const BOX = new THREE.Vector3(56, 28, 56);
 const MAX_SHELTERS = 8;
-const MAX_LAMPS = 8;
+const MAX_LAMPS = MAX_SNOW_LAMPS;
 /** Shutter time for the streaks (s): a 1/50 s exposure. */
 const EXPOSURE = 0.02;
 /** Longest streak on screen (drawing-buffer px): keeps the fill cost bounded at top speed. */
@@ -77,6 +78,8 @@ export function buildSnowfall(
   quality: number,
   shelters: Range[],
   festive = false,
+  /** Shared with the snow ground (snowLight.ts): this fills the nearest lamps in it. */
+  lamps?: SnowLamps,
 ): Snowfall {
   const night = sky.lampsOn && !sky.sky;
   const dusk = sky.lampsOn && !!sky.sky;
@@ -96,8 +99,8 @@ export function buildSnowfall(
   // uses its own camera's speed, so in multiplayer every player sees snow for their own speed.
   const keep = { value: 1 };
   const res = { value: new THREE.Vector2(1600, 900) };
-  const lampP = { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector4(0, -1e5, 0, 1)) };
-  const lampC = { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Color(0, 0, 0)) };
+  const lampP = lamps?.p ?? { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector4(0, -1e5, 0, 1)) };
+  const lampC = lamps?.c ?? { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Color(0, 0, 0)) };
   const lights: SnowLight[] = [];
   const time = { value: 0 };
   const cam = { value: new THREE.Vector3() };

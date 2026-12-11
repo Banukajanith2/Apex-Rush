@@ -18,6 +18,7 @@ import { buildRoadLights, type RoadLights } from './roadLights';
 import { buildRoadSnow } from './roadSnow';
 import { buildSnowfall, type Snowfall, type SnowLight } from './snowfall';
 import { buildSnowmen, type Snowmen } from './snowmen';
+import { createSnowLamps } from './snowLight';
 import { buildVillage, planVillage, yardSnowmen, type Village } from './village';
 import { buildTerrain, type Terrain } from './terrain';
 import { buildHarbour, type Harbour } from './harbour';
@@ -160,7 +161,9 @@ export function buildWorld(
   disposables.push(trackVisual);
   addRoadDetail(scene, track, theme, sky, disposables);
   // Frostpeak: snow along the road edges (overlay, banks at the barrier foot, crest caps).
-  const roadSnow = winter ? buildRoadSnow(scene, track, sky, quality.scenery) : null;
+  // Frostpeak: lamp pools and glitter on the snow, sharing the nearest-lamp list the falling snow fills.
+  const snowLamps = winter ? createSnowLamps(sky) : undefined;
+  const roadSnow = winter ? buildRoadSnow(scene, track, sky, quality.scenery, snowLamps) : null;
   if (roadSnow) disposables.push(roadSnow);
   let roadLights: RoadLights | null = null;
   let snowmen: Snowmen | null = null;
@@ -210,7 +213,7 @@ export function buildWorld(
         pad: standPad(standPlans),
         level: levels,
       };
-    }, canyon ? 'canyon' : winter ? 'winter' : 'valley', festive);
+    }, canyon ? 'canyon' : winter ? 'winter' : 'valley', festive, snowLamps);
     addRoadside(scene, track, theme, sky, quality.scenery, disposables, passBys, standPlans);
     disposables.push(terrain);
     stands = addGrandstands(scene, standPlans, terrain.heightAt, sky, quality.scenery, Math.round(track.length) + 13, fans, { winter, festive: festive && winter });
@@ -257,7 +260,7 @@ export function buildWorld(
     }
     if (gallery) disposables.push(buildGallery(scene, track, gallery, terrain.heightAt, sky, quality.shadowSize > 0, passBys, snowLights));
     if (winter) {
-      snow = buildSnowfall(scene, track, sky, quality.scenery, track.tunnels, festive);
+      snow = buildSnowfall(scene, track, sky, quality.scenery, track.tunnels, festive, snowLamps);
       snow.addLights(snowLights);
       disposables.push(snow);
     }

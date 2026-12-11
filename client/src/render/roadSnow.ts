@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addSnowLighting, type SnowLamps } from './snowLight';
 import { createSample, hasSurface, inRange, sampleTrack, ROAD_KERB, TrackFlag, type Track } from '@apex/shared';
 import { envTexture } from './envPack';
 import { inTyreRun, tyreWallRuns } from './tyreWalls';
@@ -45,7 +46,7 @@ function noise1(seed: number, n: number): (x: number) => number {
   };
 }
 
-export function buildRoadSnow(scene: THREE.Scene, track: Track, sky: SkyStyle, quality: number): RoadSnow {
+export function buildRoadSnow(scene: THREE.Scene, track: Track, sky: SkyStyle, quality: number, lamps?: SnowLamps): RoadSnow {
   const L = track.length;
   const n = Math.ceil(L / STEP);
   const step = L / n;
@@ -294,6 +295,11 @@ export function buildRoadSnow(scene: THREE.Scene, track: Track, sky: SkyStyle, q
       .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(1.0, 0.72, smoothstep(0.55, 1.0, vSnowE));');
   };
   bankMat.customProgramCacheKey = () => 'roadSnowBank';
+  // Lamp pools and headlight glitter (the banks are the snow the headlights reach first).
+  if (lamps) {
+    addSnowLighting(overMat, lamps, 'over', quality > 0.5);
+    addSnowLighting(bankMat, lamps, 'bank', quality > 0.5);
+  }
   dispose.push(overMat, bankMat);
   build(over, overMat, 1);
   build(banks, bankMat);

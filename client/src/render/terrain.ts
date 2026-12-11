@@ -7,6 +7,7 @@ import { fbm2, ridged } from './scenery';
 import { envPackIfReady, envTexture, loadEnvPack, type EnvPack } from './envPack';
 import { buildCanyonFlora, canyonGroundMaterial, canyonLand, placeCanyon } from './canyon';
 import { iceMaterial, winterGroundMaterial } from './winterGround';
+import { addSnowLighting, type SnowLamps } from './snowLight';
 
 /**
  * A valley around a raised highway (Skyline): a height field that stays under the deck near the road and climbs into
@@ -137,6 +138,8 @@ export function buildTerrain(
   biome: 'valley' | 'canyon' | 'winter' = 'valley',
   /** December: some of Frostpeak's pines carry lit bulbs. */
   festive = false,
+  /** Frostpeak: lamp pools and glitter on the snow (snowLight.ts). */
+  snowLamps?: SnowLamps,
 ): Terrain {
   const canyon = biome === 'canyon';
   const winter = biome === 'winter';
@@ -308,7 +311,9 @@ export function buildTerrain(
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.computeVertexNormals();
   const lowGround = quality.scenery < 0.8;
-  const ground = new THREE.Mesh(geo, canyon ? canyonGroundMaterial(lowGround) : winter ? winterGroundMaterial(lowGround) : groundMaterial(waterY, lowGround));
+  const groundMat = canyon ? canyonGroundMaterial(lowGround) : winter ? winterGroundMaterial(lowGround) : groundMaterial(waterY, lowGround);
+  if (winter && snowLamps) addSnowLighting(groundMat, snowLamps, lowGround ? 'gl' : 'g', !lowGround);
+  const ground = new THREE.Mesh(geo, groundMat);
   ground.receiveShadow = true;
   ground.frustumCulled = false;
   scene.add(ground);
