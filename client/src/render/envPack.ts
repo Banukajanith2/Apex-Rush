@@ -169,6 +169,9 @@ export function loadEnvPack(name: PackName = 'env'): Promise<EnvPack> {
  */
 const FILE_WEIGHT: Record<string, number> = { 'city/facade-c.jpg': 32, 'city/facade-m.jpg': 11, 'city/facade-n.jpg': 13 };
 export const fileWeight = (file: string): number => FILE_WEIGHT[file] ?? 1;
+/** The same for mesh packs (bin + json): most count as 4; Frostpeak's village pack is 4.1 MB. */
+const PACK_WEIGHT: Record<string, number> = { village: 27 };
+export const packWeight = (pack: string): number => PACK_WEIGHT[pack] ?? 4;
 
 /** Resolves once every file has arrived (starting the downloads that have not started yet). */
 export function envFilesReady(files: readonly string[], onEach?: (file: string) => void): Promise<void> {

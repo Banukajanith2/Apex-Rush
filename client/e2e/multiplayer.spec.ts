@@ -64,6 +64,8 @@ test('three players race and every screen shows the same results', async ({ brow
   // Laps live on the Race settings screen (host only).
   await H.getByRole('button', { name: 'Race settings' }).click();
   await H.locator('.rs-opts .seg-item', { hasText: /^1$/ }).click();
+  // MP_TRACK="Frostpeak Pass" races another track (the tile with that name).
+  if (process.env.MP_TRACK) await H.locator('.ev-tile', { hasText: process.env.MP_TRACK }).click();
   await H.getByRole('button', { name: 'Done' }).click();
 
   // Guests: one by invite link, one by typing the code.

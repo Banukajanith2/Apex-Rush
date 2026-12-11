@@ -17,7 +17,7 @@ import {
   type TimeOfDay,
 } from '@apex/shared';
 import { GameRenderer } from './render/renderer';
-import { loadEnvPack, preloadEnv, trackAssets, envFilesReady, fileWeight } from './render/envPack';
+import { loadEnvPack, preloadEnv, trackAssets, envFilesReady, fileWeight, packWeight } from './render/envPack';
 import { THEMES } from './render/themes';
 import { photoSkyFor } from './render/photoSky';
 import { loadingScreen, preloadLoadingShot, type LoadingScreen } from './ui/loadingScreen';
@@ -508,7 +508,7 @@ export class App implements M.MenuCtx, DevHost {
     const need = trackAssets(scenery, sky?.file ?? null);
     // The bar counts files, the big ones by their size (fileWeight); between two arrivals it creeps towards what is
     // still coming (files download side by side), so a big file never looks frozen.
-    const total = need.files.reduce((n, f) => n + fileWeight(f), 0) + need.packs.length * 4;
+    const total = need.files.reduce((n, f) => n + fileWeight(f), 0) + need.packs.reduce((n, p) => n + packWeight(p), 0);
     let done = 0;
     let lastArrival = performance.now();
     let shown = 0;
@@ -518,7 +518,7 @@ export class App implements M.MenuCtx, DevHost {
     };
     ld.progress(0, 'Loading the track');
     const assets = Promise.all([
-      ...need.packs.map((p) => loadEnvPack(p).then(() => arrived(4), () => undefined)),
+      ...need.packs.map((p) => loadEnvPack(p).then(() => arrived(packWeight(p)), () => undefined)),
       envFilesReady(need.files, (f) => arrived(fileWeight(f))),
     ]).then(() => true);
     // A dead download must not hold the race forever (what is missing pops in when it arrives), but a slow one that
