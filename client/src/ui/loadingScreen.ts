@@ -1,7 +1,7 @@
 import { h } from './dom';
 
 /** Race shots (no HUD) in public/img/loading/: one is picked at random for each loading screen. */
-const SHOTS = 10;
+const SHOTS = 14;
 
 /** Helpful tips, one picked at random. Keys are written as <kbd> chips. */
 const TIPS: string[] = [
