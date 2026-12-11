@@ -20,6 +20,8 @@ export interface PhotoSky {
   gain: number;
   /** Brightness of the sky in the reflection/ambient environment, relative to `gain` (the physical sky it replaces lit more). */
   envGain: number;
+  /** Light settings for this sky that differ from the time of day's defaults (SKIES), e.g. a warmer, lower sun. */
+  light?: Partial<SkyStyle>;
 }
 
 export const PHOTO_SKIES: Partial<Record<TimeOfDay, PhotoSky>> = {
@@ -43,11 +45,23 @@ export const CANYON_SKIES: Partial<Record<TimeOfDay, PhotoSky>> = {
  */
 export const WINTER_SKIES: Partial<Record<TimeOfDay, PhotoSky>> = {
   // Pizzo Pernice (Pure Sky), Poly Haven.
-  day: { file: 'winter/sky-day.jpg', sunU: 0.6007, sunElev: 53.1, minElev: -8, gain: 1.25, envGain: 4.4 },
+  // The light is warmer and lower than the photo's sun (a low winter sun): yellow-orange, strong enough over a dimmer
+  // sky fill that the snow shows sunlit and shaded sides (with the full fill it read as flat white).
+  day: {
+    file: 'winter/sky-day.jpg', sunU: 0.6007, sunElev: 26, minElev: -8, gain: 1.15, envGain: 2.3,
+    light: { sun: 0xffc47e, sunIntensity: 4.2, hemiIntensity: 0.32, envIntensity: 0.34, grade: { saturation: 0.92, contrast: 0.32, shadowTint: [-0.018, 0.0, 0.03], highTint: [0.05, 0.026, -0.022], grain: 0.028 } },
+  },
   // Qwantani Dusk 1 (Pure Sky), Poly Haven: the sun sits behind a cloud just over the horizon (the glow over it reads ~20 deg).
-  dusk: { file: 'winter/sky-dusk.jpg', sunU: 0.5946, sunElev: 10, minElev: -8, gain: 1.1, envGain: 2 },
+  // Darker than the other dusks, lit by a strong yellow-orange low sun.
+  dusk: {
+    file: 'winter/sky-dusk.jpg', sunU: 0.5946, sunElev: 10, minElev: -8, gain: 0.72, envGain: 1.4,
+    light: { sun: 0xffa846, sunIntensity: 2.5, hemiSky: 0x8a8aa8, hemiIntensity: 0.34, envIntensity: 0.28, grade: { saturation: 0.95, contrast: 0.34, shadowTint: [-0.025, -0.005, 0.035], highTint: [0.05, 0.036, -0.04], grain: 0.032 } },
+  },
   // Qwantani Night (Pure Sky), Poly Haven, regraded.
-  night: { file: 'winter/sky-night.jpg', sunU: 0.5, sunElev: 40, minElev: -8, gain: 0.09, envGain: 1.5 },
+  night: {
+    file: 'winter/sky-night.jpg', sunU: 0.5, sunElev: 40, minElev: -8, gain: 0.075, envGain: 1.25,
+    light: { sunIntensity: 0.62, hemiIntensity: 0.9, envIntensity: 0.42 },
+  },
 };
 
 /**
@@ -62,9 +76,10 @@ export function photoSkyFor(scenery: string, time: TimeOfDay): PhotoSky | undefi
   return undefined;
 }
 
-/** The sky style with the photo's sun elevation (the azimuth stays the game's; the dome turns to it). */
+/** The sky style with the photo's sun elevation and light overrides (the azimuth stays the game's; the dome turns to it). */
 export function withPhotoSun(style: SkyStyle, photo: PhotoSky): SkyStyle {
-  return style.sky ? { ...style, sky: { ...style.sky, elevation: photo.sunElev } } : style;
+  const s = photo.light ? { ...style, ...photo.light } : style;
+  return s.sky ? { ...s, sky: { ...s.sky, elevation: photo.sunElev } } : s;
 }
 
 export function photoSkyTexture(photo: PhotoSky): THREE.Texture {
