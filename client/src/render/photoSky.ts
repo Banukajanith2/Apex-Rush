@@ -49,7 +49,7 @@ export const WINTER_SKIES: Partial<Record<TimeOfDay, PhotoSky>> = {
   // sky fill that the snow shows sunlit and shaded sides (with the full fill it read as flat white).
   day: {
     file: 'winter/sky-day.jpg', sunU: 0.6007, sunElev: 26, minElev: -8, gain: 1.15, envGain: 2.3,
-    light: { sun: 0xffc47e, sunIntensity: 4.2, hemiIntensity: 0.32, envIntensity: 0.34, grade: { saturation: 0.92, contrast: 0.32, shadowTint: [-0.018, 0.0, 0.03], highTint: [0.05, 0.026, -0.022], grain: 0.028 } },
+    light: { sun: 0xffe2bc, sunIntensity: 4.0, hemiIntensity: 0.32, envIntensity: 0.34, grade: { saturation: 0.9, contrast: 0.32, shadowTint: [-0.018, 0.0, 0.03], highTint: [0.03, 0.016, -0.012], grain: 0.028 } },
   },
   // Qwantani Dusk 1 (Pure Sky), Poly Haven: the sun sits behind a cloud just over the horizon (the glow over it reads ~20 deg).
   // Darker than the other dusks, lit by a strong yellow-orange low sun.
