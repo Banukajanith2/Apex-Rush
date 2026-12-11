@@ -473,7 +473,7 @@ export function buildWorld(
       terrain?.update(time, cameraPos);
       harbour?.update(time);
       stands?.update(time);
-      villageView?.update(time);
+      villageView?.update(time, cameraPos);
       snow?.update(time, cameraPos);
       roadLights?.update(time, cameraPos);
       if (coins.count > 0) {

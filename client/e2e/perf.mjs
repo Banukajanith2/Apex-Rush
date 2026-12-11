@@ -27,6 +27,8 @@ for (const [track, time, season] of runs) {
   // A third field picks the season (RUNS=frostpeak:night:christmas); WAIT (ms) covers slower loading screens.
   await page.goto(`http://localhost:5180/?track=${track}&time=${time}&laps=3&autopilot${season ? `&season=${season}` : ''}`);
   await page.waitForTimeout(Number(process.env.WAIT ?? 9000)); // loading screen + countdown
+  // HIDE=village,snowmen hides top-level scene children by name (cost tests).
+  if (process.env.HIDE) await page.evaluate((names) => { for (const c of window.__apex.race.rc.world.scene.children) if (names.includes(c.name)) c.visible = false; }, process.env.HIDE.split(','));
   const r = await page.evaluate((ms) => new Promise((res) => {
     const app = window.__apex;
     const gl = app.renderer.renderer;

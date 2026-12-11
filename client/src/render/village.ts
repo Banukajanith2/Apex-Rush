@@ -426,6 +426,9 @@ interface Sample {
   hw: number;
 }
 
+/** How far past the village's bounding sphere the camera may be and still draw it (m). */
+const VILLAGE_VIEW = 550;
+
 export interface VillagePlan {
   span: Range;
   houses: House[];
@@ -747,7 +750,7 @@ export interface FenceSpan {
 export interface Village {
   /** The fence pieces (filled once the village is built; Christmas lights hang along them). */
   fences: FenceSpan[];
-  update(time: number): void;
+  update(time: number, cameraPos?: THREE.Vector3): void;
   dispose(): void;
 }
 
@@ -1337,13 +1340,18 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
       group.add(smoke);
       own.push(smoke.geometry, smoke.material as THREE.Material);
     }
+    new THREE.Box3().setFromObject(group).getBoundingSphere(reach);
   };
+  // The whole village is hidden when the camera is far from it (~0.75M triangles, ~200 draws on Low otherwise drawn
+  // from anywhere on the lap that looks its way); past VILLAGE_VIEW the fog has nearly swallowed it anyway.
+  const reach = new THREE.Sphere(new THREE.Vector3(), -1);
   const ready = envPackIfReady('village');
   if (ready) build(ready);
   else void loadEnvPack('village').then(build, () => undefined);
   const v: Village = {
     fences,
-    update(time: number) {
+    update(time: number, cameraPos?: THREE.Vector3) {
+      if (cameraPos && reach.radius > 0) group.visible = cameraPos.distanceTo(reach.center) < reach.radius + VILLAGE_VIEW;
       if (smoke) (smoke.material as THREE.ShaderMaterial).uniforms.uTime.value = time;
       if (treeTime) treeTime.value = time;
     },
