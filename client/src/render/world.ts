@@ -219,7 +219,7 @@ export function buildWorld(
     const snowLights: SnowLight[] = winter && sky.lampsOn
       ? roadLamps.map((l) => ({ pos: l.pos, color: new THREE.Color(0xffc98a).multiplyScalar(sky.sky ? 0.6 : 1.4), radius: 12 }))
       : [];
-    villageView = village ? buildVillage(scene, track, village, terrain.heightAt, sky, quality.shadowSize > 0, disposables, snowLights, festive) : null;
+    villageView = village ? buildVillage(scene, track, village, terrain.heightAt, sky, quality.shadowSize > 0, disposables, snowLights, festive, passBys) : null;
     // Frostpeak with the Christmas decorations: bulb strings and wreaths along the rail instead of the LED line, and
     // strings along the village fences (built after the village: both wait for its pack, the village first).
     if (winter && festive) {
@@ -229,6 +229,25 @@ export function buildWorld(
       if (trackVisual.led) trackVisual.led.visible = false;
     }
     if (winter) {
+      // Pass-by whooshes along the pass: the front row of trees (projected onto the nearest road point in 3D, so a
+      // stacked hairpin above doesn't take them) and the roadside snowmen.
+      const S = createSample();
+      const pts: number[] = [];
+      for (let s = 0; s < track.length; s += 3) {
+        sampleTrack(track, s, S);
+        pts.push(S.px, S.py, S.pz, s, S.rx, S.rz);
+      }
+      for (const t of terrain.nearTrees) {
+        let best = Infinity, bi = 0;
+        for (let i = 0; i < pts.length; i += 6) {
+          const d = (pts[i]! - t.x) ** 2 + ((pts[i + 1]! - t.y) * 2) ** 2 + (pts[i + 2]! - t.z) ** 2;
+          if (d < best) { best = d; bi = i; }
+        }
+        const rl = Math.hypot(pts[bi + 4]!, pts[bi + 5]!);
+        const d = ((t.x - pts[bi]!) * pts[bi + 4]! + (t.z - pts[bi + 2]!) * pts[bi + 5]!) / rl;
+        if (Math.abs(d) < 40) passBys.push({ s: pts[bi + 3]!, d, size: 0 });
+      }
+      for (const h of track.snowmen) passBys.push({ s: h.s, d: h.d, size: 0 });
       snowmen = buildSnowmen(scene, track, festive, quality.shadowSize > 0, village ? yardSnowmen(track, village, terrain.heightAt) : []);
       disposables.push(snowmen);
     }

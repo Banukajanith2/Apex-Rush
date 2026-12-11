@@ -20,6 +20,8 @@ type Disp = { dispose(): void }[];
 const EMBANK_EDGE = 9 + 0.5 + 1;
 /** The grass verge between the road and the woods (no trees nearer than this to the centre line). */
 const VERGE = 21;
+/** Trees this far past the verge count as the front row for pass-by whooshes. */
+const NEAR_TREE = 6;
 /** Trees nearer the road's centre line than this are its front rows (Frostpeak's bulb pines crowd there). */
 const FRONT_ROW = 34;
 
@@ -97,6 +99,8 @@ export interface Terrain {
   waterY: number;
   /** Direction (radians) of the valley opening, where the far city sits. */
   cityAngle: number;
+  /** Winter: the trees of the front row (nearest the road), for the pass-by whooshes. */
+  nearTrees: { x: number; y: number; z: number }[];
   update(time: number, cameraPos: THREE.Vector3): void;
   dispose(): void;
 }
@@ -348,6 +352,7 @@ export function buildTerrain(
   };
   const treeLine = maxY + 260;
   const trees: TreeSpot[] = [];
+  const nearTrees: { x: number; y: number; z: number }[] = [];
   const meshSlope = (x: number, z: number): { ny: number; gx: number; gz: number } => {
     const e = 3;
     const gx = (meshHeight(x + e, z) - meshHeight(x - e, z)) / (2 * e);
@@ -379,6 +384,7 @@ export function buildTerrain(
       const mh = meshHeight(px, pz);
       if (Math.abs(mh - h) > 2.5) continue;
       trees.push({ x: px, y: Math.min(h, mh) - 0.4, z: pz, variant, height, yaw: rand() * Math.PI * 2 });
+      if (winter && fd.d < VERGE + NEAR_TREE) nearTrees.push({ x: px, y: Math.min(h, mh), z: pz });
     }
   }
 
@@ -445,6 +451,7 @@ export function buildTerrain(
     heightAt: meshHeight,
     waterY,
     cityAngle,
+    nearTrees,
     update(time, cam) {
       const wt = water ? (water.material as THREE.Material).userData['time'] : null;
       if (wt) wt.value = time;

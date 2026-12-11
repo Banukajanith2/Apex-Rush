@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { SnowLight } from './snowfall';
+import type { PassBy } from './scenery';
 import { createSample, inRange, Rng, sampleTrack, villageRange, type Range, type Track } from '@apex/shared';
 import type { SkyStyle } from './themes';
 import { envPackIfReady, envTexture, loadEnvPack, type EnvPack } from './envPack';
@@ -916,7 +917,7 @@ function gatePostGeometry(): THREE.BufferGeometry {
 }
 const GATEWAY = { scale: 0.85, len: 17.11 };
 
-export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan, heightAt: (x: number, z: number) => number, sky: SkyStyle, shadows: boolean, disp: Disp, snowLights: SnowLight[] = [], festive = false): Village {
+export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan, heightAt: (x: number, z: number) => number, sky: SkyStyle, shadows: boolean, disp: Disp, snowLights: SnowLight[] = [], festive = false, passBys: PassBy[] = []): Village {
   const fences: FenceSpan[] = [];
   const group = new THREE.Group();
   group.name = 'village';
@@ -1055,6 +1056,7 @@ export function buildVillage(scene: THREE.Scene, track: Track, plan: VillagePlan
         const pos = new THREE.Vector3(S.px + (S.rx / h) * d, 0, S.pz + (S.rz / h) * d);
         pos.y = heightAt(pos.x, pos.z) - 0.1;
         const dr = (S.width / 2 - 2.5) * side;
+        passBys.push({ s: wrap(s), d, size: 0 });
         lampSpots.push({ pos, road: new THREE.Vector3(S.px + (S.rx / h) * dr, S.py + S.ry * dr / h, S.pz + (S.rz / h) * dr) });
         const m = new THREE.Matrix4().compose(pos, Q.setFromAxisAngle(Y, Math.atan2(S.tx, S.tz) + (side > 0 ? 0 : Math.PI)), new THREE.Vector3(1, 1, 1));
         put('vlamp', 'winter/v-lamp', m);
