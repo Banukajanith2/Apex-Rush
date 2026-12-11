@@ -8,7 +8,7 @@ const TIPS: string[] = [
   'Hold <kbd>Space</kbd> through a bend to drift. When the drift ends, its time pays into your nitro bar.',
   'Tuck in behind a car to slipstream. Pull out beside it as the bar fills and you get a slingshot.',
   'Overtakes, close passes and bumps all add nitro. Fire it with <kbd>Shift</kbd> on the straights.',
-  'Brake before the tight bends: a fast, steep hit on the barrier can throw you over the rail.',
+  'Brake before the tight bends: a fast, steep hit on the barrier is a crash that costs most of your speed.',
   'Side kickers and nitro bottles sit off the racing line. The risky route often pays.',
 ];
 
