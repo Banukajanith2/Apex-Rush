@@ -247,9 +247,13 @@ export function buildWorld(
         const d = ((t.x - pts[bi]!) * pts[bi + 4]! + (t.z - pts[bi + 2]!) * pts[bi + 5]!) / rl;
         if (Math.abs(d) < 40) passBys.push({ s: pts[bi + 3]!, d, size: 0 });
       }
-      for (const h of track.snowmen) passBys.push({ s: h.s, d: h.d, size: 0 });
-      snowmen = buildSnowmen(scene, track, festive, quality.shadowSize > 0, village ? yardSnowmen(track, village, terrain.heightAt) : []);
-      disposables.push(snowmen);
+      // Snowmen (road edges and front yards) are Christmas decorations (user): only with the option on. They are
+      // scenery only (cars burst them, no physics), so leaving them out changes nothing in the race.
+      if (festive) {
+        for (const h of track.snowmen) passBys.push({ s: h.s, d: h.d, size: 0 });
+        snowmen = buildSnowmen(scene, track, festive, quality.shadowSize > 0, village ? yardSnowmen(track, village, terrain.heightAt) : []);
+        disposables.push(snowmen);
+      }
     }
     if (gallery) disposables.push(buildGallery(scene, track, gallery, terrain.heightAt, sky, quality.shadowSize > 0, passBys, snowLights));
     if (winter) {
