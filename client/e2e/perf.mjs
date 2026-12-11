@@ -23,9 +23,10 @@ console.log('gpu:', await page.evaluate(() => {
   const ext = gl?.getExtension('WEBGL_debug_renderer_info');
   return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'unknown';
 }));
-for (const [track, time] of runs) {
-  await page.goto(`http://localhost:5180/?track=${track}&time=${time}&laps=3&autopilot`);
-  await page.waitForTimeout(9000); // loading screen + countdown
+for (const [track, time, season] of runs) {
+  // A third field picks the season (RUNS=frostpeak:night:christmas); WAIT (ms) covers slower loading screens.
+  await page.goto(`http://localhost:5180/?track=${track}&time=${time}&laps=3&autopilot${season ? `&season=${season}` : ''}`);
+  await page.waitForTimeout(Number(process.env.WAIT ?? 9000)); // loading screen + countdown
   const r = await page.evaluate((ms) => new Promise((res) => {
     const app = window.__apex;
     const gl = app.renderer.renderer;
@@ -50,7 +51,7 @@ for (const [track, time] of runs) {
     };
     requestAnimationFrame(f);
   }), Number(secs) * 1000);
-  console.log(`${track}/${time} [${r.quality}] fps ${r.fps.toFixed(1)}  p50 ${r.p50.toFixed(1)}  p95 ${r.p95.toFixed(1)}  p99 ${r.p99.toFixed(1)}  max ${r.max.toFixed(0)} ms  >20ms ${r.over20}/${r.frames}  calls ${r.calls} (max ${r.maxCalls})  tris ${r.ktris}k`);
+  console.log(`${track}/${time}${season ? `/${season}` : ''} [${r.quality}] fps ${r.fps.toFixed(1)}  p50 ${r.p50.toFixed(1)}  p95 ${r.p95.toFixed(1)}  p99 ${r.p99.toFixed(1)}  max ${r.max.toFixed(0)} ms  >20ms ${r.over20}/${r.frames}  calls ${r.calls} (max ${r.maxCalls})  tris ${r.ktris}k`);
 }
 console.log(errors.length ? errors.join('\n') : 'no console errors');
 await browser.close();

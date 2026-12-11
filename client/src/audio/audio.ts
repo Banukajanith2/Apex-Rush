@@ -20,6 +20,10 @@ const GEARS = [0, 13, 24, 34, 44, 54, 80];
 
 const AUDIO_BASE = `${import.meta.env.BASE_URL}audio/`;
 const FILE_GAIN = GAINS as Record<string, number>;
+/** Frostpeak's wind ambience (not preloaded with the other samples: only winter races decode it). */
+const COLD_WIND = 'race/freezing-winter-wind';
+/** Its level at a standstill, after the loudness gain: under the engine (~-17 dB) and the race music. */
+const COLD_WIND_LEVEL = 0.45;
 const RACE_TRACKS = Array.from({ length: 10 }, (_, i) => `music/race-${String(i + 1).padStart(2, '0')}.mp3`);
 const MENU_TRACK = 'music/menu-theme.mp3';
 /** Music bus level at music volume 1. */
@@ -89,6 +93,12 @@ export class AudioEngine {
   private wind: NoiseLoop | null = null;
   /** 0-1: a colder wind (Frostpeak): thinner and hissier, with slow mountain gusts that blow even when standing. */
   windCold = 0;
+  /** Frostpeak's recorded wind (sfx/race/freezing-winter-wind.mp3), decoded on the first winter race only. */
+  private coldBuf: Promise<AudioBuffer | null> | null = null;
+  /** Its level node (ducked by speed and in the gallery) and the timer that queues the next overlapping copy. */
+  private coldGain: GainNode | null = null;
+  private coldTimer = 0;
+  private coldVoices: AudioBufferSourceNode[] = [];
   private volume = 0.8;
   private musicVolume = 0.7;
   private sfxVolume = 1;
@@ -518,6 +528,7 @@ export class AudioEngine {
     this.whoosh = this.noiseLoop('lowpass', 900, 1);
     this.wind = this.noiseLoop('lowpass', 400, 0.7);
     this.scrapeLoop = this.noiseLoop('bandpass', 1100, 1.6);
+    if (this.windCold > 0) this.startColdWind();
   }
 
   /** Scraping along a wall: 0 = clear, else the car's speed (m/s). One continuous grind instead of a hit per tick. */
@@ -564,6 +575,74 @@ export class AudioEngine {
       v?.src.stop(t + 0.3);
     }
     this.screech = this.whoosh = this.wind = this.scrapeLoop = null;
+    this.stopColdWind();
+  }
+
+  /**
+   * Frostpeak's ambience: the recorded freezing wind on a seamless loop. The clip (13.4 s) fades in and out at its
+   * ends and gusts throughout, so copies of its middle (0.9-13.0 s) overlap with 2.5 s equal-power crossfades.
+   * Runs through the race bus (fades with the pause menu); ducked at speed and in the gallery by `loops`.
+   */
+  startColdWind(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.coldGain) return;
+    const token = this.raceToken;
+    this.coldBuf ??= (async () => {
+      try {
+        const bytes = await this.fileBytes(`sfx/${COLD_WIND}.mp3`);
+        return bytes ? await this.decode(bytes) : null;
+      } catch {
+        return null;
+      }
+    })();
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    out.connect(this.raceBus);
+    this.coldGain = out;
+    void this.coldBuf.then((buf) => {
+      if (!buf || token !== this.raceToken || this.coldGain !== out) return;
+      const fileGain = FILE_GAIN[`sfx/${COLD_WIND}.mp3`] ?? 1;
+      const A = 0.9;
+      const B = Math.min(buf.duration - 0.35, 13.0);
+      const XF = 2.5;
+      const len = B - A;
+      const fadeIn = new Float32Array(32).map((_, i) => Math.sin((i / 31) * Math.PI / 2) * fileGain);
+      const fadeOut = new Float32Array(32).map((_, i) => Math.cos((i / 31) * Math.PI / 2) * fileGain);
+      const voice = (at: number): void => {
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0, at);
+        g.gain.setValueCurveAtTime(fadeIn, at, XF);
+        g.gain.setValueCurveAtTime(fadeOut, at + len - XF, XF);
+        src.connect(g).connect(out);
+        src.start(at, A, len);
+        src.onended = () => { this.coldVoices = this.coldVoices.filter((v) => v !== src); g.disconnect(); };
+        this.coldVoices.push(src);
+      };
+      let next = ctx.currentTime + 0.05;
+      const queue = (): void => {
+        if (this.coldGain !== out) return;
+        while (next < ctx.currentTime + 3) {
+          voice(next);
+          next += len - XF;
+        }
+        this.coldTimer = window.setTimeout(queue, 1000);
+      };
+      queue();
+    });
+  }
+
+  private stopColdWind(): void {
+    window.clearTimeout(this.coldTimer);
+    if (!this.ctx || !this.coldGain) return;
+    const t = this.ctx.currentTime;
+    this.coldGain.gain.setTargetAtTime(0, t, 0.15);
+    for (const v of this.coldVoices) v.stop(t + 1);
+    this.coldVoices = [];
+    const g = this.coldGain;
+    window.setTimeout(() => g.disconnect(), 1500);
+    this.coldGain = null;
   }
 
   /** Per-frame update of a car's engine. distance in metres to the listener, pan -1..1. */
@@ -721,9 +800,14 @@ export class AudioEngine {
     this.whoosh.filter.frequency.setTargetAtTime(nitro ? 2600 : 800, t, 0.25);
     const w = Math.max(0, speed - 15) / 50;
     // In a tunnel the rush of air is louder and boomier, the walls close by.
-    // Cold wind (Frostpeak): gusts rise and fall over ~10-20 s, out of the tunnel/gallery only.
+    // Cold wind (Frostpeak): the recorded wind carries the gusts; the synth wind only turns thinner and hissier.
     const c = this.windCold * (1 - tunnel);
-    const gust = c * (0.012 + 0.018 * Math.max(0, Math.sin(t * 0.37) * Math.sin(t * 0.13 + 1.3)));
+    const gust = 0;
+    if (this.coldGain) {
+      // Clear when standing or slow, under the engine and the rush of air at speed, muffled in the gallery.
+      const duck = 1 - 0.45 * Math.min(1, Math.max(0, speed - 10) / 45);
+      this.coldGain.gain.setTargetAtTime(COLD_WIND_LEVEL * duck * (1 - tunnel * 0.75), t, 0.3);
+    }
     this.wind.gain.gain.setTargetAtTime(Math.min(0.12, w * 0.12) * (1 + tunnel * 1.4) + draft * 0.1 + gust, t, 0.1);
     this.wind.filter.frequency.setTargetAtTime((300 + w * 900) * (1 - tunnel * 0.4) * (1 + c * 0.55) + c * 450 + draft * 1400, t, 0.1);
   }

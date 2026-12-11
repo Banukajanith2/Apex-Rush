@@ -204,9 +204,9 @@ export class RaceScreen {
     }
 
     const me = s.localIndex >= 0 ? s.racers[s.localIndex] : undefined;
-    deps.audio.startRace(s.racers.length, me ? { index: s.localIndex, carId: me.config.carId, topSpeed: me.baseStats.topSpeed } : undefined);
-    // Frostpeak: a colder, gusty mountain wind.
+    // Frostpeak: a colder mountain wind (set first: startRace starts its recorded loop).
     deps.audio.windCold = THEMES[s.track.theme].scenery === 'winter' ? 1 : 0;
+    deps.audio.startRace(s.racers.length, me ? { index: s.localIndex, carId: me.config.carId, topSpeed: me.baseStats.topSpeed } : undefined);
     rc.hooks = {
       onTick: () => this.onTick(),
       onEvent: (e) => this.onEvent(e),
